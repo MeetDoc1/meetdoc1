@@ -26,6 +26,8 @@ ALLOWED_SPECIALISTS = [
     "Hematologist",
     "Dentist",
     "Emergency Care Physician",
+    "Internal Medicine Specialist",
+    "Internal Medicine / General Physician",
     "General Physician",
 ]
 
@@ -53,6 +55,8 @@ SPECIALIST_TO_DEPARTMENT: Dict[str, str] = {
     "Orthopedic Specialist": SPECIALTIES["FAMILY_MEDICINE"],
     "Hematologist": SPECIALTIES["FAMILY_MEDICINE"],
     "Dentist": SPECIALTIES["FAMILY_MEDICINE"],
+    "Internal Medicine Specialist": SPECIALTIES["FAMILY_MEDICINE"],
+    "Internal Medicine / General Physician": SPECIALTIES["FAMILY_MEDICINE"],
     "General Physician": SPECIALTIES["FAMILY_MEDICINE"],
 }
 

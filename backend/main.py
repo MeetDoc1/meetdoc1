@@ -25,9 +25,11 @@ from llm.groq_client import (
     ask_ai_json,
     is_anthropic_configured,
     is_groq_configured,
+    is_llm_refusal,
     resolve_llm_provider,
 )
 from llm.specialist_router import recommend_doctor_specialist
+from llm.triage_orchestrator import LLM_REFUSAL_FALLBACK_MESSAGE
 from query import is_medication_request, process_session_message
 from retrieval.chroma_search import resolve_data_path
 from session.session_manager import MedicalSession
@@ -118,11 +120,11 @@ class CandidateDisease(BaseModel):
 
 class ChatResponse(BaseModel):
     session_id: str
-    status: str  # FINAL | FOLLOWUP_REQUIRED | REJECT | UNKNOWN | ERROR
+    status: str  # FINAL | FOLLOWUP_REQUIRED | FALLBACK | REJECT | UNKNOWN | ERROR
     reply: str
     followup_question: Optional[str] = None
     followup_count: int = 0
-    max_followups: int = 5
+    max_followups: int = 4
     disease: Optional[str] = None
     recommended_specialty: str
     recommended_specialist: Optional[str] = None
@@ -132,6 +134,8 @@ class ChatResponse(BaseModel):
     candidate_diseases: Optional[List[Dict[str, Any]]] = None
     specialist_reason: Optional[str] = None
     knowledge_source: Optional[str] = None
+    present_symptoms: List[str] = Field(default_factory=list)
+    ruled_out_symptoms: List[str] = Field(default_factory=list)
 
 
 class ChatTurn(BaseModel):
@@ -212,6 +216,12 @@ def health_check():
     groq_ready = is_groq_configured()
     anthropic_ready = is_anthropic_configured()
     active_provider = resolve_llm_provider() if (groq_ready or anthropic_ready) else "unconfigured"
+    raw_base_url = (os.getenv("ANTHROPIC_BASE_URL") or "").strip()
+    endpoint_type = (
+        "custom_proxy"
+        if (active_provider == "anthropic" and raw_base_url and "api.anthropic.com" not in raw_base_url.lower())
+        else ("direct_anthropic" if active_provider == "anthropic" else active_provider)
+    )
 
     data_dir = resolve_data_path()
     pdf_count = len([f for f in os.listdir(data_dir) if f.endswith(".pdf")]) if os.path.exists(data_dir) else 0
@@ -232,6 +242,7 @@ def health_check():
         "groq_configured": groq_ready,
         "anthropic_configured": anthropic_ready,
         "llm_provider": active_provider,
+        "llm_endpoint_type": endpoint_type,
         "ai_ready": groq_ready or anthropic_ready,
         "active_sessions": len(sessions),
     }
@@ -339,23 +350,70 @@ def ask_medical_question(request: ChatRequest, http_request: Request):
             is_emergency=emergency_in_query,
         )
 
-    # 5. Format standardized response
+    # 5. Format standardized response (keep follow-up, disease, and specialist strictly synchronized)
     result_status = raw_result.get("status", "UNKNOWN")
+    confidence = raw_result.get("confidence")
     best_disease = raw_result.get("best_disease")
-    routing = recommend_doctor_specialist(
-        user_query=clean_message,
-        condition_name=best_disease,
-        clinical_summary=raw_result.get("final_answer"),
-        use_llm_fallback=(result_status != "REJECT"),
-    )
-    recommended_specialty = routing["recommended_specialty"]
-    recommended_specialist = routing["recommended_specialist"]
-    specialist_reason = routing.get("specialist_reason")
+    present_symptoms = raw_result.get("present_symptoms", session.present_symptoms)
+    ruled_out_symptoms = raw_result.get("ruled_out_symptoms", session.ruled_out_symptoms)
     is_emergency = emergency_in_query or is_emergency_disease(best_disease)
+
+    # Guard against upstream LLM refusal leaks ("I'm Kiro...", "cannot diagnose", etc.)
+    candidate_reply_text = (
+        raw_result.get("final_answer")
+        or raw_result.get("followup_question")
+        or raw_result.get("reason")
+        or ""
+    )
+    if raw_result.get("llm_refused") or is_llm_refusal(candidate_reply_text):
+        session.completed = True
+        return ChatResponse(
+            session_id=session_id,
+            status="FALLBACK",
+            reply=LLM_REFUSAL_FALLBACK_MESSAGE,
+            followup_question=None,
+            followup_count=raw_result.get("followup_count", session.followup_count),
+            max_followups=raw_result.get("max_followups", 4),
+            disease=None,
+            recommended_specialty=SPECIALTIES["FAMILY_MEDICINE"],
+            recommended_specialist="General Physician",
+            confidence=None,
+            citation=None,
+            is_emergency=is_emergency,
+            candidate_diseases=None,
+            specialist_reason="A General Physician or Internal Medicine specialist can safely evaluate your symptoms.",
+            knowledge_source=None,
+            present_symptoms=present_symptoms,
+            ruled_out_symptoms=ruled_out_symptoms,
+        )
+
+    is_low_conf_followup = result_status == "FOLLOWUP_REQUIRED" and (confidence or "LOW") == "LOW" and not is_emergency
+
+    if is_low_conf_followup:
+        # Never prematurely lock in a disease or specialist card during low-confidence follow-ups
+        best_disease = None
+        recommended_specialist = None
+        recommended_specialty = SPECIALTIES["FAMILY_MEDICINE"]
+        specialist_reason = None
+    elif "recommended_specialist" in raw_result:
+        recommended_specialist = raw_result.get("recommended_specialist")
+        recommended_specialty = raw_result.get("recommended_specialty") or SPECIALTIES["FAMILY_MEDICINE"]
+        specialist_reason = raw_result.get("specialist_reason")
+    else:
+        positive_summary = ", ".join(present_symptoms) or clean_message
+        routing = recommend_doctor_specialist(
+            user_query=positive_summary,
+            condition_name=best_disease,
+            clinical_summary=raw_result.get("final_answer"),
+            use_llm_fallback=(result_status != "REJECT"),
+        )
+        recommended_specialty = routing["recommended_specialty"]
+        recommended_specialist = routing["recommended_specialist"]
+        specialist_reason = routing.get("specialist_reason")
 
     # Extract citation if present (verified NIH MedlinePlus URL, PDF source, or answer tail)
     citation = raw_result.get("citation")
-    if not citation and "final_answer" in raw_result:
+    if not citation and "final_answer" in raw_result and raw_result["final_answer"]:
         answer_text = raw_result["final_answer"]
         if "Source" in answer_text:
             idx = answer_text.rfind("Source")
@@ -367,8 +425,8 @@ def ask_medical_question(request: ChatRequest, http_request: Request):
             "CRITICAL EMERGENCY WARNING: The reported symptoms may indicate an acute or life-threatening medical emergency. "
             "Please call emergency services (999) or proceed immediately to the nearest hospital emergency department. Do not wait for an online consultation."
         )
-    elif result_status == "FINAL":
-        reply = raw_result.get("final_answer", "")
+    elif result_status in {"FINAL", "FALLBACK"}:
+        reply = raw_result.get("final_answer") or LLM_REFUSAL_FALLBACK_MESSAGE
     elif result_status == "FOLLOWUP_REQUIRED":
         reply = raw_result.get(
             "followup_question",
@@ -381,14 +439,14 @@ def ask_medical_question(request: ChatRequest, http_request: Request):
         )
     elif result_status == "UNKNOWN":
         reply = (
-            "I could not find enough verified information in our medical knowledge base to adequately evaluate this query. "
-            "Because your health is important, please schedule a consultation with a qualified healthcare professional on MeetDoc."
+            "Unusual or complex symptom combination — please consult an Internal Medicine specialist or "
+            "General Physician on MeetDoc for personalized evaluation (or seek Emergency Care if severe)."
         )
     else:
         reply = raw_result.get("final_answer") or raw_result.get("reason") or "Triage complete."
 
     candidates = None
-    if "candidate_diseases" in raw_result and raw_result["candidate_diseases"]:
+    if not is_low_conf_followup and "candidate_diseases" in raw_result and raw_result["candidate_diseases"]:
         candidates = [
             {"disease": d.get("disease", ""), "ranking_score": d.get("ranking_score")}
             for d in raw_result["candidate_diseases"]
@@ -400,16 +458,18 @@ def ask_medical_question(request: ChatRequest, http_request: Request):
         reply=reply,
         followup_question=raw_result.get("followup_question"),
         followup_count=raw_result.get("followup_count", session.followup_count),
-        max_followups=raw_result.get("max_followups", 5),
+        max_followups=raw_result.get("max_followups", 4),
         disease=best_disease,
         recommended_specialty=recommended_specialty,
         recommended_specialist=recommended_specialist,
-        confidence=raw_result.get("confidence"),
+        confidence=confidence,
         citation=citation,
         is_emergency=is_emergency,
         candidate_diseases=candidates,
         specialist_reason=specialist_reason,
         knowledge_source=raw_result.get("knowledge_source"),
+        present_symptoms=present_symptoms,
+        ruled_out_symptoms=ruled_out_symptoms,
     )
 
 

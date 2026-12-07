@@ -48,6 +48,8 @@ const SPECIALIST_MAPPINGS: Record<string, string[]> = {
   'emergency care physician': ['urgent care & infections'],
   'emergency care surgeon': ['urgent care & infections'],
   'general physician': ['family medicine & primary care'],
+  'internal medicine specialist': ['family medicine & primary care'],
+  'internal medicine / general physician': ['family medicine & primary care'],
   'primary care physician': ['family medicine & primary care'],
   'gastroenterologist': ['gastroenterology', 'family medicine & primary care'],
   'pulmonologist': ['pulmonology', 'family medicine & primary care'],
@@ -242,18 +244,21 @@ export const PatientAiAssistant = () => {
       const data = await response.json()
 
       const isEmergency = Boolean(data.is_emergency)
+      const isLowConfFollowup =
+        data.status === 'FOLLOWUP_REQUIRED' && (!data.confidence || data.confidence === 'LOW') && !isEmergency
       const rawOverview = data.reply || data.final_answer || 'No response returned from medical engine.'
-      const diseaseName = data.disease
-      const recommendedSpecialist = data.recommended_specialist
-      const recommendedSpecialty = data.recommended_specialty
+      const diseaseName = isLowConfFollowup ? undefined : data.disease
+      const resolvedSpecialist = isLowConfFollowup ? undefined : data.recommended_specialist
+      const resolvedSpecialty = isLowConfFollowup ? undefined : data.recommended_specialty
+      const resolvedReason = isLowConfFollowup ? undefined : data.specialist_reason
 
       let finalText = rawOverview
       let matching: Doctor[] = []
       let alternatives: Doctor[] = []
 
-      // When condition overview is finalized, assemble the response layout
-      if (data.status === 'FINAL' && !isEmergency) {
-        const docResult = findMatchingDoctors(doctors, recommendedSpecialist, recommendedSpecialty)
+      // When condition overview or out-of-KB specialist fallback is finalized, assemble doctor matches
+      if ((data.status === 'FINAL' || data.status === 'FALLBACK') && !isEmergency) {
+        const docResult = findMatchingDoctors(doctors, resolvedSpecialist, resolvedSpecialty)
         matching = docResult.matching
         alternatives = docResult.alternatives
 
@@ -263,8 +268,8 @@ export const PatientAiAssistant = () => {
         }
         formatted += `${rawOverview}\n\n`
 
-        if (recommendedSpecialist) {
-          formatted += `**Recommended specialist:** ${recommendedSpecialist}\n\n`
+        if (resolvedSpecialist) {
+          formatted += `**Recommended specialist:** ${resolvedSpecialist}\n\n`
         }
 
         formatted += `**MeetDoc doctors:**\n`
@@ -274,7 +279,7 @@ export const PatientAiAssistant = () => {
             formatted += `• ${doc.name} (${doc.degrees}) – ${doc.specialty} (Fee: ${feeStr})\n`
           })
         } else {
-          const specName = recommendedSpecialist || 'specialist'
+          const specName = resolvedSpecialist || 'specialist'
           const plural = specName.toLowerCase().endsWith('s') ? specName : `${specName}s`
           formatted += `No ${plural} are currently available on MeetDoc.\n`
 
@@ -295,13 +300,13 @@ export const PatientAiAssistant = () => {
         text: finalText,
         time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
         isEmergency: isEmergency,
-        recommendedSpecialty: recommendedSpecialty,
-        recommendedSpecialist: recommendedSpecialist,
-        specialistReason: data.specialist_reason,
+        recommendedSpecialty: resolvedSpecialty,
+        recommendedSpecialist: resolvedSpecialist,
+        specialistReason: resolvedReason,
         knowledgeSource: data.knowledge_source,
         matchingDoctors: matching,
         alternativeDoctors: alternatives,
-        confidence: data.confidence,
+        confidence: data.confidence || undefined,
         citation: data.citation,
         disease: diseaseName,
         status: data.status,
@@ -309,16 +314,29 @@ export const PatientAiAssistant = () => {
 
       setMessages((prev) => [...prev, aiMsg])
 
-      if (data.recommended_specialist) {
-        setRecommendedSpecialist(data.recommended_specialist)
+      // Bind Symptom Summary chips exclusively to deduplicated backend present_symptoms
+      if (Array.isArray(data.present_symptoms)) {
+        const dedupedSymptoms = Array.from(
+          new Set<string>(
+            data.present_symptoms
+              .map((s: unknown) => String(s || '').trim())
+              .filter(Boolean)
+          )
+        )
+        setExtractedSymptoms(dedupedSymptoms)
       }
 
-      if (data.recommended_specialty) {
-        setRecommendedSpecialty(data.recommended_specialty)
-      }
-
-      if (data.disease && !extractedSymptoms.includes(data.disease)) {
-        setExtractedSymptoms((prev) => Array.from(new Set([...prev, data.disease])))
+      // Never prematurely lock a specialist card during LOW-confidence follow-up
+      if (isLowConfFollowup) {
+        setRecommendedSpecialist(null)
+        setRecommendedSpecialty(null)
+      } else {
+        if (resolvedSpecialist) {
+          setRecommendedSpecialist(resolvedSpecialist)
+        }
+        if (resolvedSpecialty) {
+          setRecommendedSpecialty(resolvedSpecialty)
+        }
       }
 
       if (data.is_emergency) {
@@ -366,7 +384,6 @@ export const PatientAiAssistant = () => {
     }
 
     setMessages((prev) => [...prev, userMsg])
-    setExtractedSymptoms((prev) => Array.from(new Set([...prev, ...prompt.symptoms])))
     sendQueryToBackend(prompt.label)
   }
 
@@ -384,10 +401,6 @@ export const PatientAiAssistant = () => {
 
     setMessages((prev) => [...prev, userMsg])
     setInputMessage('')
-
-    // Add snippet to symptoms display
-    const snippet = userText.length > 30 ? userText.slice(0, 30) + '...' : userText
-    setExtractedSymptoms((prev) => Array.from(new Set([...prev, snippet])))
 
     sendQueryToBackend(userText)
   }
@@ -824,38 +837,40 @@ export const PatientAiAssistant = () => {
               </p>
             )}
 
-            {/* Recommended Specialty Box */}
-            <div
-              style={{
-                marginTop: '0.75rem',
-                padding: '10px 12px',
-                backgroundColor: 'var(--color-bg-card-alt)',
-                borderRadius: '10px',
-                border: '1px solid var(--color-border)',
-              }}
-            >
-              <span style={{ fontSize: '0.7rem', color: 'var(--color-text-muted)', textTransform: 'uppercase', fontWeight: 600 }}>
-                {language === 'bn' ? 'প্রস্তাবিত বিশেষজ্ঞ' : 'Recommended Specialist'}
-              </span>
-              <div style={{ fontSize: '0.92rem', fontWeight: 700, color: 'var(--color-primary)', marginTop: '2px' }}>
-                {recommendedSpecialist || recommendedSpecialty || 'Family Medicine & Primary Care'}
-              </div>
-
-              <Link
-                to={`/patient/find-doctors?specialty=${encodeURIComponent(
-                  recommendedSpecialist || recommendedSpecialty || 'Family Medicine & Primary Care'
-                )}`}
-                className="btn btn-primary btn-sm w-full"
-                style={{ marginTop: '8px' }}
+            {/* Recommended Specialist Box (shown only once triage clears LOW follow-up uncertainty) */}
+            {(recommendedSpecialist || recommendedSpecialty) && (
+              <div
+                style={{
+                  marginTop: '0.75rem',
+                  padding: '10px 12px',
+                  backgroundColor: 'var(--color-bg-card-alt)',
+                  borderRadius: '10px',
+                  border: '1px solid var(--color-border)',
+                }}
               >
-                <SearchIcon size={14} />
-                <span>
-                  {language === 'bn'
-                    ? `${recommendedSpecialist || 'ডাক্তার'} খুঁজুন`
-                    : `Find ${recommendedSpecialist || 'Doctors'}`}
+                <span style={{ fontSize: '0.7rem', color: 'var(--color-text-muted)', textTransform: 'uppercase', fontWeight: 600 }}>
+                  {language === 'bn' ? 'প্রস্তাবিত বিশেষজ্ঞ' : 'Recommended Specialist'}
                 </span>
-              </Link>
-            </div>
+                <div style={{ fontSize: '0.92rem', fontWeight: 700, color: 'var(--color-primary)', marginTop: '2px' }}>
+                  {recommendedSpecialist || recommendedSpecialty}
+                </div>
+
+                <Link
+                  to={`/patient/find-doctors?specialty=${encodeURIComponent(
+                    recommendedSpecialist || recommendedSpecialty || 'Family Medicine & Primary Care'
+                  )}`}
+                  className="btn btn-primary btn-sm w-full"
+                  style={{ marginTop: '8px' }}
+                >
+                  <SearchIcon size={14} />
+                  <span>
+                    {language === 'bn'
+                      ? `${recommendedSpecialist || 'ডাক্তার'} খুঁজুন`
+                      : `Find ${recommendedSpecialist || 'Doctors'}`}
+                  </span>
+                </Link>
+              </div>
+            )}
           </div>
 
           {/* Emergency Safety Guidance Card */}

@@ -1,87 +1,42 @@
-from llm.groq_client import ask_llama
+from llm.groq_client import LLMRefusalError, ask_llama, is_llm_refusal
+from medical.medical_detector import is_medical_question
 
 
 def classify_medical_question(question):
-
-    prompt = f"""
-    You are a medical question relevance classifier and can respond to 
-    definition, symptoms, treatment, but must reject medicine, drug, prescription questions.
-
-    Your task is to determine whether the user's question
-    belongs to the scope of this medical assistant.
-
-    The assistant ONLY answers questions related to:
-
-    - Diseases
-    - Medical conditions
-    - Human symptoms
-    - Causes of diseases
-    - Disease prevention
-    - Disease diagnosis (informational only)
-    - Disease treatments described in the knowledge base
-    - Human health conditions
-
-    The following topics are OUTSIDE the scope of this assistant
-    and must be classified as NOT_MEDICAL even though they may
-    be health-related:
-
-    - Medication names or recommendations
-    - Drug dosage
-    - Prescription advice
-    - Nutrition or diet planning
-    - Exercise or fitness plans
-    - Gym or workout
-    - Weight loss programs
-    - Plastic surgery
-    - Cosmetic or beauty advice
-    - Skincare routines
-    - Hair care
-    - Productivity
-    - Time management
-    - General lifestyle advice
-    - Veterinary or animal health
-
-    Any question unrelated to human diseases or medical
-    conditions must also be classified as NOT_MEDICAL.
-
-    User question:
-
-    {question}
-
-    Return ONLY one of these labels:
-
-    MEDICAL
-
-    NOT_MEDICAL
-
-    Do not explain your answer.
-    """
-
-    result = ask_llama(
-
-        prompt,
-
-        temperature=0.0,
-
-        max_tokens=256
-
-    )
-    print("CLASSIFIER RESULT:", repr(result))
-
-    if not result:
-
-        return "NOT_MEDICAL"
-
-
-    result = result.strip().upper()
-
-    if result == "MEDICAL":
+    if is_medical_question(question):
         return "MEDICAL"
 
-    if result == "NOT_MEDICAL":
-        return "NOT_MEDICAL"
+    prompt = f"""
+    Classify whether the user's message describes human health symptoms, diseases, or clinical inquiries.
 
-    # If the LLM gives an unexpected response,
-    # reject the question for safety.
+    Return ONLY MEDICAL if the input relates to human health, symptoms, conditions, diseases, or medical triage.
+    Return ONLY NOT_MEDICAL if it asks about medication prescriptions/dosages, fitness/diet/cosmetics, coding, animals, or general non-health topics.
+
+    User input:
+    {question}
+
+    Return ONLY one label: MEDICAL or NOT_MEDICAL
+    """
+
+    try:
+        result = ask_llama(
+            prompt,
+            temperature=0.0,
+            max_tokens=32,
+            system="You are an input scope classifier for a healthcare triage portal. Reply only MEDICAL or NOT_MEDICAL.",
+        )
+    except LLMRefusalError:
+        return "MEDICAL" if is_medical_question(question) else "NOT_MEDICAL"
+
+    print("CLASSIFIER RESULT:", repr(result))
+
+    if not result or is_llm_refusal(result):
+        return "MEDICAL" if is_medical_question(question) else "NOT_MEDICAL"
+
+    upper = result.strip().upper()
+    if "NOT_MEDICAL" in upper:
+        return "NOT_MEDICAL"
+    if "MEDICAL" in upper:
+        return "MEDICAL"
 
     return "NOT_MEDICAL"

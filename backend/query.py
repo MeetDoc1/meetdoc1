@@ -1,20 +1,27 @@
+from disease_specialties import SPECIALTIES
+from llm.knowledge_relevance import check_knowledge_relevance
+from llm.medical_answer_generator import get_winning_citation
 from llm.medical_classifier import classify_medical_question
-from retrieval.chroma_search import search_chroma
+from llm.triage_orchestrator import (
+    INTERNAL_MED_FALLBACK_SPECIALIST,
+    LLM_REFUSAL_FALLBACK_MESSAGE,
+    OUT_OF_KB_FALLBACK_MESSAGE,
+    extract_turn_symptoms,
+    run_synchronized_triage,
+)
+from retrieval.chroma_search import filter_and_penalize_results, search_chroma
 from retrieval.confidence import (
-    group_by_disease,
     calculate_disease_scores,
     confidence_level,
-    get_top_disease,
+    group_by_disease,
     is_clear_winner,
+    is_out_of_kb_match,
 )
-from retrieval.rare_disease_detector import is_rare_disease_source
 from retrieval.medline_client import search_medline_plus
-from llm.knowledge_relevance import check_knowledge_relevance
-from llm.medical_answer_generator import generate_medical_answer, get_winning_citation
-from llm.followup_llm import generate_followup_question
+from retrieval.rare_disease_detector import is_rare_disease_source
 from session.session_manager import MedicalSession
 
-MAX_FOLLOWUPS = 5
+MAX_FOLLOWUPS = 4
 
 
 def build_search_query(original_question, conversation_history):
@@ -82,658 +89,228 @@ def is_informational_question(text):
 
 
 def process_session_message(session, user_message, is_first_message=False):
-    # INITIALIZE / UPDATE CONVERSATION STATE
-
+    # INITIALIZE / UPDATE CONVERSATION STATE AND STRUCTURED SYMPTOMS
+    pending_q = session.pending_followup_question
     if is_first_message:
         session.original_question = user_message
     else:
-        # The user is answering the follow-up question
-        # that was previously sent to them.
-        if session.pending_followup_question:
-            session.add_followup(session.pending_followup_question, user_message)
-
+        if pending_q:
+            session.add_followup(pending_q, user_message)
             session.pending_followup_question = None
 
+    new_present, new_ruled_out = extract_turn_symptoms(
+        user_message=user_message,
+        pending_followup_question=pending_q,
+        existing_present=session.present_symptoms,
+        existing_ruled_out=session.ruled_out_symptoms,
+    )
+    session.update_symptom_state(new_present, new_ruled_out)
+
     original_question = session.original_question
-
     conversation_history = session.get_history()
-
-    known_symptoms = session.known_information
-
     followup_count = session.followup_count
 
     # STEP 1: MEDICAL QUESTION CHECK
-
     if is_first_message:
         medical_status = classify_medical_question(original_question)
-
-        print("\n===================================")
-        print("MEDICAL CLASSIFICATION")
-        print("===================================")
-        print(medical_status)
-
+        print("MEDICAL CLASSIFICATION:", medical_status)
         if medical_status == "NOT_MEDICAL":
-            print("\n===================================")
-            print("FINAL RESULT")
-            print("===================================")
-            print("Status: REJECT")
-            print("Reason: The question is not related to human health.")
-
             session.completed = True
+            return {
+                "status": "REJECT",
+                "reason": "Non-medical question",
+                "present_symptoms": session.present_symptoms,
+                "ruled_out_symptoms": session.ruled_out_symptoms,
+            }
 
-            return {"status": "REJECT", "reason": "Non-medical question"}
+    # BUILD POSITIVE-ONLY SEARCH QUERY (never includes ruled-out symptoms or raw negations)
+    positive_query = session.build_positive_symptom_query()
+    print("POSITIVE SYMPTOM QUERY:", positive_query, "| RULED OUT:", session.ruled_out_symptoms)
 
-    # BUILD CURRENT SEARCH QUERY
-
-    current_question = session.build_search_query()
-
-    print("\n===================================")
-    print("CURRENT SEARCH QUERY")
-    print("===================================")
-    print(current_question)
-
-    # STEP 2: SEARCH CHROMA
-
-    print("\n===================================")
-    print("CHROMA RETRIEVAL")
-    print("===================================")
-
-    retrieved_results = search_chroma(current_question, top_k=10)
+    # STEP 2: VECTOR / KEYWORD RETRIEVAL + NEGATION FILTERING
+    raw_results = search_chroma(positive_query, top_k=12) or []
+    filtered_results = [
+        r
+        for r in raw_results
+        if not is_rare_disease_source((r.get("metadata") or {}).get("source", ""))
+    ]
+    retrieved_results = filter_and_penalize_results(
+        filtered_results,
+        session.ruled_out_symptoms,
+        max_distance=0.98,
+    )
 
     used_live_medline = False
     if not retrieved_results:
-        retrieved_results = search_medline_plus(current_question, top_k=5)
+        medline_hits = search_medline_plus(positive_query, top_k=5)
+        retrieved_results = filter_and_penalize_results(
+            medline_hits,
+            session.ruled_out_symptoms,
+            max_distance=0.95,
+        )
         used_live_medline = bool(retrieved_results)
 
-    if not retrieved_results:
-        print("No relevant medical information found.")
+    # STEP 3: KNOWLEDGE RELEVANCE & MEDLINEPLUS FALLBACK
+    relevance = "NOT_RELEVANT"
+    if retrieved_results:
+        relevance = check_knowledge_relevance(positive_query, retrieved_results)
 
-        session.completed = True
-
-        return {"status": "UNKNOWN", "reason": "No retrieval results"}
-
-    # STEP 3: RARE DISEASE CHECK
-
-    for result in retrieved_results:
-        source = result["metadata"].get("source", "")
-
-        if is_rare_disease_source(source):
-            print("\n===================================")
-            print("RARE DISEASE LIST DETECTED")
-            print("===================================")
-            print("The retrieved information comes from a rare disease list.")
-            print("Final Result: I DON'T KNOW")
-
-            session.completed = True
-
-            return {"status": "UNKNOWN", "reason": "Rare disease list detected", "retrieved_results": retrieved_results}
-
-    # STEP 4: KNOWLEDGE RELEVANCE
-
-    print("\n===================================")
-    print("KNOWLEDGE RELEVANCE")
-    print("===================================")
-
-    relevance = check_knowledge_relevance(current_question, retrieved_results)
-
-    print(relevance)
-
-    # Fallback to live NIH MedlinePlus if local PDFs were not sufficiently relevant
     if relevance == "NOT_RELEVANT" and not used_live_medline:
-        medline_results = search_medline_plus(current_question, top_k=5)
-        if medline_results:
-            medline_relevance = check_knowledge_relevance(current_question, medline_results)
-            if medline_relevance == "RELEVANT":
-                retrieved_results = medline_results
-                relevance = "RELEVANT"
-                used_live_medline = True
+        medline_hits = filter_and_penalize_results(
+            search_medline_plus(positive_query, top_k=5),
+            session.ruled_out_symptoms,
+            max_distance=0.95,
+        )
+        if medline_hits and check_knowledge_relevance(positive_query, medline_hits) == "RELEVANT":
+            retrieved_results = medline_hits
+            relevance = "RELEVANT"
+            used_live_medline = True
 
     if relevance == "NOT_RELEVANT":
-        print("\n===================================")
-        print("FINAL RESULT")
-        print("===================================")
-        print("Status: UNKNOWN")
-        print("Reason: Retrieved knowledge is not sufficiently relevant.")
+        retrieved_results = []
 
-        session.completed = True
-
-        return {
-            "status": "UNKNOWN",
-            "reason": "Retrieved knowledge is not relevant",
-            "retrieved_results": retrieved_results,
-        }
-
-    # STEP 5: GROUP BY DISEASE
-
-    grouped_results = group_by_disease(retrieved_results)
-
-    # STEP 6: CALCULATE DISEASE RANKING
-
-    disease_scores = calculate_disease_scores(grouped_results)
-
-    if not disease_scores:
-        return {"status": "UNKNOWN", "reason": "No disease could be identified", "retrieved_results": retrieved_results}
-
-    print("\n===================================")
-    print("DISEASE SCORES")
-    print("===================================")
-
-    for disease in disease_scores:
-        print(disease)
-
-    # STEP 7: BEST DISEASE
-
-    best_disease = disease_scores[0]
-
-    best_disease_name = best_disease["disease"]
-
-    print("\n===================================")
-    print("BEST DISEASE MATCH")
-    print("===================================")
-
-    print("Disease:", best_disease_name)
-
-    print("Chunk Count:", best_disease["chunk_count"])
-
-    print("Average Distance:", best_disease["average_distance"])
-
-    print("Best Distance:", best_disease["best_distance"])
-
-    print("Frequency Score:", best_disease["frequency_score"])
-
-    print("Distance Score:", best_disease["distance_score"])
-
-    print("Ranking Score:", best_disease["ranking_score"])
-
-    # STEP 8: CONFIDENCE
-
-    confidence = confidence_level(disease_scores)
-
-    top_disease = get_top_disease(disease_scores)
-
+    # STEP 4: DISEASE SCORING, SIMILARITY THRESHOLD & SYNCHRONIZED TRIAGE CALL
+    grouped_results = group_by_disease(retrieved_results) if retrieved_results else {}
+    disease_scores = calculate_disease_scores(grouped_results) if grouped_results else []
+    retrieval_conf = confidence_level(disease_scores) if disease_scores else "LOW"
     clear_winner = is_clear_winner(disease_scores)
+    out_of_kb = (not disease_scores) or is_out_of_kb_match(disease_scores)
 
-    print("\n===================================")
-    print("CONFIDENCE")
-    print("===================================")
-
-    print("Confidence:", confidence)
-
-    print("Top Disease:", top_disease)
-
-    print("Clear Winner:", clear_winner)
-
-    # STEP 9: CHECK WHETHER TO FOLLOW UP
-
-    should_followup = (
-        confidence in ["MEDIUM", "LOW"]
-        and not clear_winner
-        and followup_count < MAX_FOLLOWUPS
-        and not is_informational_question(original_question)
+    triage = run_synchronized_triage(
+        original_question=original_question,
+        latest_user_message=user_message,
+        present_symptoms=session.present_symptoms,
+        ruled_out_symptoms=session.ruled_out_symptoms,
+        candidate_diseases=disease_scores[:3],
+        retrieved_chunks=retrieved_results,
+        retrieval_confidence=retrieval_conf,
+        clear_winner=clear_winner,
+        followup_count=followup_count,
+        max_followups=MAX_FOLLOWUPS,
+        conversation_history=conversation_history,
+        out_of_kb=out_of_kb,
+        is_informational=is_informational_question(original_question),
     )
 
-    if should_followup:
-        print("\n===================================")
-        print("FOLLOW-UP REQUIRED")
-        print("===================================")
-
-        # GET TOP CANDIDATE DISEASES
-
-        candidate_diseases = disease_scores[:3]
-
-        # SAVE CANDIDATE DISEASES
-
-        session.update_candidates(candidate_diseases)
-
-        # GENERATE FOLLOW-UP QUESTION
-
-        followup_question = generate_followup_question(
-            user_question=original_question,
-            candidate_diseases=candidate_diseases,
-            retrieved_chunks=retrieved_results,
-            known_symptoms=known_symptoms,
-            conversation_history=conversation_history,
+    # Keep session symptom state cleanly aligned without raw sentences or unconfirmed diseases
+    if triage.get("present_symptoms") or triage.get("ruled_out_symptoms"):
+        session.update_symptom_state(
+            triage.get("present_symptoms", []),
+            triage.get("ruled_out_symptoms", []),
         )
 
-        if not followup_question:
-            print("Could not generate follow-up question.")
+    if triage.get("llm_refused"):
+        session.completed = True
+        return {
+            "status": "FALLBACK",
+            "best_disease": None,
+            "confidence": None,
+            "clear_winner": False,
+            "followup_count": followup_count,
+            "max_followups": MAX_FOLLOWUPS,
+            "recommended_specialist": triage.get("recommended_specialist") or "General Physician",
+            "recommended_specialty": triage.get("recommended_specialty") or SPECIALTIES["FAMILY_MEDICINE"],
+            "specialist_reason": triage.get("rationale"),
+            "final_answer": triage.get("clinical_overview") or LLM_REFUSAL_FALLBACK_MESSAGE,
+            "present_symptoms": session.present_symptoms,
+            "ruled_out_symptoms": session.ruled_out_symptoms,
+            "llm_refused": True,
+            "citation": None,
+            "knowledge_source": None,
+        }
 
-            return {
-                "status": confidence,
-                "best_disease": best_disease_name,
-                "clear_winner": clear_winner,
-                "followup_count": followup_count,
-                "conversation_history": conversation_history,
-                "known_symptoms": known_symptoms,
-                "current_search_query": current_question,
-                "disease_scores": disease_scores,
-                "retrieved_results": retrieved_results,
-                "best_disease_chunks": grouped_results.get(best_disease_name, []),
-            }
-
-        print("Follow-up Question:", followup_question)
-
-        # SAVE THE CURRENT PENDING FOLLOW-UP
-
+    if triage.get("needs_followup") and triage.get("followup_question"):
+        followup_question = triage["followup_question"]
         session.pending_followup_question = followup_question
-
-        # PREVENT DUPLICATE FOLLOW-UP
-
         session.asked_questions.append(followup_question)
-
-        print("\n===================================")
-
-        print("FOLLOW-UP COUNT")
-
-        print("===================================")
-
-        print(followup_count, "/", MAX_FOLLOWUPS)
-
-        # RETURN FOLLOW-UP TO FASTAPI
-
+        conf = triage.get("confidence") or "LOW"
         return {
             "status": "FOLLOWUP_REQUIRED",
             "followup_question": followup_question,
             "followup_count": followup_count,
             "max_followups": MAX_FOLLOWUPS,
-            "best_disease": best_disease_name,
-            "confidence": confidence,
+            "best_disease": None if conf == "LOW" else triage.get("possible_condition"),
+            "confidence": conf,
             "clear_winner": clear_winner,
-            "candidate_diseases": candidate_diseases,
-            "conversation_history": conversation_history,
+            "recommended_specialist": None if conf == "LOW" else triage.get("recommended_specialist"),
+            "recommended_specialty": triage.get("recommended_specialty") or SPECIALTIES["FAMILY_MEDICINE"],
+            "specialist_reason": None if conf == "LOW" else triage.get("rationale"),
+            "candidate_diseases": None if conf == "LOW" else disease_scores[:3],
+            "present_symptoms": session.present_symptoms,
+            "ruled_out_symptoms": session.ruled_out_symptoms,
         }
 
-    # STEP 10: STOP FOLLOW-UP LOOP
+    # Terminal outcome: either matched condition (FINAL) or clean out-of-KB fallback (FALLBACK)
+    session.completed = True
+    possible_condition = triage.get("possible_condition")
+    if triage.get("is_out_of_kb") or not possible_condition:
+        return {
+            "status": "FALLBACK",
+            "best_disease": None,
+            "confidence": triage.get("confidence") or "LOW",
+            "clear_winner": False,
+            "followup_count": followup_count,
+            "max_followups": MAX_FOLLOWUPS,
+            "recommended_specialist": triage.get("recommended_specialist") or INTERNAL_MED_FALLBACK_SPECIALIST,
+            "recommended_specialty": triage.get("recommended_specialty") or SPECIALTIES["FAMILY_MEDICINE"],
+            "specialist_reason": triage.get("rationale"),
+            "final_answer": triage.get("clinical_overview") or OUT_OF_KB_FALLBACK_MESSAGE,
+            "present_symptoms": session.present_symptoms,
+            "ruled_out_symptoms": session.ruled_out_symptoms,
+            "citation": None,
+            "knowledge_source": None,
+        }
 
-    print("\n===================================")
-
-    print("FOLLOW-UP PROCESS COMPLETE")
-
-    print("===================================")
-
-    print("Final Disease:", best_disease_name)
-
-    print("Final Confidence:", confidence)
-
-    # STEP 11: GET WINNING DISEASE CHUNKS
-
-    best_disease_chunks = grouped_results.get(best_disease_name, [])
-
-    print("\n===================================")
-
-    print("WINNING DISEASE EVIDENCE")
-
-    print("===================================")
-
-    print("Disease:", best_disease_name)
-
-    print("Chunks Used:", len(best_disease_chunks))
-
-    # STEP 12: GENERATE FINAL MEDICAL ANSWER
-
-    final_answer = generate_medical_answer(original_question, best_disease_name, best_disease_chunks)
-    citation = get_winning_citation(best_disease_name, best_disease_chunks)
+    best_disease_chunks = grouped_results.get(possible_condition, []) or [
+        c
+        for c in retrieved_results
+        if possible_condition.lower() in str((c.get("metadata") or {}).get("source", "")).lower()
+        or possible_condition.lower() == str((c.get("metadata") or {}).get("disease", "")).lower()
+    ]
+    citation = get_winning_citation(possible_condition, best_disease_chunks)
     knowledge_source = (
         "NIH MedlinePlus"
         if any((c.get("metadata") or {}).get("provider") == "NIH MedlinePlus" for c in best_disease_chunks)
-        else "MeetDoc Clinical KB"
+        else ("MeetDoc Clinical KB" if best_disease_chunks else None)
     )
-
-    print("\n===================================")
-
-    print("FINAL MEDICAL ANSWER")
-
-    print("===================================")
-
-    print(final_answer)
-
-    # STEP 13: MARK SESSION COMPLETE
-
-    session.completed = True
-
-    # STEP 14: RETURN RESULTS
 
     return {
         "status": "FINAL",
-        "best_disease": best_disease_name,
-        "confidence": confidence,
+        "best_disease": possible_condition,
+        "confidence": triage.get("confidence") or retrieval_conf,
         "clear_winner": clear_winner,
         "followup_count": followup_count,
+        "max_followups": MAX_FOLLOWUPS,
         "conversation_history": conversation_history,
-        "known_symptoms": known_symptoms,
-        "current_search_query": current_question,
+        "known_symptoms": session.known_information,
+        "current_search_query": positive_query,
         "disease_scores": disease_scores,
         "retrieved_results": retrieved_results,
         "best_disease_chunks": best_disease_chunks,
-        "final_answer": final_answer,
+        "final_answer": triage.get("clinical_overview"),
+        "recommended_specialist": triage.get("recommended_specialist"),
+        "recommended_specialty": triage.get("recommended_specialty") or SPECIALTIES["FAMILY_MEDICINE"],
+        "specialist_reason": triage.get("rationale"),
         "citation": citation or None,
         "knowledge_source": knowledge_source,
+        "candidate_diseases": disease_scores[:3],
+        "present_symptoms": session.present_symptoms,
+        "ruled_out_symptoms": session.ruled_out_symptoms,
     }
-
-
-# ORIGINAL TERMINAL TEST
 
 
 def process_query(user_question):
-    # INITIALIZE CONVERSATION STATE
+    """CLI runner built directly on the synchronized session triage pipeline."""
+    session = MedicalSession(user_question)
+    result = process_session_message(session, user_question, is_first_message=True)
+    while result.get("status") == "FOLLOWUP_REQUIRED":
+        print("\nFollow-up Question:", result.get("followup_question"))
+        answer = input("\nYour answer: ")
+        result = process_session_message(session, answer, is_first_message=False)
+    return result
 
-    original_question = user_question
-
-    conversation_history = []
-
-    known_symptoms = {}
-
-    followup_count = 0
-
-    # STEP 1: MEDICAL QUESTION CHECK
-
-    medical_status = classify_medical_question(original_question)
-
-    print("\n===================================")
-    print("MEDICAL CLASSIFICATION")
-    print("===================================")
-
-    print(medical_status)
-
-    if medical_status == "NOT_MEDICAL":
-        print("\n===================================")
-        print("FINAL RESULT")
-        print("===================================")
-
-        print("Status: REJECT")
-
-        print("Reason: The question is not related to human health.")
-
-        session.completed = True
-
-        return {"status": "REJECT", "reason": "Non-medical question"}
-
-    # STEP 1.5: MEDICATION / PRESCRIPTION CHECK
-
-    if is_first_message and is_medication_request(original_question):
-        print("\n===================================")
-        print("MEDICATION REQUEST DETECTED")
-        print("===================================")
-        print("Status: REJECT")
-
-        session.completed = True
-
-        return {"status": "REJECT", "reason": "MEDICATION_REQUEST"}
-
-    # MAIN RETRIEVAL / RANKING LOOP
-
-    while True:
-        # BUILD CURRENT SEARCH QUERY
-
-        current_question = build_search_query(original_question, conversation_history)
-
-        print("\n===================================")
-        print("CURRENT SEARCH QUERY")
-        print("===================================")
-
-        print(current_question)
-
-        # STEP 2: SEARCH CHROMA
-
-        print("\n===================================")
-        print("CHROMA RETRIEVAL")
-        print("===================================")
-
-        retrieved_results = search_chroma(current_question, top_k=10)
-
-        if not retrieved_results:
-            print("No relevant medical information found.")
-
-            session.completed = True
-
-            return {"status": "UNKNOWN", "reason": "No retrieval results"}
-
-        # STEP 3: RARE DISEASE CHECK
-
-        for result in retrieved_results:
-            source = result["metadata"].get("source", "")
-
-            if is_rare_disease_source(source):
-                print("\n===================================")
-
-                print("RARE DISEASE LIST DETECTED")
-
-                print("===================================")
-
-                print("The retrieved information comes from a rare disease list.")
-
-                print("Final Result: I DON'T KNOW")
-
-                session.completed = True
-
-                return {
-                    "status": "UNKNOWN",
-                    "reason": "Rare disease list detected",
-                    "retrieved_results": retrieved_results,
-                }
-
-        # STEP 4: KNOWLEDGE RELEVANCE
-
-        print("\n===================================")
-        print("KNOWLEDGE RELEVANCE")
-        print("===================================")
-
-        relevance = check_knowledge_relevance(current_question, retrieved_results)
-
-        print(relevance)
-
-        if relevance == "NOT_RELEVANT":
-            print("\n===================================")
-
-            print("FINAL RESULT")
-
-            print("===================================")
-
-            print("Status: UNKNOWN")
-
-            print("Reason: Retrieved knowledge is not sufficiently relevant.")
-
-            session.completed = True
-
-            return {
-                "status": "UNKNOWN",
-                "reason": "Retrieved knowledge is not relevant",
-                "retrieved_results": retrieved_results,
-            }
-
-        # STEP 5: GROUP BY DISEASE
-
-        grouped_results = group_by_disease(retrieved_results)
-
-        # STEP 6: CALCULATE DISEASE RANKING
-
-        disease_scores = calculate_disease_scores(grouped_results)
-
-        if not disease_scores:
-            return {
-                "status": "UNKNOWN",
-                "reason": "No disease could be identified",
-                "retrieved_results": retrieved_results,
-            }
-
-        print("\n===================================")
-        print("DISEASE SCORES")
-        print("===================================")
-
-        for disease in disease_scores:
-            print(disease)
-
-        # STEP 7: BEST DISEASE
-
-        best_disease = disease_scores[0]
-
-        best_disease_name = best_disease["disease"]
-
-        print("\n===================================")
-        print("BEST DISEASE MATCH")
-        print("===================================")
-
-        print("Disease:", best_disease_name)
-
-        print("Chunk Count:", best_disease["chunk_count"])
-
-        print("Average Distance:", best_disease["average_distance"])
-
-        print("Best Distance:", best_disease["best_distance"])
-
-        print("Frequency Score:", best_disease["frequency_score"])
-
-        print("Distance Score:", best_disease["distance_score"])
-
-        print("Ranking Score:", best_disease["ranking_score"])
-
-        # STEP 8: CONFIDENCE
-
-        confidence = confidence_level(disease_scores)
-
-        top_disease = get_top_disease(disease_scores)
-
-        clear_winner = is_clear_winner(disease_scores)
-
-        print("\n===================================")
-        print("CONFIDENCE")
-        print("===================================")
-
-        print("Confidence:", confidence)
-
-        print("Top Disease:", top_disease)
-
-        print("Clear Winner:", clear_winner)
-
-        # STEP 9: CHECK WHETHER TO FOLLOW UP
-
-        should_followup = (
-            confidence in ["MEDIUM", "LOW"]
-            and not clear_winner
-            and followup_count < MAX_FOLLOWUPS
-            and not is_informational_question(original_question)
-        )
-
-        if should_followup:
-            print("\n===================================")
-
-            print("FOLLOW-UP REQUIRED")
-
-            print("===================================")
-
-            # GET TOP CANDIDATE DISEASES
-
-            candidate_diseases = disease_scores[:3]
-
-            # GENERATE FOLLOW-UP QUESTION
-
-            followup_question = generate_followup_question(
-                user_question=original_question,
-                candidate_diseases=candidate_diseases,
-                retrieved_chunks=retrieved_results,
-                known_symptoms=known_symptoms,
-                conversation_history=conversation_history,
-            )
-
-            if not followup_question:
-                print("Could not generate follow-up question.")
-
-                break
-
-            print("Follow-up Question:", followup_question)
-
-            # GET USER ANSWER
-
-            followup_answer = input("\nYour answer: ")
-
-            # SAVE FULL CONVERSATION HISTORY
-
-            conversation_history.append({"question": followup_question, "answer": followup_answer})
-
-            followup_count += 1
-
-            # SAVE KNOWN INFORMATION
-
-            known_symptoms[followup_question] = followup_answer
-
-            print("\n===================================")
-
-            print("FOLLOW-UP COUNT")
-
-            print("===================================")
-
-            print(followup_count, "/", MAX_FOLLOWUPS)
-
-            continue
-
-        # STEP 10: STOP FOLLOW-UP LOOP
-
-        print("\n===================================")
-
-        print("FOLLOW-UP PROCESS COMPLETE")
-
-        print("===================================")
-
-        print("Final Disease:", best_disease_name)
-
-        print("Final Confidence:", confidence)
-
-        break
-
-    # STEP 11: GET WINNING DISEASE CHUNKS
-
-    best_disease_chunks = grouped_results.get(best_disease_name, [])
-
-    print("\n===================================")
-
-    print("WINNING DISEASE EVIDENCE")
-
-    print("===================================")
-
-    print("Disease:", best_disease_name)
-
-    print("Chunks Used:", len(best_disease_chunks))
-
-    # STEP 12: GENERATE FINAL MEDICAL ANSWER
-
-    final_answer = generate_medical_answer(original_question, best_disease_name, best_disease_chunks)
-
-    print("\n===================================")
-
-    print("FINAL MEDICAL ANSWER")
-
-    print("===================================")
-
-    print(final_answer)
-
-    # STEP 13: RETURN RESULTS
-
-    return {
-        "status": confidence,
-        "best_disease": best_disease_name,
-        "clear_winner": clear_winner,
-        "followup_count": followup_count,
-        "conversation_history": conversation_history,
-        "known_symptoms": known_symptoms,
-        "current_search_query": current_question,
-        "disease_scores": disease_scores,
-        "retrieved_results": retrieved_results,
-        "best_disease_chunks": best_disease_chunks,
-        "final_answer": final_answer,
-    }
-
-
-# TEST
 
 if __name__ == "__main__":
     question = input("\nAsk a medical question: ")
-
-    result = process_query(question)
-
-    print("\n===================================")
-
-    print("PROCESS COMPLETE")
-
-    print("===================================")
-
-    print("Final Status:", result["status"])
+    cli_result = process_query(question)
+    print("\nFinal Status:", cli_result.get("status"))

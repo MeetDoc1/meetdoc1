@@ -8,6 +8,11 @@ from disease_specialties import (
 )
 from llm import groq_client
 from llm.specialist_router import recommend_doctor_specialist
+from llm.triage_orchestrator import (
+    INTERNAL_MED_FALLBACK_SPECIALIST,
+    extract_symptom_state_deterministic,
+    run_synchronized_triage,
+)
 from medical.medical_detector import MEDICAL_TERMS, is_medical_question
 from retrieval import chroma_search
 from retrieval.confidence import (
@@ -151,3 +156,74 @@ def test_specialist_router_matches_non_pdf_conditions_accurately():
     cardio = recommend_doctor_specialist("crushing chest pain", "Heart Attack", use_llm_fallback=False)
     assert cardio["recommended_specialist"] == "Cardiologist"
     assert cardio["recommended_specialty"] == "Cardiology & Heart Health"
+
+
+def test_negation_symptom_state_and_rag_filtering():
+    session = MedicalSession("Severe abdominal pain, dark reddish-brown urine, and confusion")
+    pos1, neg1 = extract_symptom_state_deterministic(session.original_question)
+    session.update_symptom_state(pos1, neg1)
+
+    pos2, neg2 = extract_symptom_state_deterministic(
+        "no, I don't have a fever and it's not typhoid",
+        pending_followup_question="Do you have a fever or chills?",
+    )
+    session.update_symptom_state(pos2, neg2)
+
+    assert "Fever" in session.ruled_out_symptoms
+    assert any("typhoid" in s.lower() for s in session.ruled_out_symptoms)
+    assert all("fever" not in s.lower() for s in session.present_symptoms)
+    assert all(s.lower() != "no" for s in session.present_symptoms)
+
+    query = session.build_positive_symptom_query().lower()
+    assert "abdominal pain" in query
+    assert "typhoid" not in query
+    assert "fever" not in query
+
+    sample_chunks = [
+        {
+            "metadata": {"disease": "Typhoid Fever", "source": "/kb/Typhoid Fever.pdf"},
+            "content": "Fever",
+            "distance": 0.45,
+        },
+        {
+            "metadata": {"disease": "Pneumonia", "source": "/kb/Pneumonia.pdf"},
+            "content": "High fever cough",
+            "distance": 0.65,
+        },
+        {
+            "metadata": {"disease": "Kidney Stones", "source": "/kb/Kidney Stones.pdf"},
+            "content": "Abdominal pain dark urine",
+            "distance": 0.72,
+        },
+    ]
+    filtered = chroma_search.filter_and_penalize_results(sample_chunks, session.ruled_out_symptoms, max_distance=0.98)
+    diseases_remaining = [c["metadata"]["disease"] for c in filtered]
+    assert "Typhoid Fever" not in diseases_remaining
+    assert "Pneumonia" not in diseases_remaining
+    assert diseases_remaining == ["Kidney Stones"]
+
+
+def test_out_of_kb_turn_cap_and_kiro_refusal_guard(monkeypatch):
+    monkeypatch.setattr(groq_client, "is_groq_configured", lambda: False)
+    assert groq_client.is_llm_refusal(
+        "I'm Kiro, a software development assistant — medical diagnosis is outside what I should be doing."
+    )
+
+    fallback = run_synchronized_triage(
+        original_question="Severe abdominal pain, dark reddish-brown urine, muscle weakness, confusion",
+        latest_user_message="no fever",
+        present_symptoms=["Abdominal pain", "Dark urine", "Muscle weakness", "Confusion"],
+        ruled_out_symptoms=["Fever"],
+        candidate_diseases=[],
+        retrieved_chunks=[],
+        retrieval_confidence="LOW",
+        clear_winner=False,
+        followup_count=4,
+        max_followups=4,
+        conversation_history=[],
+        out_of_kb=True,
+    )
+    assert fallback["possible_condition"] is None
+    assert fallback["needs_followup"] is False
+    assert fallback["recommended_specialist"] == INTERNAL_MED_FALLBACK_SPECIALIST
+    assert "Internal Medicine" in fallback["clinical_overview"]

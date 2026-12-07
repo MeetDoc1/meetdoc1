@@ -264,3 +264,51 @@ def test_ask_returns_medlineplus_citation_and_accurate_specialist_reason(client,
     assert body["knowledge_source"] == "NIH MedlinePlus"
     assert "medlineplus.gov/urinarytractinfections.html" in body["citation"]
     assert body["specialist_reason"]
+
+
+def test_ask_strips_fake_disease_when_llm_refuses_and_withholds_low_conf_lockin(client, monkeypatch):
+    def fake_refusal_pipeline(session, user_message, is_first_message):
+        session.update_symptom_state(["Abdominal pain", "Dark urine"], ["Fever"])
+        refusal_text = (
+            "I'm Kiro, a software development assistant — medical diagnosis "
+            "is outside what I should be doing."
+        )
+        return {
+            "status": "FINAL",
+            "best_disease": "Typhoid Fever",
+            "confidence": "MEDIUM",
+            "final_answer": refusal_text,
+            "present_symptoms": session.present_symptoms,
+            "ruled_out_symptoms": session.ruled_out_symptoms,
+        }
+
+    monkeypatch.setattr(main, "process_session_message", fake_refusal_pipeline)
+    refusal_res = client.post("/api/ask", json={"session_id": "s-kiro", "message": "Severe abdominal pain"})
+    assert refusal_res.status_code == 200
+    body = refusal_res.json()
+    assert body["status"] == "FALLBACK"
+    assert body["disease"] is None
+    assert body["confidence"] is None
+    assert body["recommended_specialist"] == "General Physician"
+    assert "kiro" not in body["reply"].lower()
+    assert body["present_symptoms"] == ["Abdominal pain", "Dark urine"]
+    assert body["ruled_out_symptoms"] == ["Fever"]
+
+    def fake_low_conf_followup(session, user_message, is_first_message):
+        return {
+            "status": "FOLLOWUP_REQUIRED",
+            "confidence": "LOW",
+            "best_disease": "Pneumonia",
+            "followup_question": "Have you noticed muscle weakness or dark urine?",
+            "present_symptoms": ["Abdominal pain"],
+            "ruled_out_symptoms": ["Fever"],
+        }
+
+    monkeypatch.setattr(main, "process_session_message", fake_low_conf_followup)
+    fu_res = client.post("/api/ask", json={"session_id": "s-low", "message": "Severe abdominal pain"})
+    assert fu_res.status_code == 200
+    fu_body = fu_res.json()
+    assert fu_body["status"] == "FOLLOWUP_REQUIRED"
+    assert fu_body["disease"] is None
+    assert fu_body["recommended_specialist"] is None
+    assert fu_body["present_symptoms"] == ["Abdominal pain"]
