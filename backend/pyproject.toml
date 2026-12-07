@@ -11,4 +11,4 @@ include = ["main.py", "tests/**/*.py"]
 select = ["E", "F", "W", "I"]
 
 [tool.ruff.lint.per-file-ignores]
-"main.py" = ["E501"]
+"main.py" = ["E402", "E501"]
