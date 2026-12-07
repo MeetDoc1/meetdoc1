@@ -47,6 +47,9 @@ function blockForbiddenSecretEnvPlugin(): Plugin {
 
 export default defineConfig({
   plugins: [react(), blockForbiddenSecretEnvPlugin()],
+  build: {
+    chunkSizeWarningLimit: 1500,
+  },
   server: {
     proxy: {
       '/api/bkash': {

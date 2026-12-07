@@ -1,3 +1,6 @@
+import os
+import tomllib
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -225,3 +228,12 @@ def test_security_headers_and_cors_allowlist(client):
 
     allowed = client.get("/health", headers={"Origin": "https://meetdoc-live.vercel.app"})
     assert allowed.headers.get("access-control-allow-origin") == "https://meetdoc-live.vercel.app"
+
+
+def test_pyproject_declares_vercel_runtime_dependencies():
+    pyproject_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), "pyproject.toml")
+    with open(pyproject_path, "rb") as fh:
+        data = tomllib.load(fh)
+    deps = " ".join(data["project"]["dependencies"]).lower()
+    for pkg in ("fastapi", "anthropic", "groq", "pydantic", "pypdf", "python-dotenv"):
+        assert pkg in deps

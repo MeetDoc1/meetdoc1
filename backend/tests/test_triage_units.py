@@ -98,6 +98,10 @@ def test_anthropic_client_routing_and_validation(monkeypatch):
     with pytest.raises(ValueError, match="ANTHROPIC_API_KEY"):
         groq_client.get_anthropic_client()
 
+    assert groq_client.normalize_anthropic_base_url("https://api.mwapi.dev/v1") == "https://api.mwapi.dev"
+    assert groq_client.normalize_anthropic_base_url("https://api.mwapi.dev/v1/") == "https://api.mwapi.dev"
+    assert groq_client.normalize_anthropic_base_url("https://api.mwapi.dev") == "https://api.mwapi.dev"
+
 
 def test_chroma_search_falls_back_to_pdf_keyword_retrieval(monkeypatch):
     monkeypatch.setenv("CHROMA_PATH", "./nonexistent_chroma_dir")

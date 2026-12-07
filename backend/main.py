@@ -33,7 +33,7 @@ from query import is_medication_request, process_session_message
 from retrieval.chroma_search import resolve_data_path
 from session.session_manager import MedicalSession
 
-load_dotenv()
+load_dotenv(os.path.join(_BACKEND_DIR, ".env"))
 
 app = FastAPI(
     title="MeetDoc Cura AI Clinical Assistant API",

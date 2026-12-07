@@ -1,3 +1,4 @@
+import inspect
 import json
 import os
 import re
@@ -8,16 +9,25 @@ from groq import Groq
 
 try:
     from anthropic import Anthropic
+    from anthropic import AuthenticationError as AnthropicAuthError
 except ImportError:  # pragma: no cover - optional only when anthropic wheel is absent
     Anthropic = None  # type: ignore[assignment,misc]
+    AnthropicAuthError = None  # type: ignore[assignment,misc]
 
-load_dotenv()
+_INVALID_CLAUDE_KEY_MSG = (
+    "Anthropic/Proxy rejected the configured API key (401 Invalid API key). Check that "
+    "ANTHROPIC_API_KEY is a redeemed key (not an unredeemed CDK) and set ANTHROPIC_BASE_URL "
+    "in backend/.env and Vercel Environment Variables if using a proxy."
+)
+
+_ENV_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".env")
+load_dotenv(_ENV_PATH)
 
 _client = None
 _anthropic_client = None
 
 DEFAULT_FAST_CLAUDE_MODEL = "claude-haiku-4-5-20251001"
-DEFAULT_SMART_CLAUDE_MODEL = "claude-sonnet-4-5-20250929"
+DEFAULT_SMART_CLAUDE_MODEL = "claude-sonnet-4-6"
 
 _PLACEHOLDER_KEYS = {
     "",
@@ -36,8 +46,18 @@ def _clean_env_key(name: str) -> Optional[str]:
     return stripped
 
 
+def _get_anthropic_api_key() -> Optional[str]:
+    return _clean_env_key("ANTHROPIC_API_KEY") or _clean_env_key("ANTHROPIC_AUTH_TOKEN")
+
+
+def normalize_anthropic_base_url(raw_url: str) -> str:
+    """Strip trailing slashes and /v1 because Anthropic SDK appends /v1/messages automatically."""
+    cleaned = raw_url.strip().rstrip("/")
+    return re.sub(r"/v1$", "", cleaned, flags=re.IGNORECASE)
+
+
 def is_anthropic_configured() -> bool:
-    return _clean_env_key("ANTHROPIC_API_KEY") is not None
+    return _get_anthropic_api_key() is not None
 
 
 def is_groq_configured() -> bool:
@@ -64,27 +84,28 @@ def get_client():
     if _client is None:
         api_key = _clean_env_key("GROQ_API_KEY")
         if not api_key:
-            raise ValueError(
-                "GROQ_API_KEY is not configured. Please set your GROQ_API_KEY in backend/.env"
-            )
+            raise ValueError("GROQ_API_KEY is not configured. Please set your GROQ_API_KEY in backend/.env")
         _client = Groq(api_key=api_key)
     return _client
 
 
 def get_anthropic_client():
-    """Return configured Anthropic Messages API client."""
+    """Return configured Anthropic Messages API client (supports optional ANTHROPIC_BASE_URL proxy)."""
     global _anthropic_client
     if _anthropic_client is None:
-        api_key = _clean_env_key("ANTHROPIC_API_KEY")
+        api_key = _get_anthropic_api_key()
         if not api_key:
-            raise ValueError(
-                "ANTHROPIC_API_KEY is not configured. Please set your ANTHROPIC_API_KEY in backend/.env"
-            )
+            raise ValueError("ANTHROPIC_API_KEY is not configured. Please set your ANTHROPIC_API_KEY in backend/.env")
         if Anthropic is None:
             raise ValueError(
                 "The 'anthropic' Python package is not installed. Run: pip install -r backend/requirements.txt"
             )
-        _anthropic_client = Anthropic(api_key=api_key)
+        raw_base = (os.getenv("ANTHROPIC_BASE_URL") or "").strip()
+        base_url = normalize_anthropic_base_url(raw_base) if raw_base else ""
+        if base_url:
+            _anthropic_client = Anthropic(api_key=api_key, base_url=base_url)
+        else:
+            _anthropic_client = Anthropic(api_key=api_key)
     return _anthropic_client
 
 
@@ -106,6 +127,13 @@ def _extract_anthropic_text(response: Any) -> str:
     return "".join(parts).strip()
 
 
+def _supports_temperature(client: Any) -> bool:
+    try:
+        return "temperature" in inspect.signature(client.messages.create).parameters
+    except Exception:
+        return False
+
+
 def _ask_anthropic(
     prompt: str,
     temperature: float = 0.2,
@@ -119,13 +147,19 @@ def _ask_anthropic(
     kwargs: Dict[str, Any] = {
         "model": model,
         "max_tokens": max(1, int(max_tokens)),
-        "temperature": safe_temp,
         "messages": [{"role": "user", "content": prompt}],
     }
+    if _supports_temperature(client):
+        kwargs["temperature"] = safe_temp
     if system:
         kwargs["system"] = system
 
-    response = client.messages.create(**kwargs)
+    try:
+        response = client.messages.create(**kwargs)
+    except Exception as exc:
+        if AnthropicAuthError is not None and isinstance(exc, AnthropicAuthError):
+            raise ValueError(_INVALID_CLAUDE_KEY_MSG) from exc
+        raise
     raw_text = _extract_anthropic_text(response)
     print("RAW CLAUDE OUTPUT:", repr(raw_text))
     return raw_text
@@ -246,20 +280,24 @@ def analyze_medical_document(
         kwargs: Dict[str, Any] = {
             "model": model,
             "max_tokens": max(1, int(max_tokens)),
-            "temperature": 0.15,
             "messages": [{"role": "user", "content": content_blocks}],
         }
+        if _supports_temperature(client):
+            kwargs["temperature"] = 0.15
         if system:
             kwargs["system"] = system
 
-        response = client.messages.create(**kwargs)
+        try:
+            response = client.messages.create(**kwargs)
+        except Exception as exc:
+            if AnthropicAuthError is not None and isinstance(exc, AnthropicAuthError):
+                raise ValueError(_INVALID_CLAUDE_KEY_MSG) from exc
+            raise
         raw_text = _extract_anthropic_text(response)
         print("RAW CLAUDE VISION OUTPUT:", repr(raw_text))
         return _parse_json_object(raw_text)
 
     if file_base64 and not is_anthropic_configured():
-        raise ValueError(
-            "ANTHROPIC_API_KEY is required for PDF/image Vision lab analysis. Add it in backend/.env."
-        )
+        raise ValueError("ANTHROPIC_API_KEY is required for PDF/image Vision lab analysis. Add it in backend/.env.")
 
     return ask_ai_json(prompt, system=system, max_tokens=max_tokens, tier="smart")
