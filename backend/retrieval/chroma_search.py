@@ -26,6 +26,19 @@ if not os.path.exists(DEFAULT_DATA_PATH):
 PREBUILT_INDEX_PATH = os.path.join(BASE_DIR, "data", "medical_chunks_index.json.gz")
 _PDF_CHUNK_CACHE: Dict[str, List[Dict[str, Any]]] = {}
 
+
+def resolve_data_path() -> str:
+    env_path = (os.getenv("DATA_PATH") or "").strip()
+    if env_path:
+        if os.path.exists(env_path):
+            return env_path
+        if env_path in {"./data/Medical data", "data/Medical data"} and os.path.exists(
+            DEFAULT_DATA_PATH
+        ):
+            return DEFAULT_DATA_PATH
+        return env_path
+    return DEFAULT_DATA_PATH
+
 _STOPWORDS = {
     "about",
     "after",
@@ -179,7 +192,7 @@ def _load_pdf_chunks(data_dir: str) -> List[Dict[str, Any]]:
 
 
 def _search_pdf_fallback(query: str, top_k: int = 25) -> List[Dict[str, Any]]:
-    data_dir = os.getenv("DATA_PATH", DEFAULT_DATA_PATH)
+    data_dir = resolve_data_path()
     chunks = _load_pdf_chunks(data_dir)
     if not chunks:
         return []

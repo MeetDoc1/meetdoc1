@@ -30,6 +30,7 @@ from llm.groq_client import (
     resolve_llm_provider,
 )
 from query import is_medication_request, process_session_message
+from retrieval.chroma_search import resolve_data_path
 from session.session_manager import MedicalSession
 
 load_dotenv()
@@ -211,7 +212,7 @@ def health_check():
     anthropic_ready = is_anthropic_configured()
     active_provider = resolve_llm_provider() if (groq_ready or anthropic_ready) else "unconfigured"
 
-    data_dir = os.getenv("DATA_PATH", os.path.join(base_dir, "data", "Medical data"))
+    data_dir = resolve_data_path()
     pdf_count = len([f for f in os.listdir(data_dir) if f.endswith(".pdf")]) if os.path.exists(data_dir) else 0
 
     return {
