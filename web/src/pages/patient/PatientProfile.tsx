@@ -153,7 +153,7 @@ export const PatientProfile = () => {
             <span>{language === 'bn' ? 'ব্যক্তিগত তথ্য' : 'Personal & Contact Information'}</span>
           </h3>
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '1rem' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 220px), 1fr))', gap: '1rem' }}>
             <div>
               <label className="form-label" style={{ fontWeight: 600 }}>Full Legal Name (English):</label>
               <input
@@ -255,7 +255,7 @@ export const PatientProfile = () => {
             <span>{language === 'bn' ? 'জরুরি যোগাযোগের ব্যক্তি' : 'Emergency Contact'}</span>
           </h3>
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '1rem' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))', gap: '1rem' }}>
             <div>
               <label className="form-label" style={{ fontWeight: 600 }}>Contact Name:</label>
               <input
@@ -296,15 +296,16 @@ export const PatientProfile = () => {
           </h3>
 
           <div style={{ marginBottom: '1rem' }}>
-            <div style={{ display: 'flex', gap: '8px', marginBottom: '8px' }}>
+            <div style={{ display: 'flex', gap: '8px', marginBottom: '8px', flexWrap: 'wrap' }}>
               <input
                 type="text"
                 className="form-input"
-                placeholder="Add drug or food allergy (e.g. Penicillin, Sulfa, Peanuts)..."
+                style={{ flex: '1 1 200px' }}
+                placeholder="Add allergy (e.g. Penicillin, Peanuts)..."
                 value={allergyInput}
                 onChange={(e) => setAllergyInput(e.target.value)}
               />
-              <button type="button" className="btn btn-secondary" onClick={handleAddAllergy}>
+              <button type="button" className="btn btn-secondary btn-sm" onClick={handleAddAllergy}>
                 Add
               </button>
             </div>
@@ -374,7 +375,7 @@ export const PatientProfile = () => {
                   checked={smsReminders}
                   onChange={(e) => setSmsReminders(e.target.checked)}
                 />
-                <span>SMS notification 24 hours and 1 hour before scheduled call</span>
+                <span>SMS reminders before visits</span>
               </label>
 
               <label className="checkbox-label">
@@ -383,7 +384,7 @@ export const PatientProfile = () => {
                   checked={emailAlerts}
                   onChange={(e) => setEmailAlerts(e.target.checked)}
                 />
-                <span>Email summary when digital prescription or clinical note is uploaded</span>
+                <span>Email prescription summaries</span>
               </label>
             </div>
           </div>
@@ -391,7 +392,7 @@ export const PatientProfile = () => {
 
         {/* Submit */}
         <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-          <button type="submit" disabled={isSaving} className="btn btn-primary btn-lg" style={{ minWidth: '180px' }}>
+          <button type="submit" disabled={isSaving} className="btn btn-primary">
             {isSaving ? 'Saving...' : t.dashboard.saveChanges}
           </button>
         </div>

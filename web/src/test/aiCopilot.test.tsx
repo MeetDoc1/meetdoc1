@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { LanguageProvider } from '../context/LanguageContext'
 import { useApp } from '../context/AppContext'
 import { DoctorConsultation } from '../pages/doctor/DoctorConsultation'
+import { PatientAiAssistant } from '../pages/patient/PatientAiAssistant'
 import { PatientMedicalRecords } from '../pages/patient/PatientMedicalRecords'
 import * as aiClient from '../lib/aiClient'
 import type { Appointment, MedicalRecordItem } from '../types/models'
@@ -143,5 +144,53 @@ describe('Claude AI Copilot & Medical Record Analyzer UI', () => {
     // Switch to Bangla view
     fireEvent.click(screen.getByRole('button', { name: 'বাংলা' }))
     expect(await screen.findByText('লিপিড প্রোফাইলে এলডিএল সামান্য বেশি।')).toBeInTheDocument()
+  })
+
+  it('PatientAiAssistant renders verified NIH MedlinePlus citation link and specialist reasoning', async () => {
+    Element.prototype.scrollIntoView = vi.fn()
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        session_id: 's-uti-ui',
+        status: 'FINAL',
+        reply: 'A urinary tract infection affects the bladder and urethra.',
+        disease: 'Urinary Tract Infections',
+        recommended_specialty: 'Family Medicine & Primary Care',
+        recommended_specialist: 'Urologist',
+        specialist_reason: 'Urologist is matched to your reported symptoms.',
+        knowledge_source: 'NIH MedlinePlus',
+        confidence: 'HIGH',
+        citation: 'NIH MedlinePlus — Urinary Tract Infections (https://medlineplus.gov/urinarytractinfections.html)',
+        is_emergency: false,
+      }),
+    } as Response)
+
+    mockedUseApp.mockReturnValue({
+      doctors: [],
+    } as unknown as ReturnType<typeof useApp>)
+
+    render(
+      <MemoryRouter>
+        <LanguageProvider>
+          <PatientAiAssistant />
+        </LanguageProvider>
+      </MemoryRouter>
+    )
+
+    const input = screen.getByPlaceholderText(/Describe how you feel/i)
+    fireEvent.change(input, { target: { value: 'I have burning urination' } })
+    fireEvent.submit(input.closest('form')!)
+
+    await waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalled()
+    })
+
+    expect(await screen.findByText(/Urologist is matched to your reported symptoms/i)).toBeInTheDocument()
+    expect(screen.getByText(/Source \(NIH MedlinePlus\):/i)).toBeInTheDocument()
+    const medlineLink = screen.getByRole('link', {
+      name: /https:\/\/medlineplus\.gov\/urinarytractinfections\.html/i,
+    })
+    expect(medlineLink).toHaveAttribute('href', 'https://medlineplus.gov/urinarytractinfections.html')
+    fetchSpy.mockRestore()
   })
 })

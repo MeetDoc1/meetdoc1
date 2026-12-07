@@ -237,3 +237,30 @@ def test_pyproject_declares_vercel_runtime_dependencies():
     deps = " ".join(data["project"]["dependencies"]).lower()
     for pkg in ("fastapi", "anthropic", "groq", "pydantic", "pypdf", "python-dotenv"):
         assert pkg in deps
+
+
+def test_ask_returns_medlineplus_citation_and_accurate_specialist_reason(client, monkeypatch):
+    def fake_medline_pipeline(session, user_message, is_first_message):
+        session.completed = True
+        return {
+            "status": "FINAL",
+            "best_disease": "Urinary Tract Infections",
+            "final_answer": "A urinary tract infection can cause burning during urination.",
+            "confidence": "HIGH",
+            "citation": "NIH MedlinePlus — Urinary Tract Infections (https://medlineplus.gov/urinarytractinfections.html)",
+            "knowledge_source": "NIH MedlinePlus",
+            "candidate_diseases": [{"disease": "Urinary Tract Infections", "ranking_score": 0.91}],
+        }
+
+    monkeypatch.setattr(main, "process_session_message", fake_medline_pipeline)
+
+    res = client.post(
+        "/api/ask",
+        json={"session_id": "s-uti", "message": "I have painful burning urination"},
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["recommended_specialist"] == "Urologist"
+    assert body["knowledge_source"] == "NIH MedlinePlus"
+    assert "medlineplus.gov/urinarytractinfections.html" in body["citation"]
+    assert body["specialist_reason"]

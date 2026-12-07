@@ -115,7 +115,7 @@ export const DoctorProfile = () => {
         <div
           style={{
             display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))',
             gap: '12px',
             backgroundColor: 'var(--color-bg-card-alt)',
             padding: '14px',
@@ -158,7 +158,7 @@ export const DoctorProfile = () => {
           </h3>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
+            <div className="responsive-modal-grid">
               <div>
                 <label className="form-label" style={{ fontWeight: 600 }}>Phone (Telehealth Clinic Contact):</label>
                 <input

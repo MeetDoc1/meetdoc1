@@ -341,10 +341,8 @@ export const DoctorAppointments = () => {
             <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
               {/* Configuration Row */}
               <div
+                className="responsive-modal-grid"
                 style={{
-                  display: 'grid',
-                  gridTemplateColumns: '1fr 2fr',
-                  gap: '1rem',
                   backgroundColor: 'var(--color-bg-card-alt)',
                   padding: '12px 16px',
                   borderRadius: '10px',

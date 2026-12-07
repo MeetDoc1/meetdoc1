@@ -18,8 +18,6 @@ from pydantic import BaseModel, Field
 
 from disease_specialties import (
     SPECIALTIES,
-    get_specialist_for_disease,
-    get_specialty_for_disease,
     is_emergency_disease,
 )
 from llm.groq_client import (
@@ -29,6 +27,7 @@ from llm.groq_client import (
     is_groq_configured,
     resolve_llm_provider,
 )
+from llm.specialist_router import recommend_doctor_specialist
 from query import is_medication_request, process_session_message
 from retrieval.chroma_search import resolve_data_path
 from session.session_manager import MedicalSession
@@ -131,6 +130,8 @@ class ChatResponse(BaseModel):
     citation: Optional[str] = None
     is_emergency: bool = False
     candidate_diseases: Optional[List[Dict[str, Any]]] = None
+    specialist_reason: Optional[str] = None
+    knowledge_source: Optional[str] = None
 
 
 class ChatTurn(BaseModel):
@@ -341,13 +342,20 @@ def ask_medical_question(request: ChatRequest, http_request: Request):
     # 5. Format standardized response
     result_status = raw_result.get("status", "UNKNOWN")
     best_disease = raw_result.get("best_disease")
-    recommended_specialty = get_specialty_for_disease(best_disease)
-    recommended_specialist = get_specialist_for_disease(best_disease)
+    routing = recommend_doctor_specialist(
+        user_query=clean_message,
+        condition_name=best_disease,
+        clinical_summary=raw_result.get("final_answer"),
+        use_llm_fallback=(result_status != "REJECT"),
+    )
+    recommended_specialty = routing["recommended_specialty"]
+    recommended_specialist = routing["recommended_specialist"]
+    specialist_reason = routing.get("specialist_reason")
     is_emergency = emergency_in_query or is_emergency_disease(best_disease)
 
-    # Extract citation if present
-    citation = None
-    if "final_answer" in raw_result:
+    # Extract citation if present (verified NIH MedlinePlus URL, PDF source, or answer tail)
+    citation = raw_result.get("citation")
+    if not citation and "final_answer" in raw_result:
         answer_text = raw_result["final_answer"]
         if "Source" in answer_text:
             idx = answer_text.rfind("Source")
@@ -400,6 +408,8 @@ def ask_medical_question(request: ChatRequest, http_request: Request):
         citation=citation,
         is_emergency=is_emergency,
         candidate_diseases=candidates,
+        specialist_reason=specialist_reason,
+        knowledge_source=raw_result.get("knowledge_source"),
     )
 
 

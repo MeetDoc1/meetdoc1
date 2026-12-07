@@ -221,14 +221,12 @@ export const AdminAudit = () => {
               </div>
 
               <div
+                className="responsive-modal-grid"
                 style={{
                   backgroundColor: 'var(--color-bg-card-alt)',
                   padding: '14px',
                   borderRadius: '8px',
                   fontSize: '0.85rem',
-                  display: 'grid',
-                  gridTemplateColumns: '1fr 1fr',
-                  gap: '10px',
                 }}
               >
                 <div>Room: <strong>{activeSimulationSession.appointmentId}</strong></div>

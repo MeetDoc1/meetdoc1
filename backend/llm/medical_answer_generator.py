@@ -29,71 +29,63 @@ def get_pdf_source(pdf_path):
         if index == -1:
             return ""
 
-        source = text[index + len(marker):].strip()
+        source = text[index + len(marker) :].strip()
         return source
     except Exception as e:
         print(f"Warning: Could not extract PDF source citation from {resolved_path}: {e}")
         return ""
 
 
-def generate_medical_answer(
-    user_question,
-    disease,
-    retrieved_chunks
-):
+def get_winning_citation(disease, retrieved_chunks):
+    """Extract verified citation from MedlinePlus URL metadata or winning PDF file."""
+    for chunk in retrieved_chunks or []:
+        meta = chunk.get("metadata") or {}
+        source = str(meta.get("source", ""))
+        chunk_disease = str(meta.get("disease", ""))
+        if disease and disease.lower() not in source.lower() and disease.lower() != chunk_disease.lower():
+            continue
+        url = str(meta.get("url", "")).strip()
+        if url:
+            return f"{source} ({url})" if source else url
+        if source:
+            pdf_cit = get_pdf_source(source)
+            if pdf_cit:
+                return pdf_cit
+    return ""
 
-    # Keep only chunks belonging to the winning disease/PDF
+
+def generate_medical_answer(user_question, disease, retrieved_chunks):
+
+    # Keep chunks belonging to the winning disease/PDF or MedlinePlus topic
     disease_chunks = []
 
     for chunk in retrieved_chunks:
+        meta = chunk.get("metadata") or {}
+        source = str(meta.get("source", ""))
+        chunk_disease = str(meta.get("disease", ""))
 
-        source = chunk["metadata"].get(
-            "source",
-            ""
-        )
-
-        if disease.lower() in source.lower():
-
+        if disease.lower() in source.lower() or disease.lower() == chunk_disease.lower():
             disease_chunks.append(chunk)
-
 
     # Get citation directly from winning PDF
 
     citation = ""
 
     if disease_chunks:
-
-        pdf_path = disease_chunks[0]["metadata"].get(
-            "source",
-            ""
-        )
+        pdf_path = disease_chunks[0]["metadata"].get("source", "")
 
         if pdf_path:
             citation = get_pdf_source(pdf_path)
-
 
     # Build context for Llama
 
     context = ""
 
-    for index, chunk in enumerate(
-        disease_chunks,
-        start=1
-    ):
-
-        context += (
-            f"\nEvidence {index}:\n"
-            f"{chunk.get('content', '')}\n"
-        )
-
+    for index, chunk in enumerate(disease_chunks, start=1):
+        context += f"\nEvidence {index}:\n{chunk.get('content', '')}\n"
 
     if not context.strip():
-
-        return (
-            "I could not find enough reliable information "
-            "in the medical knowledge base to answer your question."
-        )
-
+        return "I could not find enough reliable information in the medical knowledge base to answer your question."
 
     prompt = f"""
 You are a medical information assistant for the MeetDoc clinical platform.

@@ -256,50 +256,32 @@ export const PatientAppointments = () => {
   return (
     <div>
       {/* Page Title & Demo Clock Bar */}
-      <div
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          flexWrap: 'wrap',
-          gap: '12px',
-          marginBottom: '1.5rem',
-        }}
-      >
-        <div>
-          <h2 style={{ fontSize: '1.4rem', fontWeight: 700, margin: 0, color: 'var(--color-text-title)' }}>
-            {language === 'bn' ? 'আমার অ্যাপয়েন্টমেন্ট তালিকা' : 'My Appointments'}
-          </h2>
-          <span style={{ fontSize: '0.85rem', color: 'var(--color-text-muted)' }}>
-            {language === 'bn'
-              ? 'আসন্ন, সম্পন্ন ও বাতিলকৃত সকল ভিডিও পরামর্শ নিয়ন্ত্রণ করুন।'
-              : 'Manage scheduled telehealth visits, join HD calls, and track clinical status.'}
-          </span>
-        </div>
+      <div className="portal-page-header">
+        <h2 className="portal-page-title">
+          {language === 'bn' ? 'আমার অ্যাপয়েন্টমেন্ট' : 'My Appointments'}
+        </h2>
 
-        {/* Demo Clock Simulator Control for Evaluator */}
+        {/* Demo Clock Simulator Control */}
         <div
           style={{
-            padding: '6px 12px',
+            padding: '4px 10px',
             backgroundColor: demoForceActiveCallWindow ? '#dcfce7' : 'var(--color-bg-card-alt)',
             border: demoForceActiveCallWindow ? '1px solid #86efac' : '1px solid var(--color-border)',
             borderRadius: '10px',
             display: 'flex',
             alignItems: 'center',
-            gap: '10px',
-            fontSize: '0.82rem',
+            gap: '8px',
+            fontSize: '0.78rem',
+            flexWrap: 'wrap',
           }}
         >
-          <span>
-            {language === 'bn' ? 'পরীক্ষামূলক কল অ্যাক্টিভেশন:' : 'Demo Call Window:'}
-          </span>
+          <span>{language === 'bn' ? 'ডেমো কল:' : 'Demo Call:'}</span>
           <button
             type="button"
             className={`filter-btn-pill ${demoForceActiveCallWindow ? 'active' : ''}`}
             onClick={() => setDemoForceActiveCallWindow(!demoForceActiveCallWindow)}
-            style={{ fontSize: '0.78rem', padding: '4px 10px' }}
           >
-            {demoForceActiveCallWindow ? '✓ Call Active (Testing)' : 'Simulate Start Time (10m)'}
+            {demoForceActiveCallWindow ? '✓ Active' : 'Simulate 10m'}
           </button>
         </div>
       </div>
@@ -632,14 +614,12 @@ export const PatientAppointments = () => {
               </div>
 
               <div
+                className="responsive-modal-grid"
                 style={{
                   backgroundColor: 'var(--color-bg-card-alt)',
-                  padding: '12px 16px',
+                  padding: '12px 14px',
                   borderRadius: '8px',
-                  fontSize: '0.88rem',
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(2, 1fr)',
-                  gap: '8px',
+                  fontSize: '0.86rem',
                 }}
               >
                 <div>
@@ -787,8 +767,8 @@ export const PatientAppointments = () => {
                 <AlertCircleIcon size={18} />
                 <span>
                   {language === 'bn'
-                    ? 'পুনর্নির্ধারণের নিয়ম: সাক্ষাতকারের অন্তত ১ দিন আগে পরিবর্তন সম্ভব। প্রতিবার পুনর্নির্ধারণে ৳৩০০ সার্ভিস ফি প্রযোজ্য। নতুন স্লট নিশ্চিত না হওয়া পর্যন্ত মূল স্লটটি সংরক্ষিত থাকবে।'
-                    : 'Rescheduling Rule: Must be initiated at least 1 calendar day before the appointment. Fixed ৳300 rescheduling fee applies. The original slot stays reserved until the replacement is confirmed.'}
+                    ? 'সাক্ষাতকারের অন্তত ১ দিন আগে পরিবর্তন সম্ভব · ৳৩০০ রিস্কেডিউল ফি প্রযোজ্য।'
+                    : 'Must reschedule 1+ day ahead · ৳300 rescheduling fee applies.'}
                 </span>
               </div>
 

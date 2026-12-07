@@ -84,18 +84,17 @@ export const DoctorDashboard = () => {
         </div>
 
         {/* Quick Schedule Status */}
-        <div style={{ display: 'flex', gap: '10px' }}>
-          <Link to="/doctor/schedule" className="btn btn-secondary" style={{ gap: '6px' }}>
-            <CalendarIcon size={16} />
-            <span>{language === 'bn' ? 'শিডিউল নিয়ন্ত্রণ' : 'Manage Availability'}</span>
+        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+          <Link to="/doctor/schedule" className="btn btn-secondary btn-sm">
+            <CalendarIcon size={15} />
+            <span>{language === 'bn' ? 'শিডিউল' : 'Availability'}</span>
           </Link>
           <Link
             to={nextApt ? `/doctor/consultations?appointmentId=${nextApt.id}` : '/doctor/consultations'}
-            className="btn btn-primary"
-            style={{ gap: '6px' }}
+            className="btn btn-primary btn-sm"
           >
-            <VideoIcon size={16} />
-            <span>{language === 'bn' ? 'কনসালটেশন রুম' : 'Enter Consultation Room'}</span>
+            <VideoIcon size={15} />
+            <span>{language === 'bn' ? 'কনসালটেশন রুম' : 'Consultation Room'}</span>
           </Link>
         </div>
       </div>

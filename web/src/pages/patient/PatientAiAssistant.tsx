@@ -22,6 +22,8 @@ interface ChatMessage {
   isEmergency?: boolean
   recommendedSpecialty?: string
   recommendedSpecialist?: string
+  specialistReason?: string
+  knowledgeSource?: string
   matchingDoctors?: Doctor[]
   alternativeDoctors?: Doctor[]
   confidence?: string
@@ -47,6 +49,16 @@ const SPECIALIST_MAPPINGS: Record<string, string[]> = {
   'emergency care surgeon': ['urgent care & infections'],
   'general physician': ['family medicine & primary care'],
   'primary care physician': ['family medicine & primary care'],
+  'gastroenterologist': ['gastroenterology', 'family medicine & primary care'],
+  'pulmonologist': ['pulmonology', 'family medicine & primary care'],
+  'ophthalmologist': ['ophthalmology', 'family medicine & primary care'],
+  'ent specialist': ['ent', 'family medicine & primary care'],
+  'urologist': ['urology', 'family medicine & primary care'],
+  'endocrinologist': ['endocrinology', 'family medicine & primary care'],
+  'rheumatologist': ['rheumatology', 'family medicine & primary care'],
+  'orthopedic specialist': ['orthopedics', 'family medicine & primary care'],
+  'hematologist': ['hematology', 'family medicine & primary care'],
+  'dentist': ['dental', 'family medicine & primary care'],
 }
 
 const findMatchingDoctors = (
@@ -285,6 +297,8 @@ export const PatientAiAssistant = () => {
         isEmergency: isEmergency,
         recommendedSpecialty: recommendedSpecialty,
         recommendedSpecialist: recommendedSpecialist,
+        specialistReason: data.specialist_reason,
+        knowledgeSource: data.knowledge_source,
         matchingDoctors: matching,
         alternativeDoctors: alternatives,
         confidence: data.confidence,
@@ -380,33 +394,24 @@ export const PatientAiAssistant = () => {
 
   return (
     <div>
-      {/* Header & Disclaimer */}
-      <div style={{ marginBottom: '1.25rem' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
-          <span className="role-badge-pill role-badge-doctor">CuraAI Integrated RAG</span>
-          <span style={{ fontSize: '0.8rem', color: 'var(--color-text-muted)' }}>
-            Clinical Retrieval-Augmented Generation
-          </span>
-        </div>
-        <h2 style={{ fontSize: '1.4rem', fontWeight: 700, margin: '4px 0', color: 'var(--color-text-title)' }}>
-          {language === 'bn' ? 'কিউরাএআই স্বাস্থ্য ট্রায়াজ সহকারী' : 'CuraAI Medical Triage Assistant'}
+      {/* Header */}
+      <div className="portal-page-header">
+        <h2 className="portal-page-title">
+          {language === 'bn' ? 'কিউরাএআই স্বাস্থ্য সহকারী' : 'CuraAI Assistant'}
         </h2>
-        <div
+        <span
           style={{
-            padding: '8px 12px',
-            backgroundColor: 'var(--color-bg-card-alt)',
-            borderLeft: '4px solid var(--color-primary)',
-            borderRadius: '6px',
-            fontSize: '0.8rem',
-            color: 'var(--color-text-body)',
-            marginTop: '8px',
+            fontSize: '0.75rem',
+            fontWeight: 600,
+            color: '#9a3412',
+            backgroundColor: '#fff7ed',
+            border: '1px solid #fed7aa',
+            padding: '4px 10px',
+            borderRadius: '9999px',
           }}
         >
-          <strong>{language === 'bn' ? 'চিকিৎসা দাবিত্যাগ (Disclaimer):' : 'Clinical Disclaimer:'}</strong>{' '}
-          {language === 'bn'
-            ? 'কিউরাএআই একটি কৃত্রিম বুদ্ধিমত্তা চালিত প্রাথমিক তথ্য নির্দেশক টুল, এটি কোনো চূড়ান্ত চিকিৎসা ডায়াগনোসিস নয়। জীবনঘাতী সংকটে অবিলম্বে নিকটস্থ জরুরি বিভাগে যোগাযোগ করুন।'
-            : 'CuraAI is an informational triage and routing tool, not a definitive diagnosis or physician substitute. In case of life-threatening symptoms, immediately call 999 or proceed to an emergency department.'}
-        </div>
+          {language === 'bn' ? 'জরুরি অবস্থায় ৯৯৯ কল করুন' : 'Emergencies: Call 999'}
+        </span>
       </div>
 
       {/* Backend Connection Warning if triggered */}
@@ -461,57 +466,56 @@ export const PatientAiAssistant = () => {
       {/* Main Two-Column Layout */}
       <div className="dash-split-sidebar-grid">
         {/* Left Column: Conversational Chat UI */}
-        <div className="dashboard-card" style={{ padding: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column', height: '620px' }}>
+        <div className="dashboard-card ai-chat-card" style={{ marginBottom: 0 }}>
           {/* Chat Header */}
           <div
             style={{
-              padding: '12px 18px',
+              padding: '10px 14px',
               borderBottom: '1px solid var(--color-border)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
+              flexWrap: 'wrap',
+              gap: '8px',
               backgroundColor: 'var(--color-bg-card-alt)',
             }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
               <div
                 style={{
-                  width: '34px',
-                  height: '34px',
+                  width: '30px',
+                  height: '30px',
                   borderRadius: '50%',
                   background: 'var(--gradient-brand)',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
                   color: '#fff',
+                  flexShrink: 0,
                 }}
               >
-                <BotIcon size={18} />
+                <BotIcon size={16} />
               </div>
-              <div>
-                <strong style={{ fontSize: '0.92rem', color: 'var(--color-text-title)' }}>CuraAI Clinical Agent</strong>
-                <div style={{ fontSize: '0.72rem', color: 'var(--color-secondary)' }}>● Connected to RAG Engine</div>
+              <div style={{ minWidth: 0 }}>
+                <strong style={{ fontSize: '0.88rem', color: 'var(--color-text-title)', display: 'block', lineHeight: 1.2 }}>
+                  CuraAI
+                </strong>
+                <div style={{ fontSize: '0.7rem', color: 'var(--color-secondary)' }}>● RAG Active</div>
               </div>
             </div>
 
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
               <button
                 type="button"
                 onClick={handleResetSession}
-                className="btn btn-secondary"
-                style={{ fontSize: '0.75rem', padding: '4px 8px' }}
+                className="btn btn-secondary btn-sm"
                 title="Start a new triage session"
               >
-                {language === 'bn' ? 'নতুন সেশন' : 'Reset Session'}
+                {language === 'bn' ? 'নতুন' : 'Reset'}
               </button>
 
-              {/* Direct Directory Bypass Button */}
-              <Link
-                to="/patient/find-doctors"
-                className="btn btn-secondary"
-                style={{ fontSize: '0.78rem', padding: '5px 10px' }}
-              >
-                <span>{language === 'bn' ? 'সরাসরি ডাক্তার খুঁজুন' : 'Directory'}</span>
+              <Link to="/patient/find-doctors" className="btn btn-secondary btn-sm">
+                <span>{language === 'bn' ? 'ডাক্তার' : 'Directory'}</span>
                 <ArrowRightIcon size={12} />
               </Link>
             </div>
@@ -616,6 +620,13 @@ export const PatientAiAssistant = () => {
 
                     <div style={{ lineHeight: 1.55 }}>{renderFormattedMessage(m.text)}</div>
 
+                    {isAi && m.specialistReason && !m.isEmergency && (
+                      <div style={{ marginTop: '8px', fontSize: '0.78rem', color: 'var(--color-text-muted)' }}>
+                        <strong>{language === 'bn' ? 'ডাক্তার নির্বাচনের কারণ:' : 'Why this specialist:'}</strong>{' '}
+                        {m.specialistReason}
+                      </div>
+                    )}
+
                     {/* Button navigating to Find Doctors page with recommended specialist filter */}
                     {isAi && (m.recommendedSpecialist || m.recommendedSpecialty) && !m.isEmergency && (
                       <div style={{ marginTop: '12px' }}>
@@ -658,7 +669,26 @@ export const PatientAiAssistant = () => {
                           color: 'var(--color-text-muted)',
                         }}
                       >
-                        <strong>Source:</strong> {m.citation}
+                        <strong>{m.knowledgeSource ? `Source (${m.knowledgeSource}):` : 'Source:'}</strong>{' '}
+                        {(() => {
+                          const urlMatch = m.citation.match(/https?:\/\/[^\s)]+/i)
+                          if (!urlMatch) return m.citation
+                          const url = urlMatch[0]
+                          const label = m.citation.replace(`(${url})`, '').trim() || url
+                          return (
+                            <>
+                              {label}{' '}
+                                <a
+                                  href={url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  style={{ color: 'var(--color-primary)', textDecoration: 'underline', overflowWrap: 'anywhere', wordBreak: 'break-word' }}
+                                >
+                                  {url}
+                                </a>
+                            </>
+                          )
+                        })()}
                       </div>
                     )}
 
@@ -705,39 +735,23 @@ export const PatientAiAssistant = () => {
           </div>
 
           {/* Quick Suggested Symptom Prompts */}
-          <div
-            style={{
-              padding: '8px 12px',
-              borderTop: '1px solid var(--color-border)',
-              backgroundColor: 'var(--color-bg-card-alt)',
-              display: 'flex',
-              gap: '6px',
-              overflowX: 'auto',
-            }}
-          >
+          <div className="ai-prompts-row">
             {SUGGESTED_PROMPTS.map((p) => (
               <button
                 key={p.label}
                 type="button"
+                className="ai-prompt-chip"
                 disabled={isTyping}
                 onClick={() => handleSelectPrompt(p)}
                 style={{
-                  padding: '5px 10px',
-                  borderRadius: '9999px',
-                  border: '1px solid var(--color-border)',
-                  backgroundColor: 'var(--color-bg-card)',
-                  color: 'var(--color-text-body)',
-                  fontSize: '0.75rem',
-                  whiteSpace: 'nowrap',
-                  cursor: isTyping ? 'not-allowed' : 'pointer',
-                  display: 'flex',
+                  display: 'inline-flex',
                   alignItems: 'center',
                   gap: '4px',
                   opacity: isTyping ? 0.6 : 1,
                 }}
               >
-                <SparklesIcon size={12} className="text-teal" />
-                <span>{p.label.length > 36 ? p.label.slice(0, 36) + '...' : p.label}</span>
+                <SparklesIcon size={11} className="text-teal" />
+                <span>{p.label.length > 32 ? p.label.slice(0, 32) + '...' : p.label}</span>
               </button>
             ))}
           </div>
@@ -758,45 +772,44 @@ export const PatientAiAssistant = () => {
               className="form-input"
               placeholder={
                 language === 'bn'
-                  ? 'আপনার কোনো লক্ষণ বা কষ্ট বিস্তারিত লিখুন...'
-                  : 'Describe how you feel (e.g., burning chest pain after meals)...'
+                  ? 'আপনার লক্ষণ লিখুন...'
+                  : 'Describe how you feel (e.g., burning chest pain)...'
               }
               value={inputMessage}
               disabled={isTyping}
               onChange={(e) => setInputMessage(e.target.value)}
-              style={{ flex: 1, fontSize: '0.88rem' }}
+              style={{ flex: 1, fontSize: '0.86rem', minWidth: 0 }}
             />
             <button
               type="submit"
-              className="btn btn-primary"
+              className="btn btn-primary btn-sm"
               disabled={!inputMessage.trim() || isTyping}
-              style={{ padding: '8px 14px' }}
             >
-              <SendIcon size={16} />
+              <SendIcon size={15} />
               <span>{isTyping ? '...' : 'Send'}</span>
             </button>
           </form>
         </div>
 
         {/* Right Column: Symptom Summary & Recommended Specialist Panel */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
           {/* Triage Summary Card */}
-          <div className="dashboard-card">
-            <h3 className="dashboard-card-title" style={{ fontSize: '1rem', marginBottom: '0.75rem' }}>
-              {language === 'bn' ? 'লক্ষণ সারাংশ প্যানেল' : 'Symptom Summary Panel'}
+          <div className="dashboard-card" style={{ marginBottom: 0 }}>
+            <h3 className="dashboard-card-title" style={{ fontSize: '0.96rem', marginBottom: '0.65rem' }}>
+              {language === 'bn' ? 'লক্ষণ সারাংশ' : 'Symptom Summary'}
             </h3>
 
             {extractedSymptoms.length > 0 ? (
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginBottom: '1rem' }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginBottom: '0.85rem' }}>
                 {extractedSymptoms.map((s, idx) => (
                   <span
                     key={idx}
                     style={{
-                      padding: '4px 10px',
+                      padding: '3px 8px',
                       borderRadius: '8px',
                       backgroundColor: 'var(--color-sky-light)',
                       color: 'var(--color-primary)',
-                      fontSize: '0.78rem',
+                      fontSize: '0.76rem',
                       fontWeight: 600,
                       border: '1px solid var(--color-primary-border)',
                     }}
@@ -806,27 +819,25 @@ export const PatientAiAssistant = () => {
                 ))}
               </div>
             ) : (
-              <p style={{ fontSize: '0.82rem', color: 'var(--color-text-muted)' }}>
-                {language === 'bn'
-                  ? 'কোনো লক্ষণ এখনো শনাক্ত করা হয়নি। চ্যাট শুরু করুন বা নিচের প্রম্পট চাপুন।'
-                  : 'No symptoms logged yet. Chat with CuraAI or click a suggested prompt to begin.'}
+              <p style={{ fontSize: '0.8rem', color: 'var(--color-text-muted)', marginBottom: '0.5rem' }}>
+                {language === 'bn' ? 'এখনো কোনো লক্ষণ নেই।' : 'No symptoms logged yet.'}
               </p>
             )}
 
             {/* Recommended Specialty Box */}
             <div
               style={{
-                marginTop: '1rem',
-                padding: '12px',
+                marginTop: '0.75rem',
+                padding: '10px 12px',
                 backgroundColor: 'var(--color-bg-card-alt)',
-                borderRadius: '8px',
+                borderRadius: '10px',
                 border: '1px solid var(--color-border)',
               }}
             >
-              <span style={{ fontSize: '0.72rem', color: 'var(--color-text-muted)', textTransform: 'uppercase', fontWeight: 600 }}>
-                {language === 'bn' ? 'সুপারিশকৃত বিশেষজ্ঞ' : 'Recommended Specialist'}
+              <span style={{ fontSize: '0.7rem', color: 'var(--color-text-muted)', textTransform: 'uppercase', fontWeight: 600 }}>
+                {language === 'bn' ? 'প্রস্তাবিত বিশেষজ্ঞ' : 'Recommended Specialist'}
               </span>
-              <div style={{ fontSize: '0.95rem', fontWeight: 700, color: 'var(--color-primary)', marginTop: '2px' }}>
+              <div style={{ fontSize: '0.92rem', fontWeight: 700, color: 'var(--color-primary)', marginTop: '2px' }}>
                 {recommendedSpecialist || recommendedSpecialty || 'Family Medicine & Primary Care'}
               </div>
 
@@ -834,14 +845,8 @@ export const PatientAiAssistant = () => {
                 to={`/patient/find-doctors?specialty=${encodeURIComponent(
                   recommendedSpecialist || recommendedSpecialty || 'Family Medicine & Primary Care'
                 )}`}
-                className="btn btn-primary"
-                style={{
-                  width: '100%',
-                  marginTop: '10px',
-                  justifyContent: 'center',
-                  fontSize: '0.82rem',
-                  padding: '8px',
-                }}
+                className="btn btn-primary btn-sm w-full"
+                style={{ marginTop: '8px' }}
               >
                 <SearchIcon size={14} />
                 <span>
@@ -859,15 +864,16 @@ export const PatientAiAssistant = () => {
             style={{
               backgroundColor: '#fff7ed',
               borderColor: '#fed7aa',
-              padding: '1.25rem',
+              padding: '0.9rem 1rem',
+              marginBottom: 0,
             }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#c2410c', fontWeight: 700, marginBottom: '6px' }}>
-              <ShieldCheckIcon size={18} />
-              <span>{language === 'bn' ? 'জরুরি রেড-ফ্ল্যাগ গাইড' : 'When to Seek Immediate Care'}</span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: '#c2410c', fontWeight: 700, fontSize: '0.82rem', marginBottom: '3px' }}>
+              <ShieldCheckIcon size={16} />
+              <span>{language === 'bn' ? 'জরুরি সতর্কতা' : 'Emergency Care'}</span>
             </div>
-            <p style={{ fontSize: '0.78rem', color: '#9a3412', lineHeight: 1.5, margin: 0 }}>
-              If you experience crushing chest pain, difficulty speaking, sudden weakness on one side, or uncontrollable bleeding, do not wait for virtual consultation. Call <strong>999</strong> immediately.
+            <p style={{ fontSize: '0.76rem', color: '#9a3412', lineHeight: 1.45, margin: 0 }}>
+              Crushing chest pain, stroke signs, or severe bleeding? Call <strong>999</strong> immediately.
             </p>
           </div>
         </div>

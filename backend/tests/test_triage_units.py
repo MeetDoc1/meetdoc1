@@ -7,6 +7,7 @@ from disease_specialties import (
     is_emergency_disease,
 )
 from llm import groq_client
+from llm.specialist_router import recommend_doctor_specialist
 from medical.medical_detector import MEDICAL_TERMS, is_medical_question
 from retrieval import chroma_search
 from retrieval.confidence import (
@@ -16,6 +17,7 @@ from retrieval.confidence import (
     group_by_disease,
     is_clear_winner,
 )
+from retrieval.medline_client import parse_medlineplus_xml
 from retrieval.rare_disease_detector import is_rare_disease_source
 from session.session_manager import MedicalSession
 
@@ -110,3 +112,42 @@ def test_chroma_search_falls_back_to_pdf_keyword_retrieval(monkeypatch):
     top_sources = [r["metadata"]["source"].lower() for r in results]
     assert any("asthma.pdf" in src for src in top_sources)
     assert all(0.0 <= r["distance"] <= 1.2 for r in results)
+
+
+def test_medlineplus_xml_parser_extracts_verified_nih_chunks():
+    sample_xml = b"""<?xml version="1.0" encoding="UTF-8"?>
+    <nlmSearchResult>
+      <list>
+        <document url="https://medlineplus.gov/urinarytractinfections.html">
+          <content name="title">&lt;span class="qt0"&gt;Urinary Tract Infections&lt;/span&gt;</content>
+          <content name="FullSummary">
+            &lt;p&gt;A UTI is an infection in any part of your urinary system.&lt;/p&gt;
+          </content>
+        </document>
+      </list>
+    </nlmSearchResult>
+    """
+    chunks = parse_medlineplus_xml(sample_xml, max_results=3)
+    assert len(chunks) == 1
+    assert chunks[0]["metadata"]["disease"] == "Urinary Tract Infections"
+    assert chunks[0]["metadata"]["url"] == "https://medlineplus.gov/urinarytractinfections.html"
+    assert chunks[0]["metadata"]["provider"] == "NIH MedlinePlus"
+    assert "A UTI is an infection" in chunks[0]["content"]
+
+
+def test_specialist_router_matches_non_pdf_conditions_accurately():
+    uti = recommend_doctor_specialist(
+        "burning painful urination for 2 days", "Urinary Tract Infections", use_llm_fallback=False
+    )
+    assert uti["recommended_specialist"] == "Urologist"
+
+    obgyn = recommend_doctor_specialist("irregular periods and pelvic cramps", None, use_llm_fallback=False)
+    assert obgyn["recommended_specialist"] == "Gynecologist"
+    assert obgyn["recommended_specialty"] == "Women's Health & OB-GYN"
+
+    eye = recommend_doctor_specialist("blurred vision and eye pain", None, use_llm_fallback=False)
+    assert eye["recommended_specialist"] == "Ophthalmologist"
+
+    cardio = recommend_doctor_specialist("crushing chest pain", "Heart Attack", use_llm_fallback=False)
+    assert cardio["recommended_specialist"] == "Cardiologist"
+    assert cardio["recommended_specialty"] == "Cardiology & Heart Health"
