@@ -13,6 +13,7 @@ import { AboutPage } from './pages/AboutPage'
 import { FaqPage } from './pages/FaqPage'
 import { LoginPage } from './pages/LoginPage'
 import { RegisterPage } from './pages/RegisterPage'
+import { DoctorOnboardingPage } from './pages/DoctorOnboardingPage'
 import { BkashCallbackPage } from './pages/BkashCallbackPage'
 
 // Patient Pages
@@ -69,6 +70,9 @@ function App() {
 
               {/* Standalone Distraction-Free bKash Checkout Callback & Receipt */}
               <Route path="/payment/bkash/callback" element={<BkashCallbackPage />} />
+
+              {/* Authenticated Doctor Onboarding & Mandatory Certification Upload */}
+              <Route path="/doctor-onboarding" element={<DoctorOnboardingPage />} />
 
               {/* Patient Dashboard Routes (Authenticated Patient Only) */}
               <Route

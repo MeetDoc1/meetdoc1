@@ -79,3 +79,20 @@ def test_groq_client_requires_valid_api_key(monkeypatch):
     monkeypatch.setenv("GROQ_API_KEY", "your_groq_api_key_here")
     with pytest.raises(ValueError, match="GROQ_API_KEY"):
         groq_client.get_client()
+
+
+def test_anthropic_client_routing_and_validation(monkeypatch):
+    monkeypatch.setattr(groq_client, "_anthropic_client", None)
+    monkeypatch.setenv("LLM_PROVIDER", "auto")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "your_anthropic_api_key_here")
+    monkeypatch.setenv("GROQ_API_KEY", "gsk_valid_key")
+    assert groq_client.is_anthropic_configured() is False
+    assert groq_client.resolve_llm_provider() == "groq"
+
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-api03-example")
+    assert groq_client.is_anthropic_configured() is True
+    assert groq_client.resolve_llm_provider() == "anthropic"
+
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "your_anthropic_api_key_here")
+    with pytest.raises(ValueError, match="ANTHROPIC_API_KEY"):
+        groq_client.get_anthropic_client()

@@ -9,6 +9,11 @@ import {
   getBkashConfig,
   settleAppointmentInSupabase,
 } from '../bkashClient.mjs'
+import { createPaymentsApp } from '../index.mjs'
+import {
+  buildDoctorDecisionEmail,
+  sendDoctorDecisionEmail,
+} from '../emailNotifier.mjs'
 
 test('buildSupabaseServerHeaders omits Authorization Bearer for opaque sb_secret_ keys', () => {
   const opaqueHeaders = buildSupabaseServerHeaders('sb_secret_example_opaque_key')
@@ -200,7 +205,7 @@ test('computeAuthoritativePaymentAmount includes rescheduling fee for both PENDI
   assert.equal(fullyPaid.alreadyPaid, true)
 })
 
-test('settleAppointmentInSupabase with RESCHEDULING_FEE patches only pending rescheduling fee rows', async () => {
+test('settleAppointmentInSupabase with RESCHEDULING_FEE patches pending rescheduling fee rows and clears 30-min hold', async () => {
   const calls = []
   const mockFetch = async (url, opts) => {
     calls.push({ url, method: opts.method, body: JSON.parse(opts.body) })
@@ -228,9 +233,76 @@ test('settleAppointmentInSupabase with RESCHEDULING_FEE patches only pending res
   )
 
   assert.equal(res.settled, true)
-  assert.equal(calls.length, 1)
+  assert.equal(calls.length, 2)
   assert.equal(calls[0].method, 'PATCH')
-  assert.match(calls[0].url, /event_type=eq\.RESCHEDULING_FEE&status=eq\.PENDING/)
+  assert.match(calls[0].url, /payments_and_refunds\?appointment_id=eq\.apt-resched-1&event_type=eq\.RESCHEDULING_FEE&status=eq\.PENDING/)
   assert.equal(calls[0].body.status, 'PAID')
   assert.equal(calls[0].body.transaction_reference, 'BKA_RESCHED_99')
+  assert.equal(calls[1].method, 'PATCH')
+  assert.match(calls[1].url, /appointments\?id=eq\.apt-resched-1/)
+  assert.equal(calls[1].body.payment_expires_at, null)
+})
+
+test('sendDoctorDecisionEmail builds and sends APPROVED/INFO_REQUESTED/REJECTED emails via Resend', async () => {
+  const infoContent = buildDoctorDecisionEmail({
+    doctorName: 'Dr. Nadia Islam',
+    decision: 'INFO_REQUESTED',
+    message: 'Please upload the back side of your NID.',
+    appUrl: 'https://meetdoc-live.vercel.app',
+  })
+  assert.match(infoContent.subject, /Additional Certification/i)
+  assert.match(infoContent.html, /back side of your NID/i)
+
+  // Graceful fallback when no email API key is configured
+  const unconfigured = await sendDoctorDecisionEmail(
+    {},
+    { to: 'nadia@clinic.bd', doctorName: 'Dr. Nadia', decision: 'APPROVED' }
+  )
+  assert.equal(unconfigured.sent, false)
+  assert.equal(unconfigured.configured, false)
+
+  // Sends cleanly when RESEND_API_KEY is configured
+  let sentPayload = null
+  const mockFetch = async (url, opts) => {
+    sentPayload = { url, body: JSON.parse(opts.body) }
+    return { ok: true, status: 200, json: async () => ({ id: 'email_123' }) }
+  }
+  const delivered = await sendDoctorDecisionEmail(
+    { RESEND_API_KEY: 're_test_key', EMAIL_FROM: 'MeetDoc <noreply@meetdoc.health>' },
+    {
+      to: 'nadia@clinic.bd',
+      doctorName: 'Dr. Nadia Islam',
+      decision: 'APPROVED',
+      bmdcRegNumber: 'A-91234',
+      consultationFee: 1000,
+    },
+    mockFetch
+  )
+  assert.equal(delivered.sent, true)
+  assert.equal(delivered.provider, 'resend')
+  assert.equal(sentPayload.url, 'https://api.resend.com/emails')
+  assert.deepEqual(sentPayload.body.to, ['nadia@clinic.bd'])
+})
+
+test('payments app applies security headers and restricts cross-origin CORS', async () => {
+  const app = createPaymentsApp({ env: {} })
+  const server = app.listen(0)
+  try {
+    const port = server.address().port
+    const evilRes = await fetch(`http://127.0.0.1:${port}/api/bkash/status`, {
+      headers: { Origin: 'https://evil.example.com' },
+    })
+    assert.equal(evilRes.status, 200)
+    assert.equal(evilRes.headers.get('x-content-type-options'), 'nosniff')
+    assert.equal(evilRes.headers.get('x-frame-options'), 'DENY')
+    assert.equal(evilRes.headers.get('cache-control'), 'no-store')
+    assert.equal(evilRes.headers.get('access-control-allow-origin'), null)
+
+    const goodRes = await fetch(`http://127.0.0.1:${port}/api/bkash/status`, {
+      headers: { Origin: 'https://meetdoc-live.vercel.app' },
+    })
+    assert.equal(goodRes.headers.get('access-control-allow-origin'), 'https://meetdoc-live.vercel.app')
+  } finally {
+    server.close()
+  }
 })

@@ -33,7 +33,7 @@ export const DoctorAppointments = () => {
   // Filtered by tab and search
   const filtered = useMemo(() => {
     return docAppointments.filter((a) => {
-      if (activeTab === 'upcoming' && a.status !== 'UPCOMING' && a.status !== 'RESCHEDULED') return false
+      if (activeTab === 'upcoming' && a.status !== 'UPCOMING' && a.status !== 'RESCHEDULED' && a.status !== 'IN_PROGRESS') return false
       if (activeTab === 'completed' && a.status !== 'COMPLETED') return false
       if (activeTab === 'cancelled' && a.status !== 'CANCELLED' && a.status !== 'NO_SHOW') return false
 
@@ -48,7 +48,7 @@ export const DoctorAppointments = () => {
     })
   }, [docAppointments, activeTab, searchTerm])
 
-  const upcomingCount = docAppointments.filter((a) => a.status === 'UPCOMING' || a.status === 'RESCHEDULED').length
+  const upcomingCount = docAppointments.filter((a) => a.status === 'UPCOMING' || a.status === 'RESCHEDULED' || a.status === 'IN_PROGRESS').length
   const completedCount = docAppointments.filter((a) => a.status === 'COMPLETED').length
   const cancelledCount = docAppointments.filter((a) => a.status === 'CANCELLED' || a.status === 'NO_SHOW').length
 
@@ -297,11 +297,11 @@ export const DoctorAppointments = () => {
                             </button>
                           )}
                           <Link
-                            to="/doctor/consultations"
+                            to={`/doctor/consultations?appointmentId=${apt.id}`}
                             className="btn btn-primary"
                             style={{ padding: '4px 8px', fontSize: '0.75rem' }}
                           >
-                            Consult
+                            {apt.status === 'IN_PROGRESS' ? (language === 'bn' ? 'রুম চালু' : 'Resume') : 'Consult'}
                           </Link>
                         </div>
                       </td>

@@ -125,7 +125,8 @@ Return ONLY the 2–4 sentence overview text.
     response = ask_llama(
         prompt,
         temperature=0.2,
-        max_tokens=250
+        max_tokens=250,
+        tier="smart",
     )
 
     if not response:

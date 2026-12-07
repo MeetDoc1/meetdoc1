@@ -89,7 +89,11 @@ export const DoctorDashboard = () => {
             <CalendarIcon size={16} />
             <span>{language === 'bn' ? 'শিডিউল নিয়ন্ত্রণ' : 'Manage Availability'}</span>
           </Link>
-          <Link to="/doctor/consultations" className="btn btn-primary" style={{ gap: '6px' }}>
+          <Link
+            to={nextApt ? `/doctor/consultations?appointmentId=${nextApt.id}` : '/doctor/consultations'}
+            className="btn btn-primary"
+            style={{ gap: '6px' }}
+          >
             <VideoIcon size={16} />
             <span>{language === 'bn' ? 'কনসালটেশন রুম' : 'Enter Consultation Room'}</span>
           </Link>

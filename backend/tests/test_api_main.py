@@ -7,8 +7,10 @@ import main
 @pytest.fixture(autouse=True)
 def clear_sessions():
     main.sessions.clear()
+    main.rate_limit_buckets.clear()
     yield
     main.sessions.clear()
+    main.rate_limit_buckets.clear()
 
 
 @pytest.fixture
@@ -20,6 +22,7 @@ def test_health_endpoint_reports_healthy(client, monkeypatch, tmp_path):
     monkeypatch.setenv("CHROMA_PATH", str(tmp_path / "missing_chroma"))
     monkeypatch.setenv("DATA_PATH", str(tmp_path / "missing_data"))
     monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
 
     res = client.get("/health")
     assert res.status_code == 200
@@ -29,6 +32,8 @@ def test_health_endpoint_reports_healthy(client, monkeypatch, tmp_path):
     assert body["vector_database"]["ready"] is False
     assert body["knowledge_base"]["pdf_count"] == 0
     assert body["groq_configured"] is False
+    assert body["anthropic_configured"] is False
+    assert body["ai_ready"] is False
     assert body["active_sessions"] == 0
 
 
@@ -145,3 +150,78 @@ def test_api_prefixed_routes_match_vercel_service_rewrites(client, monkeypatch, 
     )
     assert ask_res.status_code == 200
     assert ask_res.json()["status"] == "REJECT"
+
+
+def test_draft_soap_endpoint_returns_structured_notes(client, monkeypatch):
+    def fake_ask_json(*args, **kwargs):
+        return {
+            "soap_notes": "Subjective: Dry cough x3d.\nObjective: Alert.\nAssessment: Viral URI.\nPlan: Fluids.",
+            "suggested_diagnosis": "Viral Upper Respiratory Infection",
+            "patient_advice": "Drink warm fluids and rest.",
+            "patient_advice_bn": "পর্যাপ্ত বিশ্রাম নিন ও উষ্ণ পানি পান করুন।",
+        }
+
+    monkeypatch.setattr(main, "ask_ai_json", fake_ask_json)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test-key")
+
+    res = client.post(
+        "/api/draft-soap",
+        json={
+            "patient_name": "Mahin Ahmad",
+            "chief_complaint": "Dry cough",
+            "chat_transcript": [{"senderRole": "patient", "text": "Coughing for 3 days"}],
+        },
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["status"] == "OK"
+    assert "Viral URI" in body["soap_notes"]
+    assert body["suggested_diagnosis"] == "Viral Upper Respiratory Infection"
+    assert body["provider"] == "anthropic"
+
+
+def test_interpret_record_endpoint_validates_and_returns_bilingual_summary(client, monkeypatch):
+    bad = client.post("/api/interpret-record", json={"title": "CBC"})
+    assert bad.status_code == 400
+
+    def fake_analyze(*args, **kwargs):
+        return {
+            "summary": "Hemoglobin is within reference range.",
+            "summary_bn": "হিমোগ্লোবিন স্বাভাবিক মাত্রায় রয়েছে।",
+            "findings": ["Hb 13.8 g/dL (Normal)"],
+            "findings_bn": ["হিমোগ্লোবিন ১৩.৮ g/dL (স্বাভাবিক)"],
+            "disclaimer": "Discuss with your physician.",
+        }
+
+    monkeypatch.setattr(main, "analyze_medical_document", fake_analyze)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test-key")
+
+    ok = client.post(
+        "/api/interpret-record",
+        json={"title": "Complete Blood Count", "record_type": "Lab Report", "text_excerpt": "Hb 13.8"},
+    )
+    assert ok.status_code == 200
+    body = ok.json()
+    assert body["status"] == "OK"
+    assert body["findings"] == ["Hb 13.8 g/dL (Normal)"]
+    assert body["provider"] == "anthropic"
+
+
+def test_ai_rate_limiter_blocks_bursts(client, monkeypatch):
+    monkeypatch.setenv("AI_RATE_LIMIT_PER_MIN", "2")
+    assert client.post("/ask", json={"session_id": "rl-1", "message": "Which tablet?"}).status_code == 200
+    assert client.post("/ask", json={"session_id": "rl-2", "message": "Which syrup?"}).status_code == 200
+    blocked = client.post("/ask", json={"session_id": "rl-3", "message": "Which capsule?"})
+    assert blocked.status_code == 429
+
+
+def test_security_headers_and_cors_allowlist(client):
+    res = client.get("/health", headers={"Origin": "https://evil.example.com"})
+    assert res.status_code == 200
+    assert res.headers.get("x-content-type-options") == "nosniff"
+    assert res.headers.get("x-frame-options") == "DENY"
+    assert res.headers.get("cache-control") == "no-store"
+    assert res.headers.get("access-control-allow-origin") != "*"
+
+    allowed = client.get("/health", headers={"Origin": "https://meetdoc-live.vercel.app"})
+    assert allowed.headers.get("access-control-allow-origin") == "https://meetdoc-live.vercel.app"

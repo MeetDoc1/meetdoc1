@@ -1,19 +1,69 @@
+import json
 import os
+import re
+from typing import Any, Dict, List, Optional
 
 from dotenv import load_dotenv
 from groq import Groq
 
+try:
+    from anthropic import Anthropic
+except ImportError:  # pragma: no cover - optional only when anthropic wheel is absent
+    Anthropic = None  # type: ignore[assignment,misc]
 
 load_dotenv()
 
 _client = None
+_anthropic_client = None
+
+DEFAULT_FAST_CLAUDE_MODEL = "claude-haiku-4-5-20251001"
+DEFAULT_SMART_CLAUDE_MODEL = "claude-sonnet-4-5-20250929"
+
+_PLACEHOLDER_KEYS = {
+    "",
+    "your_groq_api_key_here",
+    "your_anthropic_api_key_here",
+}
+
+
+def _clean_env_key(name: str) -> Optional[str]:
+    val = os.getenv(name)
+    if not val:
+        return None
+    stripped = val.strip()
+    if stripped in _PLACEHOLDER_KEYS:
+        return None
+    return stripped
+
+
+def is_anthropic_configured() -> bool:
+    return _clean_env_key("ANTHROPIC_API_KEY") is not None
+
+
+def is_groq_configured() -> bool:
+    return _clean_env_key("GROQ_API_KEY") is not None
+
+
+def resolve_llm_provider() -> str:
+    """Resolve active LLM provider: 'anthropic' or 'groq'."""
+    mode = (os.getenv("LLM_PROVIDER") or "auto").strip().lower()
+    if mode == "anthropic":
+        return "anthropic"
+    if mode == "groq":
+        return "groq"
+    if is_anthropic_configured():
+        return "anthropic"
+    if is_groq_configured():
+        return "groq"
+    return "anthropic"
 
 
 def get_client():
+    """Return configured Groq client (kept for backwards compatibility & unit tests)."""
     global _client
     if _client is None:
-        api_key = os.getenv("GROQ_API_KEY")
-        if not api_key or api_key.strip() == "" or api_key == "your_groq_api_key_here":
+        api_key = _clean_env_key("GROQ_API_KEY")
+        if not api_key:
             raise ValueError(
                 "GROQ_API_KEY is not configured. Please set your GROQ_API_KEY in backend/.env"
             )
@@ -21,26 +71,81 @@ def get_client():
     return _client
 
 
-def ask_llama(
-        prompt,
-        temperature=0.2,
-        max_tokens=512
-):
+def get_anthropic_client():
+    """Return configured Anthropic Messages API client."""
+    global _anthropic_client
+    if _anthropic_client is None:
+        api_key = _clean_env_key("ANTHROPIC_API_KEY")
+        if not api_key:
+            raise ValueError(
+                "ANTHROPIC_API_KEY is not configured. Please set your ANTHROPIC_API_KEY in backend/.env"
+            )
+        if Anthropic is None:
+            raise ValueError(
+                "The 'anthropic' Python package is not installed. Run: pip install -r backend/requirements.txt"
+            )
+        _anthropic_client = Anthropic(api_key=api_key)
+    return _anthropic_client
+
+
+def _select_claude_model(tier: str = "fast") -> str:
+    if tier == "smart":
+        return os.getenv("ANTHROPIC_SMART_MODEL", DEFAULT_SMART_CLAUDE_MODEL).strip() or DEFAULT_SMART_CLAUDE_MODEL
+    return os.getenv("ANTHROPIC_FAST_MODEL", DEFAULT_FAST_CLAUDE_MODEL).strip() or DEFAULT_FAST_CLAUDE_MODEL
+
+
+def _extract_anthropic_text(response: Any) -> str:
+    blocks = getattr(response, "content", None) or []
+    parts: List[str] = []
+    for block in blocks:
+        text_val = getattr(block, "text", None)
+        if text_val:
+            parts.append(str(text_val))
+        elif isinstance(block, dict) and block.get("text"):
+            parts.append(str(block["text"]))
+    return "".join(parts).strip()
+
+
+def _ask_anthropic(
+    prompt: str,
+    temperature: float = 0.2,
+    max_tokens: int = 512,
+    tier: str = "fast",
+    system: Optional[str] = None,
+) -> str:
+    client = get_anthropic_client()
+    model = _select_claude_model(tier)
+    safe_temp = min(max(float(temperature), 0.0), 1.0)
+    kwargs: Dict[str, Any] = {
+        "model": model,
+        "max_tokens": max(1, int(max_tokens)),
+        "temperature": safe_temp,
+        "messages": [{"role": "user", "content": prompt}],
+    }
+    if system:
+        kwargs["system"] = system
+
+    response = client.messages.create(**kwargs)
+    raw_text = _extract_anthropic_text(response)
+    print("RAW CLAUDE OUTPUT:", repr(raw_text))
+    return raw_text
+
+
+def _ask_groq(prompt: str, temperature: float = 0.2, max_tokens: int = 512, system: Optional[str] = None) -> str:
     client = get_client()
     model = os.getenv("GROQ_MODEL", "openai/gpt-oss-20b")
 
-    call_params = {
+    messages: List[Dict[str, str]] = []
+    if system:
+        messages.append({"role": "system", "content": system})
+    messages.append({"role": "user", "content": prompt})
+
+    call_params: Dict[str, Any] = {
         "model": model,
-        "messages": [
-            {
-                "role": "user",
-                "content": prompt
-            }
-        ],
+        "messages": messages,
         "temperature": temperature,
     }
 
-    # Handle parameter compatibility for reasoning vs non-reasoning Groq models
     if "gpt-oss" in model.lower() or "deepseek" in model.lower():
         call_params["max_completion_tokens"] = max_tokens
         call_params["reasoning_effort"] = "low"
@@ -49,10 +154,112 @@ def ask_llama(
         call_params["max_tokens"] = max_tokens
 
     response = client.chat.completions.create(**call_params)
-
-    raw_text = response.choices[0].message.content or ""
-    raw_text = raw_text.strip()
-
-    print("RAW MODEL OUTPUT:", repr(raw_text))
-
+    raw_text = (response.choices[0].message.content or "").strip()
+    print("RAW GROQ OUTPUT:", repr(raw_text))
     return raw_text
+
+
+def ask_llama(
+    prompt: str,
+    temperature: float = 0.2,
+    max_tokens: int = 512,
+    tier: str = "fast",
+    system: Optional[str] = None,
+) -> str:
+    """Unified LLM entry point used across CuraAI & clinical helpers (Claude-first, Groq fallback)."""
+    provider = resolve_llm_provider()
+    if provider == "anthropic":
+        if is_anthropic_configured():
+            return _ask_anthropic(prompt, temperature=temperature, max_tokens=max_tokens, tier=tier, system=system)
+        if is_groq_configured():
+            return _ask_groq(prompt, temperature=temperature, max_tokens=max_tokens, system=system)
+        raise ValueError(
+            "No LLM API key configured. Add ANTHROPIC_API_KEY (recommended) or GROQ_API_KEY in backend/.env."
+        )
+
+    return _ask_groq(prompt, temperature=temperature, max_tokens=max_tokens, system=system)
+
+
+def _parse_json_object(raw_text: str) -> Dict[str, Any]:
+    cleaned = raw_text.strip()
+    fenced = re.search(r"```(?:json)?\s*([\s\S]*?)```", cleaned, re.IGNORECASE)
+    if fenced:
+        cleaned = fenced.group(1).strip()
+    start = cleaned.find("{")
+    end = cleaned.rfind("}")
+    if start != -1 and end != -1 and end > start:
+        cleaned = cleaned[start : end + 1]
+    return json.loads(cleaned)
+
+
+def ask_ai_json(
+    prompt: str,
+    system: Optional[str] = None,
+    max_tokens: int = 900,
+    tier: str = "smart",
+) -> Dict[str, Any]:
+    """Request structured JSON output from the active LLM (defaults to smart Claude Sonnet)."""
+    raw = ask_llama(prompt, temperature=0.15, max_tokens=max_tokens, tier=tier, system=system)
+    return _parse_json_object(raw)
+
+
+def analyze_medical_document(
+    prompt: str,
+    file_base64: Optional[str] = None,
+    mime_type: Optional[str] = None,
+    system: Optional[str] = None,
+    max_tokens: int = 1000,
+) -> Dict[str, Any]:
+    """Analyze a PDF/image medical report via Claude Vision/Documents (or text fallback)."""
+    if file_base64 and mime_type and is_anthropic_configured():
+        clean_b64 = file_base64.split(",", 1)[1] if "," in file_base64 else file_base64
+        content_blocks: List[Dict[str, Any]] = []
+        lower_mime = mime_type.lower().strip()
+
+        if lower_mime == "application/pdf":
+            content_blocks.append(
+                {
+                    "type": "document",
+                    "source": {
+                        "type": "base64",
+                        "media_type": "application/pdf",
+                        "data": clean_b64,
+                    },
+                }
+            )
+        elif lower_mime in {"image/jpeg", "image/png", "image/webp", "image/gif"}:
+            content_blocks.append(
+                {
+                    "type": "image",
+                    "source": {
+                        "type": "base64",
+                        "media_type": lower_mime,
+                        "data": clean_b64,
+                    },
+                }
+            )
+
+        content_blocks.append({"type": "text", "text": prompt})
+
+        client = get_anthropic_client()
+        model = _select_claude_model("smart")
+        kwargs: Dict[str, Any] = {
+            "model": model,
+            "max_tokens": max(1, int(max_tokens)),
+            "temperature": 0.15,
+            "messages": [{"role": "user", "content": content_blocks}],
+        }
+        if system:
+            kwargs["system"] = system
+
+        response = client.messages.create(**kwargs)
+        raw_text = _extract_anthropic_text(response)
+        print("RAW CLAUDE VISION OUTPUT:", repr(raw_text))
+        return _parse_json_object(raw_text)
+
+    if file_base64 and not is_anthropic_configured():
+        raise ValueError(
+            "ANTHROPIC_API_KEY is required for PDF/image Vision lab analysis. Add it in backend/.env."
+        )
+
+    return ask_ai_json(prompt, system=system, max_tokens=max_tokens, tier="smart")

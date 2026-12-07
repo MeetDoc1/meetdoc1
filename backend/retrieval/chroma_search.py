@@ -1,9 +1,5 @@
 import os
 
-from langchain_chroma import Chroma
-from langchain_community.embeddings import HuggingFaceEmbeddings
-
-
 # Determine Chroma database location
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAULT_CHROMA = os.path.join(BASE_DIR, "chroma_db")
@@ -17,14 +13,15 @@ CHROMA_PATH = os.getenv("CHROMA_PATH", DEFAULT_CHROMA)
 
 # Embedding model must be the SAME one used during ingestion
 def get_embedding_model():
+    from langchain_community.embeddings import HuggingFaceEmbeddings
 
     return HuggingFaceEmbeddings(
         model_name="sentence-transformers/all-MiniLM-L6-v2"
     )
 
 
-
 def load_vector_database():
+    from langchain_chroma import Chroma
 
     embeddings = get_embedding_model()
 

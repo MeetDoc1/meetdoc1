@@ -1,75 +1,75 @@
-import { useState } from 'react'
+import { useState, useMemo } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import {
   VideoIcon,
-  MicIcon,
-  MicOffIcon,
-  CameraOffIcon,
-  PhoneOffIcon,
   SendIcon,
   CheckCircleIcon,
   PlusIcon,
   TrashIcon,
+  SparklesIcon,
 } from '../../components/Icons'
+import { ConsultationVideoRoom } from '../../components/common/ConsultationVideoRoom'
+import { useConsultationCall } from '../../hooks/useConsultationCall'
+import { draftSoapNotesWithAi } from '../../lib/aiClient'
 import { useApp } from '../../context/AppContext'
+import type { Appointment, MedicalRecordItem } from '../../types/models'
 
-export const DoctorConsultation = () => {
-  const {
-    currentDoctor,
-    appointments,
-    saveClinicalNotes,
-    completeConsultation,
-    medicalRecords,
-  } = useApp()
+const DEFAULT_NOTES =
+  'Patient reports symptoms reviewed during teleconsultation. Vital observations and clinical guidance recorded.'
 
-  // Find active appointment or upcoming appointment for this doctor
-  const docAppointments = currentDoctor
-    ? appointments.filter((a) => a.doctorId === currentDoctor.id)
-    : []
-  const activeApt =
-    docAppointments.find((a) => a.status === 'IN_PROGRESS' || a.status === 'UPCOMING' || a.status === 'RESCHEDULED') ||
-    docAppointments[0]
+const DEFAULT_MEDICINES: NonNullable<Appointment['prescription']>['medicines'] = [
+  {
+    name: 'Paracetamol 500mg (Napa Extend)',
+    dosage: '1 tablet',
+    frequency: '3 times daily (if fever > 100°F)',
+    duration: '3 days',
+    instructions: 'Take after meals',
+    instructionsBn: 'খাবারের পর ১টি ট্যাবলেট',
+  },
+  {
+    name: 'Cetirizine 10mg (Alatrol)',
+    dosage: '1 tablet',
+    frequency: 'Once daily at bedtime',
+    duration: '5 days',
+    instructions: 'Take with warm water',
+    instructionsBn: 'রাতে খাবারের পর সেব্য',
+  },
+]
 
-  // Consultation in-call state
-  const [isInCall, setIsInCall] = useState(true)
-  const [micMuted, setMicMuted] = useState(false)
-  const [camOff, setCamOff] = useState(false)
+interface WorkspaceProps {
+  activeApt: Appointment
+  docAppointments: Appointment[]
+  doctorId: string
+  doctorName: string
+  medicalRecords: MedicalRecordItem[]
+  onSelectAppointment: (aptId: string) => void
+  saveClinicalNotes: ReturnType<typeof useApp>['saveClinicalNotes']
+  completeConsultation: ReturnType<typeof useApp>['completeConsultation']
+  updateAppointmentStatus: ReturnType<typeof useApp>['updateAppointmentStatus']
+  getMedicalRecordDownloadUrl: ReturnType<typeof useApp>['getMedicalRecordDownloadUrl']
+}
 
-  // Clinical Notes Editor state (SOAP)
-  const [clinicalNotes, setClinicalNotes] = useState(
-    activeApt?.notes ||
-      'Patient reports 3-day history of low-grade fever and dry cough. No shortness of breath. Chest clear upon observation. Normal vocal resonance. Advised rest, hydration, and antipyretic.'
+const DoctorConsultationWorkspace = ({
+  activeApt,
+  docAppointments,
+  doctorId,
+  doctorName,
+  medicalRecords,
+  onSelectAppointment,
+  saveClinicalNotes,
+  completeConsultation,
+  updateAppointmentStatus,
+  getMedicalRecordDownloadUrl,
+}: WorkspaceProps) => {
+  const [isCallOpen, setIsCallOpen] = useState<boolean>(activeApt.status === 'IN_PROGRESS')
+  const [startingCall, setStartingCall] = useState(false)
+
+  const [clinicalNotes, setClinicalNotes] = useState(activeApt.notes || DEFAULT_NOTES)
+  const [diagnosis, setDiagnosis] = useState(
+    activeApt.prescription?.diagnosis || 'Acute Viral Pharyngitis'
   )
-
-  // Prescription Builder state
-  const [diagnosis, setDiagnosis] = useState(activeApt?.prescription?.diagnosis || 'Acute Viral Pharyngitis')
-  const [medicines, setMedicines] = useState<
-    Array<{
-      name: string
-      dosage: string
-      frequency: string
-      duration: string
-      instructions: string
-      instructionsBn?: string
-    }>
-  >(
-    activeApt?.prescription?.medicines || [
-      {
-        name: 'Paracetamol 500mg (Napa Extend)',
-        dosage: '1 tablet',
-        frequency: '3 times daily (if fever > 100°F)',
-        duration: '3 days',
-        instructions: 'Take after meals',
-        instructionsBn: 'খাবারের পর ১টি ট্যাবলেট',
-      },
-      {
-        name: 'Cetirizine 10mg (Alatrol)',
-        dosage: '1 tablet',
-        frequency: 'Once daily at bedtime',
-        duration: '5 days',
-        instructions: 'Take with warm water',
-        instructionsBn: 'রাতে খাবারের পর সেব্য',
-      },
-    ]
+  const [medicines, setMedicines] = useState<NonNullable<Appointment['prescription']>['medicines']>(
+    activeApt.prescription?.medicines || DEFAULT_MEDICINES
   )
 
   const [newMedName, setNewMedName] = useState('')
@@ -78,26 +78,67 @@ export const DoctorConsultation = () => {
   const [newMedDuration, setNewMedDuration] = useState('5 days')
   const [newMedInstruct, setNewMedInstruct] = useState('Take after meals')
 
-  // In-session Chat messages
-  const [chatMessages, setChatMessages] = useState<
-    Array<{ sender: 'doc' | 'patient'; text: string; time: string }>
-  >([
-    {
-      sender: 'patient',
-      text: 'Good morning Doctor, can you hear me clearly?',
-      time: '10:01 AM',
-    },
-    {
-      sender: 'doc',
-      text: 'Good morning Anisur! Yes, audio and video are crystal clear. Tell me about your fever.',
-      time: '10:02 AM',
-    },
-  ])
   const [chatInput, setChatInput] = useState('')
-
-  // Feedback notifications
   const [saveFeedback, setSaveFeedback] = useState<string | null>(null)
-  const [isCompleted, setIsCompleted] = useState(activeApt?.status === 'COMPLETED')
+  const [openingRecordId, setOpeningRecordId] = useState<string | null>(null)
+  const [isDraftingSoap, setIsDraftingSoap] = useState(false)
+  const [isCompleted, setIsCompleted] = useState(activeApt.status === 'COMPLETED')
+
+  const call = useConsultationCall({
+    meetingRoomId: activeApt.meetingRoomId || `meetdoc-${activeApt.id}`,
+    localUserId: doctorId,
+    localName: doctorName,
+    localRole: 'doctor',
+    autoJoin: isCallOpen,
+  })
+
+  const patientRecords = useMemo(
+    () => medicalRecords.filter((r) => r.patientId === activeApt.patientId),
+    [medicalRecords, activeApt.patientId]
+  )
+
+  const handleStartVideoCall = async () => {
+    setStartingCall(true)
+    setIsCallOpen(true)
+    await call.startOrRejoinCall()
+
+    if (
+      activeApt.status !== 'IN_PROGRESS' &&
+      activeApt.status !== 'COMPLETED' &&
+      activeApt.status !== 'CANCELLED'
+    ) {
+      const statusRes = await updateAppointmentStatus(activeApt.id, 'IN_PROGRESS')
+      if (!statusRes.success && statusRes.error) {
+        setSaveFeedback(`Video room active, but status update warned: ${statusRes.error}`)
+      } else {
+        setSaveFeedback('Consultation room live — patient can now join the video call.')
+      }
+    }
+    setStartingCall(false)
+  }
+
+  const handleLeaveCall = () => {
+    call.endCall()
+    setIsCallOpen(false)
+  }
+
+  const handlePreviewRecord = async (recordId: string, fileUrl?: string) => {
+    if (!fileUrl) {
+      setSaveFeedback('No cloud file attached to this patient record.')
+      return
+    }
+    setOpeningRecordId(recordId)
+    try {
+      const signedUrl = await getMedicalRecordDownloadUrl(fileUrl)
+      if (signedUrl) {
+        window.open(signedUrl, '_blank', 'noopener,noreferrer')
+      } else {
+        setSaveFeedback('Could not generate secure preview URL for this record.')
+      }
+    } finally {
+      setOpeningRecordId(null)
+    }
+  }
 
   const handleAddMedicine = () => {
     if (!newMedName.trim()) return
@@ -119,20 +160,14 @@ export const DoctorConsultation = () => {
     setMedicines((prev) => prev.filter((_, i) => i !== idx))
   }
 
-  const handleSendMessage = (e: React.FormEvent) => {
+  const handleSendMessage = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!chatInput.trim()) return
-    const msg = {
-      sender: 'doc' as const,
-      text: chatInput.trim(),
-      time: 'Just now',
-    }
-    setChatMessages((prev) => [...prev, msg])
+    await call.sendChatMessage(chatInput)
     setChatInput('')
   }
 
   const handleSaveNotes = async () => {
-    if (!activeApt) return
     const res = await saveClinicalNotes(activeApt.id, clinicalNotes, {
       diagnosis,
       medicines,
@@ -147,8 +182,43 @@ export const DoctorConsultation = () => {
     }
   }
 
+  const handleDraftSoapWithAi = async () => {
+    setIsDraftingSoap(true)
+    setSaveFeedback(null)
+    try {
+      const draft = await draftSoapNotesWithAi({
+        patient_name: activeApt.patientName,
+        chief_complaint: activeApt.reasonForVisit || '',
+        chat_transcript: call.chatMessages.map((m) => ({
+          senderRole: m.senderRole,
+          senderName: m.senderName,
+          text: m.text,
+          time: m.time,
+        })),
+        current_notes: clinicalNotes,
+        shared_records: patientRecords.map((r) => `${r.fileName} (${r.type})`),
+      })
+      if (draft.soap_notes) {
+        setClinicalNotes(draft.soap_notes)
+      }
+      if (draft.suggested_diagnosis) {
+        setDiagnosis(draft.suggested_diagnosis)
+      }
+      setSaveFeedback(
+        `AI SOAP draft ready (${draft.provider}). Review clinical accuracy before saving or finalizing.`
+      )
+    } catch (err) {
+      setSaveFeedback(
+        err instanceof Error
+          ? err.message
+          : 'Unable to draft SOAP notes. Ensure the backend service and ANTHROPIC_API_KEY are configured.'
+      )
+    } finally {
+      setIsDraftingSoap(false)
+    }
+  }
+
   const handleCompleteConsultation = async () => {
-    if (!activeApt) return
     const res = await completeConsultation(activeApt.id, clinicalNotes, {
       diagnosis,
       medicines,
@@ -158,17 +228,10 @@ export const DoctorConsultation = () => {
       setSaveFeedback(`Failed to complete consultation: ${res.error || 'Unknown error'}`)
       return
     }
+    call.endCall()
+    setIsCallOpen(false)
     setIsCompleted(true)
-    setIsInCall(false)
     setSaveFeedback('Consultation marked COMPLETED and e-prescription archived in Supabase.')
-  }
-
-  if (!activeApt) {
-    return (
-      <div className="dashboard-card">
-        <p>No active consultations scheduled.</p>
-      </div>
-    )
   }
 
   return (
@@ -185,22 +248,54 @@ export const DoctorConsultation = () => {
         }}
       >
         <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
             <span className="role-badge-pill role-badge-doctor">Consultation Workspace</span>
             <span style={{ fontSize: '0.8rem', color: 'var(--color-text-muted)' }}>
-              Room: {activeApt.meetingRoomId} (Simulated WebRTC)
+              Room: {activeApt.meetingRoomId} • {call.callState === 'connected' ? 'HD Live Connected' : call.callState}
             </span>
           </div>
           <h2 style={{ fontSize: '1.4rem', fontWeight: 700, margin: '4px 0', color: 'var(--color-text-title)' }}>
-            Patient: {activeApt.patientName} — {activeApt.id}
+            Patient: {activeApt.patientName} — {activeApt.customId || activeApt.id}
           </h2>
           <span style={{ fontSize: '0.82rem', color: 'var(--color-text-muted)' }}>
             Scheduled: {activeApt.date} at {activeApt.time} ({activeApt.durationMinutes} mins) • Chief Complaint: {activeApt.reasonForVisit}
           </span>
         </div>
 
-        {/* Action Buttons */}
-        <div style={{ display: 'flex', gap: '8px' }}>
+        {/* Action Buttons + Appointment Switcher */}
+        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+          {docAppointments.length > 1 && (
+            <select
+              aria-label="Select appointment"
+              className="form-select"
+              value={activeApt.id}
+              onChange={(e) => {
+                call.endCall()
+                onSelectAppointment(e.target.value)
+              }}
+              style={{ fontSize: '0.82rem', maxWidth: '240px' }}
+            >
+              {docAppointments.map((apt) => (
+                <option key={apt.id} value={apt.id}>
+                  {apt.patientName} ({apt.date} {apt.time}) [{apt.status}]
+                </option>
+              ))}
+            </select>
+          )}
+
+          {!isCompleted && !isCallOpen && (
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => void handleStartVideoCall()}
+              disabled={startingCall}
+              style={{ fontSize: '0.85rem', gap: '6px' }}
+            >
+              <VideoIcon size={16} />
+              <span>{startingCall ? 'Starting...' : 'Start Video Call'}</span>
+            </button>
+          )}
+
           <button
             type="button"
             className="btn btn-secondary"
@@ -244,219 +339,59 @@ export const DoctorConsultation = () => {
 
       {/* Main Grid: Video + Chat on Left, Clinical Notes & Rx on Right */}
       <div className="dash-split-consult-grid">
-        {/* Left Column: Video Screen & Patient Chat */}
+        {/* Left Column: Live Video Consultation Room, Chat & Patient Documents */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
-          {/* Simulated Video Call Box */}
-          <div
-            style={{
-              backgroundColor: '#0f172a',
-              borderRadius: '12px',
-              border: '1px solid #1e293b',
-              overflow: 'hidden',
-              boxShadow: 'var(--shadow-md)',
-            }}
-          >
-            {/* Video Canvas Tiles */}
-            <div
-              style={{
-                height: '240px',
-                display: 'grid',
-                gridTemplateColumns: '1fr 1fr',
-                gap: '8px',
-                padding: '8px',
-              }}
-            >
-              {/* Patient video tile */}
-              <div
-                style={{
-                  backgroundColor: '#1e293b',
-                  borderRadius: '8px',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  color: '#fff',
-                  position: 'relative',
-                }}
-              >
-                <div
-                  style={{
-                    width: '56px',
-                    height: '56px',
-                    borderRadius: '50%',
-                    backgroundColor: '#0284c7',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    fontSize: '1.3rem',
-                    fontWeight: 700,
-                    marginBottom: '6px',
-                  }}
-                >
-                  {activeApt.patientName.substring(0, 2).toUpperCase()}
-                </div>
-                <strong style={{ fontSize: '0.85rem' }}>{activeApt.patientName}</strong>
-                <span style={{ fontSize: '0.72rem', color: '#94a3b8' }}>Patient Stream (HD)</span>
-                <span
-                  style={{
-                    position: 'absolute',
-                    bottom: '6px',
-                    left: '6px',
-                    backgroundColor: 'rgba(0,0,0,0.6)',
-                    fontSize: '0.68rem',
-                    padding: '2px 6px',
-                    borderRadius: '4px',
-                  }}
-                >
-                  Audio: Active
-                </span>
-              </div>
+          <ConsultationVideoRoom
+            variant="embedded"
+            meetingRoomId={activeApt.meetingRoomId}
+            appointmentRef={activeApt.customId || activeApt.id}
+            localUserId={doctorId}
+            localName={doctorName}
+            localRole="doctor"
+            remoteDisplayName={activeApt.patientName}
+            remoteSubtitle={activeApt.reasonForVisit || 'Patient Stream'}
+            callController={call}
+            onStartOrResume={() => void handleStartVideoCall()}
+            onLeaveCall={handleLeaveCall}
+          />
 
-              {/* Doctor video tile */}
-              <div
-                style={{
-                  backgroundColor: camOff ? '#090d16' : '#1e293b',
-                  borderRadius: '8px',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  color: '#fff',
-                  position: 'relative',
-                }}
-              >
-                <div
-                  style={{
-                    width: '56px',
-                    height: '56px',
-                    borderRadius: '50%',
-                    background: 'var(--gradient-brand)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    fontSize: '1.3rem',
-                    fontWeight: 700,
-                    marginBottom: '6px',
-                  }}
-                >
-                  {(currentDoctor?.name || 'DR').replace('Dr. ', '').substring(0, 2)}
-                </div>
-                <strong style={{ fontSize: '0.85rem' }}>You (Physician)</strong>
-                <span style={{ fontSize: '0.72rem', color: '#94a3b8' }}>BMDC Verified Stream</span>
-                <span
-                  style={{
-                    position: 'absolute',
-                    bottom: '6px',
-                    left: '6px',
-                    backgroundColor: 'rgba(0,0,0,0.6)',
-                    fontSize: '0.68rem',
-                    padding: '2px 6px',
-                    borderRadius: '4px',
-                  }}
-                >
-                  {micMuted ? 'Mic: Muted' : 'Mic: Live'} • {camOff ? 'Cam: Off' : 'Cam: 1080p'}
-                </span>
-              </div>
-            </div>
-
-            {/* In-Call Controls */}
-            <div
-              style={{
-                backgroundColor: '#090d16',
-                padding: '10px',
-                display: 'flex',
-                justifyContent: 'center',
-                gap: '12px',
-                alignItems: 'center',
-              }}
-            >
-              <button
-                type="button"
-                onClick={() => setMicMuted(!micMuted)}
-                style={{
-                  width: '38px',
-                  height: '38px',
-                  borderRadius: '50%',
-                  border: 'none',
-                  backgroundColor: micMuted ? '#e11d48' : '#334155',
-                  color: '#fff',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
-                title={micMuted ? 'Unmute' : 'Mute'}
-              >
-                {micMuted ? <MicOffIcon size={18} /> : <MicIcon size={18} />}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setCamOff(!camOff)}
-                style={{
-                  width: '38px',
-                  height: '38px',
-                  borderRadius: '50%',
-                  border: 'none',
-                  backgroundColor: camOff ? '#e11d48' : '#334155',
-                  color: '#fff',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
-                title={camOff ? 'Turn Cam On' : 'Turn Cam Off'}
-              >
-                {camOff ? <CameraOffIcon size={18} /> : <VideoIcon size={18} />}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setIsInCall(!isInCall)}
-                style={{
-                  width: '38px',
-                  height: '38px',
-                  borderRadius: '50%',
-                  border: 'none',
-                  backgroundColor: '#e11d48',
-                  color: '#fff',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
-                title="End Consultation"
-              >
-                <PhoneOffIcon size={18} />
-              </button>
-            </div>
-          </div>
-
-          {/* Chat Panel */}
-          <div className="dashboard-card" style={{ padding: 0, overflow: 'hidden', height: '320px', display: 'flex', flexDirection: 'column' }}>
-            <div style={{ padding: '10px 14px', backgroundColor: 'var(--color-bg-card-alt)', borderBottom: '1px solid var(--color-border)', fontSize: '0.85rem', fontWeight: 600 }}>
-              Live Teleconsultation Chat
+          {/* Synchronized Live Teleconsultation Chat */}
+          <div className="dashboard-card" style={{ padding: 0, overflow: 'hidden', height: '300px', display: 'flex', flexDirection: 'column' }}>
+            <div style={{ padding: '10px 14px', backgroundColor: 'var(--color-bg-card-alt)', borderBottom: '1px solid var(--color-border)', fontSize: '0.85rem', fontWeight: 600, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span>Live Teleconsultation Chat</span>
+              <span style={{ fontSize: '0.72rem', color: 'var(--color-text-muted)', fontWeight: 500 }}>
+                {call.remotePeer ? `${call.remotePeer.name} connected` : 'Synced via Supabase Realtime'}
+              </span>
             </div>
             <div style={{ flex: 1, padding: '10px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '8px' }}>
-              {chatMessages.map((m, idx) => (
-                <div
-                  key={idx}
-                  style={{
-                    alignSelf: m.sender === 'doc' ? 'flex-end' : 'flex-start',
-                    backgroundColor: m.sender === 'doc' ? 'var(--color-primary)' : 'var(--color-bg-card-alt)',
-                    color: m.sender === 'doc' ? '#ffffff' : 'var(--color-text-body)',
-                    padding: '8px 12px',
-                    borderRadius: '8px',
-                    maxWidth: '85%',
-                    fontSize: '0.82rem',
-                  }}
-                >
-                  <div>{m.text}</div>
-                  <div style={{ fontSize: '0.68rem', opacity: 0.7, textAlign: 'right', marginTop: '2px' }}>
-                    {m.time}
-                  </div>
+              {call.chatMessages.length === 0 ? (
+                <div style={{ fontSize: '0.8rem', color: 'var(--color-text-muted)', textAlign: 'center', margin: 'auto' }}>
+                  Start the call or send a message — messages sync in real time with {activeApt.patientName}.
                 </div>
-              ))}
+              ) : (
+                call.chatMessages.map((m) => (
+                  <div
+                    key={m.id}
+                    style={{
+                      alignSelf: m.senderRole === 'doctor' ? 'flex-end' : 'flex-start',
+                      backgroundColor: m.senderRole === 'doctor' ? 'var(--color-primary)' : 'var(--color-bg-card-alt)',
+                      color: m.senderRole === 'doctor' ? '#ffffff' : 'var(--color-text-body)',
+                      padding: '8px 12px',
+                      borderRadius: '8px',
+                      maxWidth: '85%',
+                      fontSize: '0.82rem',
+                    }}
+                  >
+                    <div style={{ fontSize: '0.68rem', opacity: 0.78, marginBottom: '2px' }}>
+                      {m.senderName}
+                    </div>
+                    <div>{m.text}</div>
+                    <div style={{ fontSize: '0.68rem', opacity: 0.7, textAlign: 'right', marginTop: '2px' }}>
+                      {m.time}
+                    </div>
+                  </div>
+                ))
+              )}
             </div>
             <form onSubmit={handleSendMessage} style={{ display: 'flex', gap: '6px', padding: '8px', borderTop: '1px solid var(--color-border)' }}>
               <input
@@ -467,36 +402,53 @@ export const DoctorConsultation = () => {
                 onChange={(e) => setChatInput(e.target.value)}
                 style={{ fontSize: '0.82rem', padding: '6px 10px' }}
               />
-              <button type="submit" className="btn btn-primary" style={{ padding: '6px 12px' }}>
+              <button type="submit" className="btn btn-primary" style={{ padding: '6px 12px' }} aria-label="Send message">
                 <SendIcon size={14} />
               </button>
             </form>
           </div>
 
-          {/* Shared Records for Patient */}
+          {/* Patient-filtered Shared Lab Documents */}
           <div className="dashboard-card" style={{ padding: '1rem' }}>
             <h4 style={{ fontSize: '0.9rem', fontWeight: 700, margin: '0 0 8px' }}>
-              Patient's Shared Lab Documents ({medicalRecords.length})
+              Patient&apos;s Shared Lab Documents ({patientRecords.length})
             </h4>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-              {medicalRecords.map((r) => (
-                <div
-                  key={r.id}
-                  style={{
-                    padding: '6px 10px',
-                    backgroundColor: 'var(--color-bg-card-alt)',
-                    borderRadius: '6px',
-                    fontSize: '0.78rem',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                  }}
-                >
-                  <span>📄 {r.fileName}</span>
-                  <span style={{ color: 'var(--color-primary)', fontWeight: 600 }}>Preview</span>
-                </div>
-              ))}
-            </div>
+            {patientRecords.length === 0 ? (
+              <p style={{ fontSize: '0.78rem', color: 'var(--color-text-muted)', margin: 0 }}>
+                No medical records shared by {activeApt.patientName} yet.
+              </p>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                {patientRecords.map((r) => (
+                  <div
+                    key={r.id}
+                    style={{
+                      padding: '6px 10px',
+                      backgroundColor: 'var(--color-bg-card-alt)',
+                      borderRadius: '6px',
+                      fontSize: '0.78rem',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: '8px',
+                    }}
+                  >
+                    <span>
+                      📄 {r.fileName} <span style={{ color: 'var(--color-text-muted)' }}>({r.type})</span>
+                    </span>
+                    <button
+                      type="button"
+                      className="btn btn-ghost"
+                      disabled={openingRecordId === r.id}
+                      onClick={() => void handlePreviewRecord(r.id, r.fileUrl)}
+                      style={{ color: 'var(--color-primary)', fontWeight: 600, padding: '2px 8px', fontSize: '0.76rem' }}
+                    >
+                      {openingRecordId === r.id ? 'Opening...' : 'Preview'}
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
 
@@ -504,9 +456,22 @@ export const DoctorConsultation = () => {
         <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
           {/* Clinical Notes (SOAP Format) */}
           <div className="dashboard-card">
-            <h3 className="dashboard-card-title" style={{ fontSize: '1.05rem', marginBottom: '8px' }}>
-              Clinical Consultation Notes (SOAP Protocol)
-            </h3>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '8px' }}>
+              <h3 className="dashboard-card-title" style={{ fontSize: '1.05rem', margin: 0 }}>
+                Clinical Consultation Notes (SOAP Protocol)
+              </h3>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                disabled={isDraftingSoap}
+                onClick={() => void handleDraftSoapWithAi()}
+                style={{ fontSize: '0.78rem', padding: '5px 10px', gap: '5px' }}
+                title="Generate SOAP clinical note draft using Claude AI"
+              >
+                <SparklesIcon size={14} />
+                <span>{isDraftingSoap ? 'Drafting SOAP...' : 'AI Draft SOAP'}</span>
+              </button>
+            </div>
             <textarea
               className="form-input"
               rows={5}
@@ -641,5 +606,83 @@ export const DoctorConsultation = () => {
         </div>
       </div>
     </div>
+  )
+}
+
+export const DoctorConsultation = () => {
+  const [searchParams, setSearchParams] = useSearchParams()
+  const {
+    currentDoctor,
+    appointments,
+    saveClinicalNotes,
+    completeConsultation,
+    updateAppointmentStatus,
+    getMedicalRecordDownloadUrl,
+    medicalRecords,
+  } = useApp()
+
+  const docAppointments = useMemo(() => {
+    if (!currentDoctor) return []
+    const list = appointments.filter((a) => a.doctorId === currentDoctor.id)
+    const priority: Record<string, number> = {
+      IN_PROGRESS: 0,
+      UPCOMING: 1,
+      RESCHEDULED: 2,
+      COMPLETED: 3,
+      CANCELLED: 4,
+      NO_SHOW: 5,
+    }
+    return [...list].sort((a, b) => {
+      const diff = (priority[a.status] ?? 9) - (priority[b.status] ?? 9)
+      if (diff !== 0) return diff
+      return `${a.date}T${a.time}`.localeCompare(`${b.date}T${b.time}`)
+    })
+  }, [appointments, currentDoctor])
+
+  const paramAptId = searchParams.get('appointmentId')
+  const [selectedAptId, setSelectedAptId] = useState<string | null>(paramAptId)
+
+  const activeApt = useMemo(() => {
+    if (!docAppointments.length) return undefined
+    if (paramAptId) {
+      const matched = docAppointments.find((a) => a.id === paramAptId || a.customId === paramAptId)
+      if (matched) return matched
+    }
+    if (selectedAptId) {
+      const matched = docAppointments.find((a) => a.id === selectedAptId)
+      if (matched) return matched
+    }
+    return (
+      docAppointments.find(
+        (a) => a.status === 'IN_PROGRESS' || a.status === 'UPCOMING' || a.status === 'RESCHEDULED'
+      ) || docAppointments[0]
+    )
+  }, [docAppointments, paramAptId, selectedAptId])
+
+  if (!activeApt) {
+    return (
+      <div className="dashboard-card">
+        <p>No active consultations scheduled.</p>
+      </div>
+    )
+  }
+
+  return (
+    <DoctorConsultationWorkspace
+      key={activeApt.id}
+      activeApt={activeApt}
+      docAppointments={docAppointments}
+      doctorId={currentDoctor?.id || 'doctor-host'}
+      doctorName={currentDoctor?.name || 'Physician'}
+      medicalRecords={medicalRecords}
+      onSelectAppointment={(aptId) => {
+        setSelectedAptId(aptId)
+        setSearchParams({ appointmentId: aptId })
+      }}
+      saveClinicalNotes={saveClinicalNotes}
+      completeConsultation={completeConsultation}
+      updateAppointmentStatus={updateAppointmentStatus}
+      getMedicalRecordDownloadUrl={getMedicalRecordDownloadUrl}
+    />
   )
 }

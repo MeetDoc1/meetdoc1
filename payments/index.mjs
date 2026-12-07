@@ -7,15 +7,49 @@ import {
   getBkashConfig,
   settleAppointmentInSupabase,
 } from './bkashClient.mjs'
+import {
+  getEmailConfig,
+  sendDoctorDecisionEmail,
+  verifyAdminCaller,
+} from './emailNotifier.mjs'
 
 export function createPaymentsApp({ env = process.env, fetchImpl = globalThis.fetch } = {}) {
   const app = express()
-  app.use(express.json())
+  app.use(express.json({ limit: '1mb' }))
+
+  const defaultAllowed = [
+    'http://localhost:5173',
+    'http://127.0.0.1:5173',
+    'http://localhost:4173',
+    'https://meetdoc-live.vercel.app',
+  ]
+  const rawAllowed = (env.ALLOWED_ORIGINS || '').trim()
+  const allowlist = new Set(
+    rawAllowed
+      ? rawAllowed.split(',').map((o) => o.trim().replace(/\/+$/, '')).filter(Boolean)
+      : defaultAllowed
+  )
+  const publicOrigin = (env.PUBLIC_APP_URL || '').trim().replace(/\/+$/, '')
+  if (publicOrigin) allowlist.add(publicOrigin)
 
   app.use((req, res, next) => {
-    res.setHeader('Access-Control-Allow-Origin', '*')
+    const reqOrigin = (req.headers.origin || '').trim().replace(/\/+$/, '')
+    const isAllowed =
+      allowlist.has(reqOrigin) || /^https:\/\/meetdoc[a-z0-9-]*\.vercel\.app$/i.test(reqOrigin)
+
+    res.setHeader('Vary', 'Origin')
+    if (isAllowed && reqOrigin) {
+      res.setHeader('Access-Control-Allow-Origin', reqOrigin)
+    } else if (!reqOrigin) {
+      res.setHeader('Access-Control-Allow-Origin', publicOrigin || 'https://meetdoc-live.vercel.app')
+    }
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization')
+    res.setHeader('X-Content-Type-Options', 'nosniff')
+    res.setHeader('X-Frame-Options', 'DENY')
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin')
+    res.setHeader('Cache-Control', 'no-store')
+
     if (req.method === 'OPTIONS') {
       res.status(204).end()
       return
@@ -220,6 +254,46 @@ export function createPaymentsApp({ env = process.env, fetchImpl = globalThis.fe
   // Mount at both /api/bkash (Vercel services path preservation) and root (standalone local)
   app.use('/api/bkash', router)
   app.use('/', router)
+
+  const notificationRouter = express.Router()
+
+  notificationRouter.get('/status', (_req, res) => {
+    const emailCfg = getEmailConfig(env)
+    res.json({
+      configured: emailCfg.configured,
+      provider: emailCfg.provider,
+    })
+  })
+
+  notificationRouter.post('/doctor-decision', async (req, res) => {
+    try {
+      const authCheck = await verifyAdminCaller(env, req.headers.authorization, fetchImpl)
+      if (!authCheck.ok) {
+        res.status(authCheck.status).json({ sent: false, error: authCheck.error })
+        return
+      }
+
+      const { to, doctorName, decision, message, consultationFee, bmdcRegNumber } = req.body || {}
+      if (!['APPROVED', 'REJECTED', 'INFO_REQUESTED'].includes(decision)) {
+        res.status(400).json({ sent: false, error: 'decision must be APPROVED, REJECTED, or INFO_REQUESTED.' })
+        return
+      }
+
+      const result = await sendDoctorDecisionEmail(
+        env,
+        { to, doctorName, decision, message, consultationFee, bmdcRegNumber },
+        fetchImpl
+      )
+      res.json(result)
+    } catch (err) {
+      res.status(502).json({
+        sent: false,
+        error: err instanceof Error ? err.message : 'Failed to deliver decision email.',
+      })
+    }
+  })
+
+  app.use('/api/notifications', notificationRouter)
 
   return app
 }

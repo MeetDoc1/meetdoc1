@@ -97,6 +97,136 @@ export async function fetchBkashStatus(): Promise<BkashGatewayStatus> {
   }
 }
 
+export interface BkashPopupResultMessage {
+  type: 'meetdoc:bkash-result'
+  status: 'success' | 'cancelled' | 'error'
+  appointmentId?: string
+  customId?: string
+  paymentPurpose?: BkashPaymentPurpose
+  trxID?: string
+  amount?: string
+  message?: string
+  timestamp: number
+}
+
+export const BKASH_BROADCAST_CHANNEL = 'meetdoc-bkash'
+export const BKASH_STORAGE_RESULT_KEY = 'meetdoc_bkash_last_result'
+
+/**
+ * Opens a centered bKash checkout popup window synchronously inside a click handler
+ * so browsers do not treat it as an unprompted blocked popup.
+ */
+export function openBkashCheckoutWindow(initialTitle = 'Connecting to bKash Checkout...'): Window | null {
+  if (typeof window === 'undefined' || typeof window.open !== 'function') {
+    return null
+  }
+  const width = Math.min(540, Math.max(380, window.outerWidth - 40))
+  const height = Math.min(760, Math.max(580, window.outerHeight - 60))
+  const left = Math.round(window.screenX + Math.max(0, (window.outerWidth - width) / 2))
+  const top = Math.round(window.screenY + Math.max(0, (window.outerHeight - height) / 2))
+
+  const popup = window.open(
+    'about:blank',
+    'meetdoc_bkash_checkout',
+    `popup=yes,width=${width},height=${height},left=${left},top=${top},resizable=yes,scrollbars=yes`
+  )
+
+  if (popup) {
+    try {
+      popup.document.title = initialTitle
+      popup.document.body.innerHTML =
+        '<div style="font-family:system-ui,-apple-system,sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:90vh;margin:0;background:#fff5f9;color:#1e293b;text-align:center;padding:24px;">' +
+        '<div style="width:46px;height:46px;border-radius:14px;background:#e2136e;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:20px;margin-bottom:14px;">b</div>' +
+        '<h2 style="margin:0 0 6px;font-size:18px;color:#0f172a;">Connecting to bKash Gateway...</h2>' +
+        '<p style="margin:0;font-size:13px;color:#64748b;max-width:300px;line-height:1.5;">Preparing secure Tokenized Checkout. Please do not close this popup window.</p>' +
+        '</div>'
+    } catch {
+      // Cross-origin document write ignored
+    }
+  }
+  return popup
+}
+
+export function publishBkashResultToOpener(payload: Omit<BkashPopupResultMessage, 'type' | 'timestamp'>): void {
+  const fullPayload: BkashPopupResultMessage = {
+    type: 'meetdoc:bkash-result',
+    ...payload,
+    timestamp: Date.now(),
+  }
+
+  try {
+    if (window.opener && !window.opener.closed) {
+      window.opener.postMessage(fullPayload, window.location.origin)
+    }
+  } catch {
+    // Opener cross-origin restricted
+  }
+
+  try {
+    if (typeof BroadcastChannel !== 'undefined') {
+      const ch = new BroadcastChannel(BKASH_BROADCAST_CHANNEL)
+      ch.postMessage(fullPayload)
+      ch.close()
+    }
+  } catch {
+    // BroadcastChannel unavailable
+  }
+
+  try {
+    window.localStorage.setItem(BKASH_STORAGE_RESULT_KEY, JSON.stringify(fullPayload))
+  } catch {
+    // localStorage unavailable
+  }
+}
+
+export function subscribeToBkashPopupResults(
+  onResult: (payload: BkashPopupResultMessage) => void
+): () => void {
+  const handleWindowMessage = (e: MessageEvent) => {
+    if (e.origin !== window.location.origin) return
+    const data = e.data as Partial<BkashPopupResultMessage> | null
+    if (data?.type === 'meetdoc:bkash-result' && data.status) {
+      onResult(data as BkashPopupResultMessage)
+    }
+  }
+
+  const handleStorage = (e: StorageEvent) => {
+    if (e.key !== BKASH_STORAGE_RESULT_KEY || !e.newValue) return
+    try {
+      const parsed = JSON.parse(e.newValue) as Partial<BkashPopupResultMessage>
+      if (parsed?.type === 'meetdoc:bkash-result' && parsed.status) {
+        onResult(parsed as BkashPopupResultMessage)
+      }
+    } catch {
+      // Ignore malformed JSON
+    }
+  }
+
+  window.addEventListener('message', handleWindowMessage)
+  window.addEventListener('storage', handleStorage)
+
+  let channel: BroadcastChannel | null = null
+  try {
+    if (typeof BroadcastChannel !== 'undefined') {
+      channel = new BroadcastChannel(BKASH_BROADCAST_CHANNEL)
+      channel.onmessage = (e: MessageEvent) => {
+        const data = e.data as Partial<BkashPopupResultMessage> | null
+        if (data?.type === 'meetdoc:bkash-result' && data.status) {
+          onResult(data as BkashPopupResultMessage)
+        }
+      }
+    }
+  } catch {
+    channel = null
+  }
+
+  return () => {
+    window.removeEventListener('message', handleWindowMessage)
+    window.removeEventListener('storage', handleStorage)
+    channel?.close()
+  }
+}
+
 export async function createBkashPaymentSession(
   req: BkashCreateSessionRequest
 ): Promise<BkashCreateSessionResult> {
