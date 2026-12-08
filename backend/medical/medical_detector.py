@@ -76,6 +76,9 @@ MEDICAL_TERMS = [
 "sleep", "seizure", "seizures", "convulsion", "convulsions",
 "paralysis", "blurry vision", "blurred vision", "vision",
 "hearing", "swallow", "swallowing",
+"abdominal", "cramps", "bloating", "confusion", "confused",
+"dark urine", "palpitations", "wheezing", "migraine", "jaundice",
+"urinating", "neurological",
 ]
 
 

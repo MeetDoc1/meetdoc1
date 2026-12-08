@@ -130,9 +130,7 @@ def process_session_message(session, user_message, is_first_message=False):
     # STEP 2: VECTOR / KEYWORD RETRIEVAL + NEGATION FILTERING
     raw_results = search_chroma(positive_query, top_k=12) or []
     filtered_results = [
-        r
-        for r in raw_results
-        if not is_rare_disease_source((r.get("metadata") or {}).get("source", ""))
+        r for r in raw_results if not is_rare_disease_source((r.get("metadata") or {}).get("source", ""))
     ]
     retrieved_results = filter_and_penalize_results(
         filtered_results,

@@ -1,3 +1,5 @@
+import json
+
 import pytest
 
 from disease_specialties import (
@@ -6,7 +8,7 @@ from disease_specialties import (
     get_specialty_for_disease,
     is_emergency_disease,
 )
-from llm import groq_client
+from llm import groq_client, triage_orchestrator
 from llm.specialist_router import recommend_doctor_specialist
 from llm.triage_orchestrator import (
     INTERNAL_MED_FALLBACK_SPECIALIST,
@@ -227,3 +229,49 @@ def test_out_of_kb_turn_cap_and_kiro_refusal_guard(monkeypatch):
     assert fallback["needs_followup"] is False
     assert fallback["recommended_specialist"] == INTERNAL_MED_FALLBACK_SPECIALIST
     assert "Internal Medicine" in fallback["clinical_overview"]
+
+
+def test_compound_negation_clause_boundaries_and_cramps_detection():
+    p1, r1 = extract_symptom_state_deterministic("no fever but severe abdominal pain and dark reddish-brown urine")
+    assert "Fever" in r1
+    assert "Abdominal pain" in p1
+    assert "Dark urine" in p1
+    assert "Abdominal pain" not in r1
+
+    p2, r2 = extract_symptom_state_deterministic("I do not have a fever and my muscles feel very weak")
+    assert "Fever" in r2
+    assert "Muscle weakness" in p2
+
+    assert is_medical_question("severe abdominal cramps and bloating") is True
+
+
+def test_symptom_dedupe_subsumption_and_json_decode_fallback(monkeypatch):
+    session = MedicalSession("Severe abdominal pain")
+    session.update_symptom_state(
+        ["Abdominal pain", "Severe abdominal pain", "Dark urine", "Dark reddish-brown urine"],
+        [],
+    )
+    assert session.present_symptoms == ["Severe abdominal pain", "Dark reddish-brown urine"]
+
+    def bad_json_llm(*args, **kwargs):
+        raise json.JSONDecodeError("Expecting value", "Not valid JSON", 0)
+
+    monkeypatch.setattr(triage_orchestrator, "ask_ai_json", bad_json_llm)
+    res = run_synchronized_triage(
+        original_question="Severe abdominal pain",
+        latest_user_message="Dark reddish-brown urine",
+        present_symptoms=session.present_symptoms,
+        ruled_out_symptoms=[],
+        candidate_diseases=[{"disease": "Kidney Stones", "average_distance": 0.65, "chunk_count": 2}],
+        retrieved_chunks=[{"metadata": {"disease": "Kidney Stones"}, "content": "Abdominal pain"}],
+        retrieval_confidence="MEDIUM",
+        clear_winner=False,
+        followup_count=0,
+        max_followups=4,
+        conversation_history=[],
+        out_of_kb=False,
+    )
+    assert res["possible_condition"] is None
+    assert res["needs_followup"] is False
+    assert res["recommended_specialist"] == INTERNAL_MED_FALLBACK_SPECIALIST
+    assert res["llm_refused"] is False

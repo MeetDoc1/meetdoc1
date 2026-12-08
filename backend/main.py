@@ -360,10 +360,7 @@ def ask_medical_question(request: ChatRequest, http_request: Request):
 
     # Guard against upstream LLM refusal leaks ("I'm Kiro...", "cannot diagnose", etc.)
     candidate_reply_text = (
-        raw_result.get("final_answer")
-        or raw_result.get("followup_question")
-        or raw_result.get("reason")
-        or ""
+        raw_result.get("final_answer") or raw_result.get("followup_question") or raw_result.get("reason") or ""
     )
     if raw_result.get("llm_refused") or is_llm_refusal(candidate_reply_text):
         session.completed = True
@@ -421,6 +418,9 @@ def ask_medical_question(request: ChatRequest, http_request: Request):
 
     # Determine user-facing reply text based on pipeline status
     if is_emergency:
+        session.completed = True
+        if result_status == "FOLLOWUP_REQUIRED":
+            result_status = "FINAL"
         reply = (
             "CRITICAL EMERGENCY WARNING: The reported symptoms may indicate an acute or life-threatening medical emergency. "
             "Please call emergency services (999) or proceed immediately to the nearest hospital emergency department. Do not wait for an online consultation."

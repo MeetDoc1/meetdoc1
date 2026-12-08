@@ -3,17 +3,48 @@ from typing import Dict, List
 
 
 def _dedupe_ci(items: List[str]) -> List[str]:
-    """Deduplicate strings case-insensitively while preserving order."""
-    seen = set()
+    """
+    Deduplicate clinical symptom strings case-insensitively and fold shorter generic
+    phrases (e.g. "Dark urine") into more descriptive equivalents ("Dark reddish-brown urine")
+    so Symptom Summary UI chips never repeat the same symptom.
+    """
     result: List[str] = []
+    token_sets: List[set[str]] = []
+
+    def _sig_tokens(val: str) -> set[str]:
+        words = re.findall(r"[a-z0-9]+", val.lower())
+        return {w for w in words if len(w) >= 3 and w not in {"the", "and", "with", "for", "very", "mild"}}
+
     for raw in items:
         cleaned = re.sub(r"\s+", " ", str(raw or "")).strip(" .,:;-")
         if not cleaned:
             continue
         key = cleaned.lower()
-        if key not in seen:
-            seen.add(key)
+        cur_tokens = _sig_tokens(cleaned)
+
+        replaced_or_skipped = False
+        for idx, existing in enumerate(result):
+            ex_key = existing.lower()
+            ex_tokens = token_sets[idx]
+            if key == ex_key:
+                replaced_or_skipped = True
+                break
+            if len(cur_tokens) >= 2 and len(ex_tokens) >= 2:
+                if ex_tokens.issubset(cur_tokens) and len(cleaned) >= len(existing):
+                    # New multi-word phrase is strictly more specific than existing generic phrase
+                    result[idx] = cleaned
+                    token_sets[idx] = cur_tokens
+                    replaced_or_skipped = True
+                    break
+                if cur_tokens.issubset(ex_tokens):
+                    # Existing multi-word phrase is already equal or more specific
+                    replaced_or_skipped = True
+                    break
+
+        if not replaced_or_skipped:
             result.append(cleaned)
+            token_sets.append(cur_tokens)
+
     return result
 
 

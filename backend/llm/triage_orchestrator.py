@@ -1,3 +1,4 @@
+import json
 import re
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -39,10 +40,10 @@ _TRIAGE_SYSTEM_PROMPT = (
 
 # Canonical symptom vocabulary for deterministic extraction & negation parsing
 _CANONICAL_SYMPTOMS: Tuple[Tuple[Tuple[str, ...], str], ...] = (
-    (("severe abdominal pain", "abdominal pain", "stomach pain", "belly pain", "cramps"), "Abdominal pain"),
+    (("severe abdominal pain", "abdominal pain", "abdominal cramps", "stomach pain", "stomach cramps", "belly pain", "cramps"), "Abdominal pain"),
     (("dark reddish-brown urine", "reddish-brown urine", "dark urine", "tea-colored urine", "red urine"), "Dark urine"),
-    (("muscle weakness", "weakness in limbs", "weak muscles", "limb weakness", "weakness"), "Muscle weakness"),
-    (("confusion", "disoriented", "delirium", "hallucinations", "mental confusion"), "Confusion"),
+    (("muscle weakness", "weakness in limbs", "weak muscles", "muscles feel weak", "muscles feel very weak", "limb weakness", "weakness"), "Muscle weakness"),
+    (("confusion", "confused", "disoriented", "delirium", "hallucinations", "mental confusion"), "Confusion"),
     (("high fever", "fever", "feverish", "chills"), "Fever"),
     (("burning urination", "painful urination", "dysuria"), "Burning urination"),
     (("chest pain", "chest pressure", "chest tightness"), "Chest pain"),
@@ -100,6 +101,12 @@ def _match_canonical_terms(text: str) -> List[str]:
     return matched
 
 
+_CLAUSE_SPLIT_PATTERN = re.compile(
+    r"[.,;!?]+|\b(?:but|however|although|though|except|yet)\b|\band\s+(?=(?:i\b|i'm\b|i've\b|my\b|there\s+is\b|it\s+is\b|it's\b|also\b|only\b|have\b|having\b|feel\b|feeling\b))",
+    re.IGNORECASE,
+)
+
+
 def extract_symptom_state_deterministic(
     user_message: str,
     pending_followup_question: Optional[str] = None,
@@ -107,7 +114,7 @@ def extract_symptom_state_deterministic(
     """
     Deterministically extract confirmed positive symptoms and explicitly denied items
     from a patient message (plus optional pending question context for yes/no answers).
-    Never emits raw chat filler like "no" or full truncated paragraphs.
+    Splits compound contrast clauses cleanly so negations never spill across "but" / "and my".
     """
     msg = (user_message or "").strip()
     if not msg:
@@ -127,30 +134,38 @@ def extract_symptom_state_deterministic(
             if q_terms and len(lower.split()) <= 5:
                 present.extend(q_terms)
 
-    # 2. Extract explicit negation clauses anywhere in the message
-    non_negated_text = msg
-    for match in _NEGATION_PREFIX.finditer(msg):
-        neg_clause = match.group(1)
-        clause_terms = _match_canonical_terms(neg_clause)
-        if clause_terms:
-            ruled_out.extend(clause_terms)
-        else:
-            # Capture multi-word denied nouns ("no abdominal swelling") cleanly
-            for sub in re.split(r"\b(?:or|and|nor)\b|,", neg_clause, flags=re.IGNORECASE):
-                sub_clean = re.sub(r"^(?:a|an|the|any|some)\s+", "", sub.strip(), flags=re.IGNORECASE)
-                words = [w for w in re.findall(r"[a-zA-Z0-9'-]+", sub_clean) if len(w) > 2]
-                if 1 <= len(words) <= 4:
-                    ruled_out.append(_clean_phrase(" ".join(words)))
-        non_negated_text = non_negated_text.replace(match.group(0), " ")
+    # 2. Split into independent semantic clauses and extract negated vs positive segments
+    positive_segments: List[str] = []
+    for clause in _CLAUSE_SPLIT_PATTERN.split(msg):
+        clause = clause.strip()
+        if not clause:
+            continue
+
+        remaining = clause
+        for match in _NEGATION_PREFIX.finditer(clause):
+            neg_clause = match.group(1)
+            clause_terms = _match_canonical_terms(neg_clause)
+            if clause_terms:
+                ruled_out.extend(clause_terms)
+            else:
+                for sub in re.split(r"\b(?:or|and|nor)\b|,", neg_clause, flags=re.IGNORECASE):
+                    sub_clean = re.sub(r"^(?:a|an|the|any|some)\s+", "", sub.strip(), flags=re.IGNORECASE)
+                    words = [w for w in re.findall(r"[a-zA-Z0-9'-]+", sub_clean) if len(w) > 2]
+                    if 1 <= len(words) <= 4:
+                        ruled_out.append(_clean_phrase(" ".join(words)))
+            remaining = remaining.replace(match.group(0), " ")
+        if remaining.strip():
+            positive_segments.append(remaining.strip())
 
     # 3. Extract confirmed symptoms from the remaining positive portions ONLY
+    non_negated_text = " , ".join(positive_segments)
     pos_terms = _match_canonical_terms(non_negated_text)
     ruled_lower = {r.lower() for r in ruled_out}
     for term in pos_terms:
         if term.lower() not in ruled_lower:
             present.append(term)
 
-    # 4. If user typed specific symptom clauses without matching the fixed dictionary yet
+    # 4. Fallback noun-phrase extraction for unmatched freeform clauses
     if not present and not ruled_out and lower not in _DENIAL_WORDS and lower not in _AFFIRMATION_WORDS:
         for clause in re.split(r",|\band\b|\bwith\b", non_negated_text, flags=re.IGNORECASE):
             cleaned = re.sub(
@@ -345,8 +360,24 @@ Return ONLY valid JSON:
             "is_out_of_kb": True,
             "llm_refused": True,
         }
+    except json.JSONDecodeError:
+        # Upstream returned malformed/non-JSON output — degrade cleanly without erroring the UI
+        return {
+            "present_symptoms": present_symptoms,
+            "ruled_out_symptoms": ruled_out_symptoms,
+            "confidence": "LOW",
+            "needs_followup": False,
+            "followup_question": None,
+            "possible_condition": None,
+            "recommended_specialist": INTERNAL_MED_FALLBACK_SPECIALIST,
+            "recommended_specialty": SPECIALTIES["FAMILY_MEDICINE"],
+            "rationale": "An Internal Medicine specialist or General Physician can review these symptoms cleanly.",
+            "clinical_overview": OUT_OF_KB_FALLBACK_MESSAGE,
+            "is_out_of_kb": True,
+            "llm_refused": False,
+        }
     except Exception:
-        # Fallback cleanly if upstream JSON call errors unexpectedly while preserving ValueError for unconfigured key tests
+        # Preserve ValueError for explicit missing API key configuration while letting other errors bubble
         raise
 
     raw_overview = str(parsed.get("clinical_overview") or "")
@@ -384,18 +415,18 @@ Return ONLY valid JSON:
     if possible_cond and any(r in possible_cond.lower() or possible_cond.lower() in r for r in ruled_lower if len(r) >= 4):
         possible_cond = None
 
-    # Prevent premature lock-in when LOW confidence follow-up is active
-    if conf == "LOW" and needs_fu:
+    raw_spec = parsed.get("recommended_specialist")
+    spec = str(raw_spec).strip() if raw_spec else None
+    if spec and spec.lower() in {"null", "none", "n/a"}:
+        spec = None
+
+    # Prevent premature lock-in when follow-up has low confidence or hasn't picked a synchronized specialist
+    if (conf == "LOW" and needs_fu) or (needs_fu and not possible_cond and not spec):
         possible_cond = None
         spec = None
         specialty = SPECIALTIES["FAMILY_MEDICINE"]
         rationale = None
     else:
-        raw_spec = parsed.get("recommended_specialist")
-        spec = str(raw_spec).strip() if raw_spec else None
-        if spec and spec.lower() in {"null", "none", "n/a"}:
-            spec = None
-
         if not needs_fu and not possible_cond and conf == "LOW":
             # Out-of-KB fallback cleanly routes to Internal Medicine / General Physician
             spec = INTERNAL_MED_FALLBACK_SPECIALIST

@@ -245,7 +245,9 @@ export const PatientAiAssistant = () => {
 
       const isEmergency = Boolean(data.is_emergency)
       const isLowConfFollowup =
-        data.status === 'FOLLOWUP_REQUIRED' && (!data.confidence || data.confidence === 'LOW') && !isEmergency
+        data.status === 'FOLLOWUP_REQUIRED' &&
+        (!data.confidence || data.confidence === 'LOW' || !data.recommended_specialist) &&
+        !isEmergency
       const rawOverview = data.reply || data.final_answer || 'No response returned from medical engine.'
       const diseaseName = isLowConfFollowup ? undefined : data.disease
       const resolvedSpecialist = isLowConfFollowup ? undefined : data.recommended_specialist

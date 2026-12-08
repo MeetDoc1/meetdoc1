@@ -270,8 +270,7 @@ def test_ask_strips_fake_disease_when_llm_refuses_and_withholds_low_conf_lockin(
     def fake_refusal_pipeline(session, user_message, is_first_message):
         session.update_symptom_state(["Abdominal pain", "Dark urine"], ["Fever"])
         refusal_text = (
-            "I'm Kiro, a software development assistant — medical diagnosis "
-            "is outside what I should be doing."
+            "I'm Kiro, a software development assistant — medical diagnosis is outside what I should be doing."
         )
         return {
             "status": "FINAL",
@@ -312,3 +311,39 @@ def test_ask_strips_fake_disease_when_llm_refuses_and_withholds_low_conf_lockin(
     assert fu_body["disease"] is None
     assert fu_body["recommended_specialist"] is None
     assert fu_body["present_symptoms"] == ["Abdominal pain"]
+
+
+def test_ask_terminates_session_on_mid_conversation_emergency(client, monkeypatch):
+    def fake_followup_then_emergency(session, user_message, is_first_message):
+        if is_first_message:
+            session.pending_followup_question = "Any chest pressure?"
+            return {
+                "status": "FOLLOWUP_REQUIRED",
+                "confidence": "LOW",
+                "followup_question": "Any chest pressure?",
+                "present_symptoms": ["Abdominal pain"],
+                "ruled_out_symptoms": [],
+            }
+        return {
+            "status": "FOLLOWUP_REQUIRED",
+            "confidence": "LOW",
+            "best_disease": None,
+            "followup_question": "Anything else?",
+            "present_symptoms": ["Abdominal pain", "Chest pain"],
+            "ruled_out_symptoms": [],
+        }
+
+    monkeypatch.setattr(main, "process_session_message", fake_followup_then_emergency)
+    t1 = client.post("/api/ask", json={"session_id": "s-emg-2", "message": "Severe abdominal pain"})
+    assert t1.status_code == 200
+    assert main.sessions["s-emg-2"].completed is False
+
+    t2 = client.post(
+        "/api/ask",
+        json={"session_id": "s-emg-2", "message": "I now have crushing chest pain"},
+    )
+    assert t2.status_code == 200
+    b2 = t2.json()
+    assert b2["is_emergency"] is True
+    assert b2["status"] == "FINAL"
+    assert main.sessions["s-emg-2"].completed is True
