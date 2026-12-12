@@ -456,23 +456,51 @@ class _DoctorAppointmentsTabState extends State<DoctorAppointmentsTab> {
                                 final canStart = widget.state.canDoctorJoinCall(
                                   apt,
                                 );
-                                return IconButton(
-                                  tooltip: canStart
-                                      ? 'Start / Join Consultation'
-                                      : 'Available 10m before scheduled slot',
-                                  icon: Icon(
-                                    Icons.video_call_rounded,
-                                    color: canStart
-                                        ? AppColors.primary
-                                        : AppColors.lightTextMuted,
-                                  ),
-                                  onPressed: canStart
-                                      ? () => launchDoctorConsultation(
-                                          context,
-                                          widget.state,
-                                          apt,
-                                        )
-                                      : null,
+                                return Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    OutlinedButton(
+                                      style: OutlinedButton.styleFrom(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 8,
+                                          vertical: 4,
+                                        ),
+                                        minimumSize: const Size(0, 32),
+                                        tapTargetSize:
+                                            MaterialTapTargetSize.shrinkWrap,
+                                      ),
+                                      onPressed: () => launchDoctorConsultation(
+                                        context,
+                                        widget.state,
+                                        apt,
+                                        forceImmediate: true,
+                                      ),
+                                      child: Text(
+                                        lang == 'bn'
+                                            ? 'এখনই কনসাল্ট'
+                                            : 'Consult Now',
+                                        style: const TextStyle(fontSize: 11),
+                                      ),
+                                    ),
+                                    IconButton(
+                                      tooltip: canStart
+                                          ? 'Start / Join Consultation'
+                                          : 'Available 10m before scheduled slot',
+                                      icon: Icon(
+                                        Icons.video_call_rounded,
+                                        color: canStart
+                                            ? AppColors.primary
+                                            : AppColors.lightTextMuted,
+                                      ),
+                                      onPressed: canStart
+                                          ? () => launchDoctorConsultation(
+                                              context,
+                                              widget.state,
+                                              apt,
+                                            )
+                                          : null,
+                                    ),
+                                  ],
                                 );
                               },
                             ),

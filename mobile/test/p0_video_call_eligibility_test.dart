@@ -498,5 +498,85 @@ void main() {
         expect(find.text('Historical clinical summary note.'), findsOneWidget);
       },
     );
+
+    test(
+      'startConsultation bypasses timing window when forceImmediate is true',
+      () async {
+        final apt = _apt('APT-EARLY', 'UPCOMING');
+        final state = _EligibilityTestAppState(
+          nowProvider: () => slotStartUtc.subtract(const Duration(hours: 2)),
+          testAppointments: [apt],
+        );
+
+        final denied = await state.startConsultation(apt);
+        expect(denied.success, isFalse);
+        expect(apt.status, 'UPCOMING');
+        expect(state.statusTransitions, isEmpty);
+
+        final immediate = await state.startConsultation(
+          apt,
+          forceImmediate: true,
+        );
+        expect(immediate.success, isTrue);
+        expect(apt.status, 'IN_PROGRESS');
+        expect(state.statusTransitions, ['APT-EARLY:IN_PROGRESS']);
+      },
+    );
+
+    testWidgets(
+      'DoctorDashboardTab Consult Now opens DoctorConsultationScreen outside slot window',
+      (WidgetTester tester) async {
+        final apt = _apt('APT-EMG-DASH', 'UPCOMING');
+        final state = _EligibilityTestAppState(
+          nowProvider: () => slotStartUtc.subtract(const Duration(hours: 2)),
+          testAppointments: [apt],
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: DoctorDashboardTab(state: state, onTabChange: (_) {}),
+            ),
+          ),
+        );
+
+        final consultNowBtn = find.widgetWithText(OutlinedButton, 'Consult Now');
+        expect(consultNowBtn, findsOneWidget);
+        await tester.ensureVisible(consultNowBtn);
+        await tester.tap(consultNowBtn);
+        await tester.pumpAndSettle();
+
+        expect(apt.status, 'IN_PROGRESS');
+        expect(state.statusTransitions, ['APT-EMG-DASH:IN_PROGRESS']);
+        expect(find.byType(DoctorConsultationScreen), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'DoctorAppointmentsTab Consult Now starts consultation immediately outside slot window',
+      (WidgetTester tester) async {
+        final apt = _apt('APT-EMG-APT', 'UPCOMING');
+        final state = _EligibilityTestAppState(
+          nowProvider: () => slotStartUtc.subtract(const Duration(hours: 2)),
+          testAppointments: [apt],
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(body: DoctorAppointmentsTab(state: state)),
+          ),
+        );
+
+        final consultNowBtn = find.widgetWithText(OutlinedButton, 'Consult Now');
+        expect(consultNowBtn, findsOneWidget);
+        await tester.ensureVisible(consultNowBtn);
+        await tester.tap(consultNowBtn);
+        await tester.pumpAndSettle();
+
+        expect(apt.status, 'IN_PROGRESS');
+        expect(state.statusTransitions, ['APT-EMG-APT:IN_PROGRESS']);
+        expect(find.byType(DoctorConsultationScreen), findsOneWidget);
+      },
+    );
   });
 }

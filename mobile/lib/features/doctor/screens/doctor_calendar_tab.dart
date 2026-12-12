@@ -275,21 +275,46 @@ class _DoctorCalendarTabState extends State<DoctorCalendarTab> {
             Builder(
               builder: (context) {
                 final canStart = widget.state.canDoctorJoinCall(apt);
-                return IconButton(
-                  tooltip: canStart
-                      ? 'Open Consultation Room'
-                      : 'Available 10m before scheduled slot',
-                  icon: Icon(
-                    Icons.arrow_forward_ios_rounded,
-                    size: 14,
-                    color: canStart
-                        ? AppColors.primary
-                        : AppColors.lightTextMuted,
-                  ),
-                  onPressed: canStart
-                      ? () =>
-                            launchDoctorConsultation(context, widget.state, apt)
-                      : null,
+                return Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextButton(
+                      style: TextButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(horizontal: 6),
+                        minimumSize: const Size(0, 30),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      onPressed: () => launchDoctorConsultation(
+                        context,
+                        widget.state,
+                        apt,
+                        forceImmediate: true,
+                      ),
+                      child: Text(
+                        lang == 'bn' ? 'এখনই কনসাল্ট' : 'Consult Now',
+                        style: const TextStyle(fontSize: 11),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: canStart
+                          ? 'Open Consultation Room'
+                          : 'Available 10m before scheduled slot',
+                      icon: Icon(
+                        Icons.arrow_forward_ios_rounded,
+                        size: 14,
+                        color: canStart
+                            ? AppColors.primary
+                            : AppColors.lightTextMuted,
+                      ),
+                      onPressed: canStart
+                          ? () => launchDoctorConsultation(
+                              context,
+                              widget.state,
+                              apt,
+                            )
+                          : null,
+                    ),
+                  ],
                 );
               },
             ),
