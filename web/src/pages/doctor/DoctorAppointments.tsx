@@ -1,9 +1,10 @@
 import { useState, useMemo } from 'react'
-import { Link } from 'react-router-dom'
+import { useNavigate } from 'react-router-dom'
 import {
   ClockIcon,
   SearchIcon,
   CloseIcon,
+  VideoIcon,
 } from '../../components/Icons'
 import { StatusBadge } from '../../components/common/StatusBadge'
 import { useLanguage } from '../../context/useLanguage'
@@ -12,7 +13,11 @@ import type { Appointment } from '../../types/models'
 
 export const DoctorAppointments = () => {
   const { language } = useLanguage()
-  const { currentDoctor, appointments, doctorDelayAppointments } = useApp()
+  const navigate = useNavigate()
+  const { currentDoctor, appointments, doctorDelayAppointments, updateAppointmentStatus } = useApp()
+
+  const [startingAptId, setStartingAptId] = useState<string | null>(null)
+  const [consultError, setConsultError] = useState<string | null>(null)
 
   const [activeTab, setActiveTab] = useState<'upcoming' | 'completed' | 'cancelled' | 'all'>('upcoming')
   const [searchTerm, setSearchTerm] = useState('')
@@ -110,8 +115,41 @@ export const DoctorAppointments = () => {
     }
   }
 
+  const handleConsultNow = async (apt: Appointment) => {
+    setConsultError(null)
+    setStartingAptId(apt.id)
+    try {
+      if (apt.status === 'UPCOMING' || apt.status === 'RESCHEDULED') {
+        const res = await updateAppointmentStatus(apt.id, 'IN_PROGRESS')
+        if (!res.success) {
+          setConsultError(res.error || 'Unable to start consultation immediately.')
+          return
+        }
+      }
+      navigate(`/doctor/consultations?appointmentId=${apt.id}&autostart=1`)
+    } finally {
+      setStartingAptId(null)
+    }
+  }
+
   return (
     <div>
+      {consultError && (
+        <div
+          role="alert"
+          style={{
+            padding: '10px 14px',
+            marginBottom: '1rem',
+            borderRadius: '10px',
+            backgroundColor: '#fee2e2',
+            border: '1px solid #fca5a5',
+            color: '#991b1b',
+            fontSize: '0.85rem',
+          }}
+        >
+          {consultError}
+        </div>
+      )}
       {/* Title & Bulk Action Button */}
       <div
         style={{
@@ -286,23 +324,39 @@ export const DoctorAppointments = () => {
                           {isSelectable && (
                             <button
                               type="button"
-                              className="btn btn-secondary"
+                              className="btn btn-secondary btn-sm"
                               onClick={() => {
                                 setSelectedIds([apt.id])
                                 setShowDelayModal(true)
                               }}
-                              style={{ padding: '4px 8px', fontSize: '0.75rem' }}
                             >
                               Push Delay
                             </button>
                           )}
-                          <Link
-                            to={`/doctor/consultations?appointmentId=${apt.id}`}
-                            className="btn btn-primary"
-                            style={{ padding: '4px 8px', fontSize: '0.75rem' }}
-                          >
-                            {apt.status === 'IN_PROGRESS' ? (language === 'bn' ? 'রুম চালু' : 'Resume') : 'Consult'}
-                          </Link>
+                          {(apt.status === 'UPCOMING' ||
+                            apt.status === 'RESCHEDULED' ||
+                            apt.status === 'IN_PROGRESS') && (
+                            <button
+                              type="button"
+                              className="btn btn-primary btn-sm"
+                              disabled={startingAptId === apt.id}
+                              onClick={() => void handleConsultNow(apt)}
+                              title="Start consultation immediately (emergency / testing override)"
+                            >
+                              <VideoIcon size={13} />
+                              <span>
+                                {startingAptId === apt.id
+                                  ? 'Starting...'
+                                  : apt.status === 'IN_PROGRESS'
+                                  ? language === 'bn'
+                                    ? 'রুম চালু'
+                                    : 'Resume'
+                                  : language === 'bn'
+                                  ? 'এখনই কনসাল্ট'
+                                  : 'Consult Now'}
+                              </span>
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>

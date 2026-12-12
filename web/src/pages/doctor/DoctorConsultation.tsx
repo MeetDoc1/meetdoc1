@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react'
+import { useState, useMemo, useEffect, useRef } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import {
   VideoIcon,
@@ -42,6 +42,7 @@ interface WorkspaceProps {
   doctorId: string
   doctorName: string
   medicalRecords: MedicalRecordItem[]
+  autoStart?: boolean
   onSelectAppointment: (aptId: string) => void
   saveClinicalNotes: ReturnType<typeof useApp>['saveClinicalNotes']
   completeConsultation: ReturnType<typeof useApp>['completeConsultation']
@@ -55,14 +56,22 @@ const DoctorConsultationWorkspace = ({
   doctorId,
   doctorName,
   medicalRecords,
+  autoStart = false,
   onSelectAppointment,
   saveClinicalNotes,
   completeConsultation,
   updateAppointmentStatus,
   getMedicalRecordDownloadUrl,
 }: WorkspaceProps) => {
-  const [isCallOpen, setIsCallOpen] = useState<boolean>(activeApt.status === 'IN_PROGRESS')
+  const canStartImmediately =
+    activeApt.status !== 'COMPLETED' &&
+    activeApt.status !== 'CANCELLED' &&
+    activeApt.status !== 'NO_SHOW'
+  const [isCallOpen, setIsCallOpen] = useState<boolean>(
+    activeApt.status === 'IN_PROGRESS' || (autoStart && canStartImmediately)
+  )
   const [startingCall, setStartingCall] = useState(false)
+  const autoStartedRef = useRef(false)
 
   const [clinicalNotes, setClinicalNotes] = useState(activeApt.notes || DEFAULT_NOTES)
   const [diagnosis, setDiagnosis] = useState(
@@ -116,6 +125,19 @@ const DoctorConsultationWorkspace = ({
     }
     setStartingCall(false)
   }
+
+  // If opened directly with ?autostart=1 ("Consult Now"), transition immediately without timing checks
+  useEffect(() => {
+    if (!autoStart || autoStartedRef.current) return
+    if (activeApt.status === 'UPCOMING' || activeApt.status === 'RESCHEDULED') {
+      autoStartedRef.current = true
+      void updateAppointmentStatus(activeApt.id, 'IN_PROGRESS').then((res) => {
+        if (!res.success && res.error) {
+          setSaveFeedback(`Video room active, status sync notice: ${res.error}`)
+        }
+      })
+    }
+  }, [autoStart, activeApt.id, activeApt.status, updateAppointmentStatus])
 
   const handleLeaveCall = () => {
     call.endCall()
@@ -286,13 +308,13 @@ const DoctorConsultationWorkspace = ({
           {!isCompleted && !isCallOpen && (
             <button
               type="button"
-              className="btn btn-primary"
+              className="btn btn-primary btn-sm"
               onClick={() => void handleStartVideoCall()}
               disabled={startingCall}
-              style={{ fontSize: '0.85rem', gap: '6px' }}
+              title="Start consultation immediately (bypasses scheduled timing window)"
             >
-              <VideoIcon size={16} />
-              <span>{startingCall ? 'Starting...' : 'Start Video Call'}</span>
+              <VideoIcon size={15} />
+              <span>{startingCall ? 'Starting...' : 'Consult Now — Start Video Call'}</span>
             </button>
           )}
 
@@ -640,6 +662,7 @@ export const DoctorConsultation = () => {
   }, [appointments, currentDoctor])
 
   const paramAptId = searchParams.get('appointmentId')
+  const autoStartParam = searchParams.get('autostart') === '1'
   const [selectedAptId, setSelectedAptId] = useState<string | null>(paramAptId)
 
   const activeApt = useMemo(() => {
@@ -669,12 +692,13 @@ export const DoctorConsultation = () => {
 
   return (
     <DoctorConsultationWorkspace
-      key={activeApt.id}
+      key={`${activeApt.id}-${autoStartParam ? 'auto' : 'manual'}`}
       activeApt={activeApt}
       docAppointments={docAppointments}
       doctorId={currentDoctor?.id || 'doctor-host'}
       doctorName={currentDoctor?.name || 'Physician'}
       medicalRecords={medicalRecords}
+      autoStart={autoStartParam}
       onSelectAppointment={(aptId) => {
         setSelectedAptId(aptId)
         setSearchParams({ appointmentId: aptId })
