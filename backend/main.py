@@ -33,6 +33,7 @@ from llm.triage_orchestrator import LLM_REFUSAL_FALLBACK_MESSAGE
 from query import is_medication_request, process_session_message
 from retrieval.chroma_search import resolve_data_path
 from session.session_manager import MedicalSession
+from webrtc_ice import get_ice_configuration
 
 load_dotenv(os.path.join(_BACKEND_DIR, ".env"))
 
@@ -255,6 +256,14 @@ def list_specialties():
     return {
         "specialties": list(SPECIALTIES.values()),
     }
+
+
+@app.get("/webrtc/ice-servers")
+@app.get("/api/webrtc/ice-servers")
+def get_webrtc_ice_servers(http_request: Request):
+    """Returns WebRTC STUN/TURN ICE configuration for cross-network video consultations."""
+    enforce_rate_limit(http_request)
+    return get_ice_configuration()
 
 
 @app.post("/reset-session")
