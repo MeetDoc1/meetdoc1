@@ -3396,10 +3396,14 @@ a.contact-value:hover {
 .auth-input-icon {
   position: absolute;
   left: 16px;
+  top: 50%;
+  transform: translateY(-50%);
   color: var(--color-text-light);
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   pointer-events: none;
+  z-index: 1;
   transition: color 0.2s ease;
 }
 
@@ -3579,6 +3583,16 @@ a.contact-value:hover {
   color: var(--color-text-title);
   outline: none;
   transition: all 0.2s ease;
+}
+
+.form-input.has-left-icon,
+.auth-input-wrap .form-input.has-left-icon {
+  padding-left: 44px;
+}
+
+.form-input.has-right-action,
+.auth-input-wrap .form-input.has-right-action {
+  padding-right: 64px;
 }
 
 .form-input:focus,

@@ -32,35 +32,39 @@ interface ChatMessage {
   status?: string
 }
 
-// Maps specialist clinical designations to registered MeetDoc doctor specialties
+// Maps specialist clinical designations to canonical MeetDoc doctor specialties
 const SPECIALIST_MAPPINGS: Record<string, string[]> = {
-  'cardiologist': ['cardiology & heart health'],
-  'dermatologist': ['dermatology & skin care'],
+  'cardiologist': ['cardiology'],
+  'dermatologist': ['dermatology'],
+  'urologist': ['urology', 'general medicine'],
   'neurologist': ['neurology'],
-  'psychiatrist': ['mental health & therapy'],
-  'clinical psychologist': ['mental health & therapy'],
-  'educational psychologist': ['mental health & therapy'],
-  'pediatrician': ['pediatrics (child health)'],
-  'gynecologist': ['women’s health & ob-gyn', "women's health & ob-gyn"],
-  'obstetrician': ['women’s health & ob-gyn', "women's health & ob-gyn"],
-  'infectious disease specialist': ['urgent care & infections'],
-  'urgent care physician': ['urgent care & infections'],
-  'emergency care physician': ['urgent care & infections'],
-  'emergency care surgeon': ['urgent care & infections'],
-  'general physician': ['family medicine & primary care'],
-  'internal medicine specialist': ['family medicine & primary care'],
-  'internal medicine / general physician': ['family medicine & primary care'],
-  'primary care physician': ['family medicine & primary care'],
-  'gastroenterologist': ['gastroenterology', 'family medicine & primary care'],
-  'pulmonologist': ['pulmonology', 'family medicine & primary care'],
-  'ophthalmologist': ['ophthalmology', 'family medicine & primary care'],
-  'ent specialist': ['ent', 'family medicine & primary care'],
-  'urologist': ['urology', 'family medicine & primary care'],
-  'endocrinologist': ['endocrinology', 'family medicine & primary care'],
-  'rheumatologist': ['rheumatology', 'family medicine & primary care'],
-  'orthopedic specialist': ['orthopedics', 'family medicine & primary care'],
-  'hematologist': ['hematology', 'family medicine & primary care'],
-  'dentist': ['dental', 'family medicine & primary care'],
+  'orthopedic specialist': ['orthopedics', 'general medicine'],
+  'gynecologist': ['gynecology & obstetrics'],
+  'obstetrician': ['gynecology & obstetrics'],
+  'pediatrician': ['pediatrics'],
+  'ophthalmologist': ['ophthalmology', 'general medicine'],
+  'ent specialist': ['ent (otolaryngology)', 'general medicine'],
+  'gastroenterologist': ['gastroenterology', 'general medicine'],
+  'endocrinologist': ['endocrinology', 'general medicine'],
+  'nephrologist': ['nephrology', 'general medicine'],
+  'pulmonologist': ['pulmonology', 'general medicine'],
+  'psychiatrist': ['psychiatry'],
+  'clinical psychologist': ['psychiatry'],
+  'educational psychologist': ['psychiatry'],
+  'oncologist': ['oncology', 'general medicine'],
+  'dentist': ['dentistry', 'general medicine'],
+  'general physician': ['general medicine'],
+  'internal medicine specialist': ['general medicine'],
+  'internal medicine / general physician': ['general medicine'],
+  'primary care physician': ['general medicine'],
+  'infectious disease specialist': ['general medicine'],
+  'urgent care physician': ['general medicine'],
+  'emergency care physician': ['general medicine'],
+  'general surgeon': ['general surgery', 'general medicine'],
+  'emergency care surgeon': ['general surgery', 'general medicine'],
+  'rheumatologist': ['rheumatology', 'general medicine'],
+  'radiologist': ['radiology', 'general medicine'],
+  'hematologist': ['general medicine'],
 }
 
 const findMatchingDoctors = (
@@ -85,13 +89,13 @@ const findMatchingDoctors = (
     return false
   })
 
-  // 2. If no matching specialist is available, offer general physicians as an accurately labeled alternative
+  // 2. If no matching specialist is available, offer General Medicine physicians as an alternative
   let alternatives: Doctor[] = []
   if (matching.length === 0) {
     alternatives = allDoctors.filter((doc) => {
       if (doc.status === 'inactive') return false
       const docSpecLower = doc.specialty.toLowerCase()
-      return docSpecLower.includes('family medicine') || docSpecLower.includes('primary care')
+      return docSpecLower.includes('general medicine')
     })
   }
 
@@ -859,7 +863,7 @@ export const PatientAiAssistant = () => {
 
                 <Link
                   to={`/patient/find-doctors?specialty=${encodeURIComponent(
-                    recommendedSpecialist || recommendedSpecialty || 'Family Medicine & Primary Care'
+                    recommendedSpecialist || recommendedSpecialty || 'General Medicine'
                   )}`}
                   className="btn btn-primary btn-sm w-full"
                   style={{ marginTop: '8px' }}

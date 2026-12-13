@@ -316,7 +316,7 @@ def ask_medical_question(request: ChatRequest, http_request: Request):
                 "Please book a consultation with a MeetDoc doctor for prescription management."
             ),
             followup_count=0,
-            recommended_specialty=SPECIALTIES["FAMILY_MEDICINE"],
+            recommended_specialty=SPECIALTIES["GENERAL_MEDICINE"],
             confidence="REJECT",
             is_emergency=emergency_in_query,
         )
@@ -334,7 +334,7 @@ def ask_medical_question(request: ChatRequest, http_request: Request):
             session_id=session_id,
             status="ERROR",
             reply=f"AI service configuration notice: {str(ve)}",
-            recommended_specialty=SPECIALTIES["FAMILY_MEDICINE"],
+            recommended_specialty=SPECIALTIES["GENERAL_MEDICINE"],
             is_emergency=emergency_in_query,
         )
     except Exception as exc:
@@ -346,7 +346,7 @@ def ask_medical_question(request: ChatRequest, http_request: Request):
                 "Our clinical assistant encountered an unexpected error processing your query. "
                 "Please try rephrasing your symptoms or connect directly with a doctor in the MeetDoc directory."
             ),
-            recommended_specialty=SPECIALTIES["FAMILY_MEDICINE"],
+            recommended_specialty=SPECIALTIES["GENERAL_MEDICINE"],
             is_emergency=emergency_in_query,
         )
 
@@ -372,7 +372,7 @@ def ask_medical_question(request: ChatRequest, http_request: Request):
             followup_count=raw_result.get("followup_count", session.followup_count),
             max_followups=raw_result.get("max_followups", 4),
             disease=None,
-            recommended_specialty=SPECIALTIES["FAMILY_MEDICINE"],
+            recommended_specialty=SPECIALTIES["GENERAL_MEDICINE"],
             recommended_specialist="General Physician",
             confidence=None,
             citation=None,
@@ -390,11 +390,11 @@ def ask_medical_question(request: ChatRequest, http_request: Request):
         # Never prematurely lock in a disease or specialist card during low-confidence follow-ups
         best_disease = None
         recommended_specialist = None
-        recommended_specialty = SPECIALTIES["FAMILY_MEDICINE"]
+        recommended_specialty = SPECIALTIES["GENERAL_MEDICINE"]
         specialist_reason = None
     elif "recommended_specialist" in raw_result:
         recommended_specialist = raw_result.get("recommended_specialist")
-        recommended_specialty = raw_result.get("recommended_specialty") or SPECIALTIES["FAMILY_MEDICINE"]
+        recommended_specialty = raw_result.get("recommended_specialty") or SPECIALTIES["GENERAL_MEDICINE"]
         specialist_reason = raw_result.get("specialist_reason")
     else:
         positive_summary = ", ".join(present_symptoms) or clean_message

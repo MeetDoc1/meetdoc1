@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../../models/models.dart';
 import '../../../state/app_state.dart';
+import '../../../core/constants/specialties.dart';
 import '../../../core/theme/app_theme.dart';
 
 class AdminDoctorsTab extends StatefulWidget {
@@ -179,7 +180,17 @@ class _AdminDoctorsTabState extends State<AdminDoctorsTab> {
     final bmdcController = TextEditingController(text: app.bmdcRegNumber);
     final nidController = TextEditingController(text: app.nidNumber ?? '');
     final degreesController = TextEditingController(text: app.degrees);
-    final specialtyController = TextEditingController(text: app.specialty);
+    final specOptions = resolveSpecialtyOptions(widget.state.specialties);
+    String selectedAppSpecialty = normalizeSpecialtyName(app.specialty);
+    final specNames = specOptions
+        .map((s) => s['name']?.toString() ?? '')
+        .where((s) => s.isNotEmpty)
+        .toList();
+    if (!specNames.contains(selectedAppSpecialty)) {
+      selectedAppSpecialty = specNames.contains('General Medicine')
+          ? 'General Medicine'
+          : specNames.first;
+    }
     final affiliationController = TextEditingController(text: app.affiliation);
     final feeController = TextEditingController(text: '${app.consultationFee}');
     final notesController = TextEditingController(text: app.adminNotes ?? '');
@@ -189,7 +200,8 @@ class _AdminDoctorsTabState extends State<AdminDoctorsTab> {
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (ctx) => Container(
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) => Container(
         padding: EdgeInsets.only(
           left: 20,
           right: 20,
@@ -233,9 +245,23 @@ class _AdminDoctorsTabState extends State<AdminDoctorsTab> {
                 decoration: const InputDecoration(labelText: 'NID Number'),
               ),
               const SizedBox(height: 10),
-              TextField(
-                controller: specialtyController,
+              DropdownButtonFormField<String>(
+                initialValue: selectedAppSpecialty,
+                isExpanded: true,
+                menuMaxHeight: 320,
                 decoration: const InputDecoration(labelText: 'Specialty'),
+                items: specOptions.map((s) {
+                  final name = s['name']?.toString() ?? '';
+                  return DropdownMenuItem(
+                    value: name,
+                    child: Text(name, overflow: TextOverflow.ellipsis),
+                  );
+                }).toList(),
+                onChanged: (val) {
+                  if (val != null) {
+                    setModalState(() => selectedAppSpecialty = val);
+                  }
+                },
               ),
               const SizedBox(height: 10),
               TextField(
@@ -276,7 +302,7 @@ class _AdminDoctorsTabState extends State<AdminDoctorsTab> {
                       bmdcRegNumber: bmdcController.text.trim(),
                       nidNumber: nidController.text.trim(),
                       degrees: degreesController.text.trim(),
-                      specialty: specialtyController.text.trim(),
+                      specialty: selectedAppSpecialty,
                       affiliation: affiliationController.text.trim(),
                       consultationFee: fee,
                       adminNotes: notesController.text.trim(),
@@ -307,6 +333,7 @@ class _AdminDoctorsTabState extends State<AdminDoctorsTab> {
             ],
           ),
         ),
+      ),
       ),
     );
   }
@@ -407,7 +434,19 @@ class _AdminDoctorsTabState extends State<AdminDoctorsTab> {
     final bmdcController = TextEditingController(text: existing?.bmdcRegNumber ?? '');
     final degreesController = TextEditingController(text: existing?.degrees ?? '');
     final feeController = TextEditingController(text: existing != null ? '${existing.consultationFee}' : '1000');
-    String specialty = existing?.specialty ?? 'Family Medicine & Primary Care';
+    final specOptions = resolveSpecialtyOptions(widget.state.specialties);
+    final specNames = specOptions
+        .map((s) => s['name']?.toString() ?? '')
+        .where((s) => s.isNotEmpty)
+        .toList();
+    String specialty = existing != null
+        ? normalizeSpecialtyName(existing.specialty)
+        : 'General Medicine';
+    if (!specNames.contains(specialty)) {
+      specialty = specNames.contains('General Medicine')
+          ? 'General Medicine'
+          : specNames.first;
+    }
     String gender = existing?.gender ?? 'male';
 
     showModalBottomSheet(
@@ -448,15 +487,16 @@ class _AdminDoctorsTabState extends State<AdminDoctorsTab> {
                 const SizedBox(height: 10),
                 DropdownButtonFormField<String>(
                   initialValue: specialty,
+                  isExpanded: true,
+                  menuMaxHeight: 320,
                   decoration: const InputDecoration(labelText: 'Clinical Specialty'),
-                  items: const [
-                    DropdownMenuItem(value: 'Family Medicine & Primary Care', child: Text('Family Medicine')),
-                    DropdownMenuItem(value: 'Pediatrics (Child Health)', child: Text('Pediatrics')),
-                    DropdownMenuItem(value: 'Dermatology & Skin Care', child: Text('Dermatology')),
-                    DropdownMenuItem(value: 'Gynecology & Obstetrics', child: Text('Gynecology')),
-                    DropdownMenuItem(value: 'Cardiology & Heart Health', child: Text('Cardiology')),
-                    DropdownMenuItem(value: 'Mental Health & Therapy', child: Text('Psychiatry')),
-                  ],
+                  items: specOptions.map((s) {
+                    final name = s['name']?.toString() ?? '';
+                    return DropdownMenuItem(
+                      value: name,
+                      child: Text(name, overflow: TextOverflow.ellipsis),
+                    );
+                  }).toList(),
                   onChanged: (val) {
                     if (val != null) setModalState(() => specialty = val);
                   },

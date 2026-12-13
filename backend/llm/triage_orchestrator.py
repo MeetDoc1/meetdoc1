@@ -275,7 +275,7 @@ def run_synchronized_triage(
             "followup_question": None,
             "possible_condition": None,
             "recommended_specialist": INTERNAL_MED_FALLBACK_SPECIALIST,
-            "recommended_specialty": SPECIALTIES["FAMILY_MEDICINE"],
+            "recommended_specialty": SPECIALTIES["GENERAL_MEDICINE"],
             "rationale": (
                 "An Internal Medicine specialist or General Physician can perform a comprehensive physical exam "
                 "and targeted lab testing for this complex or multi-system symptom pattern."
@@ -354,7 +354,7 @@ Return ONLY valid JSON:
             "followup_question": None,
             "possible_condition": None,
             "recommended_specialist": "General Physician",
-            "recommended_specialty": SPECIALTIES["FAMILY_MEDICINE"],
+            "recommended_specialty": SPECIALTIES["GENERAL_MEDICINE"],
             "rationale": "A General Physician can evaluate your symptoms safely in person or via video.",
             "clinical_overview": LLM_REFUSAL_FALLBACK_MESSAGE,
             "is_out_of_kb": True,
@@ -370,7 +370,7 @@ Return ONLY valid JSON:
             "followup_question": None,
             "possible_condition": None,
             "recommended_specialist": INTERNAL_MED_FALLBACK_SPECIALIST,
-            "recommended_specialty": SPECIALTIES["FAMILY_MEDICINE"],
+            "recommended_specialty": SPECIALTIES["GENERAL_MEDICINE"],
             "rationale": "An Internal Medicine specialist or General Physician can review these symptoms cleanly.",
             "clinical_overview": OUT_OF_KB_FALLBACK_MESSAGE,
             "is_out_of_kb": True,
@@ -391,7 +391,7 @@ Return ONLY valid JSON:
             "followup_question": None,
             "possible_condition": None,
             "recommended_specialist": "General Physician",
-            "recommended_specialty": SPECIALTIES["FAMILY_MEDICINE"],
+            "recommended_specialty": SPECIALTIES["GENERAL_MEDICINE"],
             "rationale": "A General Physician can evaluate your symptoms safely in person or via video.",
             "clinical_overview": LLM_REFUSAL_FALLBACK_MESSAGE,
             "is_out_of_kb": True,
@@ -424,13 +424,13 @@ Return ONLY valid JSON:
     if (conf == "LOW" and needs_fu) or (needs_fu and not possible_cond and not spec):
         possible_cond = None
         spec = None
-        specialty = SPECIALTIES["FAMILY_MEDICINE"]
+        specialty = SPECIALTIES["GENERAL_MEDICINE"]
         rationale = None
     else:
         if not needs_fu and not possible_cond and conf == "LOW":
             # Out-of-KB fallback cleanly routes to Internal Medicine / General Physician
             spec = INTERNAL_MED_FALLBACK_SPECIALIST
-            specialty = SPECIALTIES["FAMILY_MEDICINE"]
+            specialty = SPECIALTIES["GENERAL_MEDICINE"]
             rationale = (
                 str(parsed.get("rationale") or "").strip()
                 or "An Internal Medicine specialist or General Physician can perform targeted diagnostic testing."
@@ -466,7 +466,7 @@ Return ONLY valid JSON:
                 spec,
                 get_specialty_for_disease(possible_cond or best_disease)
                 if (possible_cond or best_disease)
-                else SPECIALTIES["FAMILY_MEDICINE"],
+                else SPECIALTIES["GENERAL_MEDICINE"],
             )
             rationale = (
                 str(parsed.get("rationale") or "").strip()

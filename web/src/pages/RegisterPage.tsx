@@ -15,6 +15,7 @@ import {
 import { useLanguage } from '../context/useLanguage'
 import { useApp, type AccountPortal } from '../context/AppContext'
 import { validatePasswordStrength } from '../utils/passwordPolicy'
+import { normalizeEmail, validateEmailAddress } from '../utils/emailValidation'
 
 export const RegisterPage = () => {
   const { t, language } = useLanguage()
@@ -103,6 +104,13 @@ export const RegisterPage = () => {
     setErrorStatus(null)
     setSubmittedStatus(null)
 
+    const cleanEmail = normalizeEmail(email)
+    const emailIssue = validateEmailAddress(cleanEmail, language)
+    if (emailIssue) {
+      setErrorStatus(emailIssue)
+      return
+    }
+
     const passwordIssue = validatePasswordStrength(password, language)
     if (passwordIssue) {
       setErrorStatus(passwordIssue)
@@ -122,7 +130,7 @@ export const RegisterPage = () => {
     if (role === 'doctor') {
       setIsSubmitting(true)
       const result = await signUpDoctorAccount({
-        email: email.trim(),
+        email: cleanEmail,
         password,
         fullName: fullName.trim(),
         phone: phone.trim() || undefined,
@@ -148,7 +156,7 @@ export const RegisterPage = () => {
 
     setIsSubmitting(true)
     const result = await signUpPatient({
-      email: email.trim(),
+      email: cleanEmail,
       password,
       fullName: fullName.trim(),
       phone: phone.trim() || undefined,

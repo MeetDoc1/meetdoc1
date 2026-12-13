@@ -1,4 +1,4 @@
-import { useState, useRef } from 'react'
+import { useState, useRef, useEffect } from 'react'
 import {
   FileTextIcon,
   DownloadIcon,
@@ -41,7 +41,12 @@ export const PatientMedicalRecords = () => {
     uploadMedicalRecord,
     deleteMedicalRecord,
     getMedicalRecordDownloadUrl,
+    syncPatientsFromSupabase,
   } = useApp()
+
+  useEffect(() => {
+    void syncPatientsFromSupabase?.()
+  }, [syncPatientsFromSupabase])
 
   const [selectedRecordId, setSelectedRecordId] = useState<string | null>(null)
   const [showUploadModal, setShowUploadModal] = useState(false)
@@ -196,6 +201,77 @@ export const PatientMedicalRecords = () => {
           <span>{language === 'bn' ? 'নথি আপলোড' : 'Upload Document'}</span>
         </button>
       </div>
+
+      {currentPatient && (
+        <div
+          className="dashboard-card"
+          style={{
+            marginBottom: '1.1rem',
+            padding: '1rem 1.2rem',
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 240px), 1fr))',
+            gap: '1rem',
+          }}
+        >
+          <div>
+            <div style={{ fontSize: '0.76rem', fontWeight: 700, color: 'var(--color-text-muted)', textTransform: 'uppercase', marginBottom: '6px' }}>
+              {language === 'bn' ? 'অ্যালার্জি (Allergies)' : 'Known Allergies'}
+            </div>
+            {(currentPatient.allergies ?? []).length === 0 ? (
+              <span style={{ fontSize: '0.84rem', color: 'var(--color-text-muted)' }}>
+                {language === 'bn' ? 'কোনো অ্যালার্জি নেই' : 'None recorded'}
+              </span>
+            ) : (
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                {(currentPatient.allergies ?? []).map((item) => (
+                  <span
+                    key={item}
+                    style={{
+                      padding: '4px 10px',
+                      borderRadius: '9999px',
+                      backgroundColor: '#fee2e2',
+                      color: '#991b1b',
+                      fontSize: '0.8rem',
+                      fontWeight: 600,
+                    }}
+                  >
+                    ⚠️ {item}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div>
+            <div style={{ fontSize: '0.76rem', fontWeight: 700, color: 'var(--color-text-muted)', textTransform: 'uppercase', marginBottom: '6px' }}>
+              {language === 'bn' ? 'দীর্ঘমেয়াদী রোগ (Chronic Conditions)' : 'Chronic Conditions'}
+            </div>
+            {(currentPatient.chronicConditions ?? []).length === 0 ? (
+              <span style={{ fontSize: '0.84rem', color: 'var(--color-text-muted)' }}>
+                {language === 'bn' ? 'কোনো দীর্ঘমেয়াদী রোগ নেই' : 'None recorded'}
+              </span>
+            ) : (
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                {(currentPatient.chronicConditions ?? []).map((cond) => (
+                  <span
+                    key={cond}
+                    style={{
+                      padding: '4px 10px',
+                      borderRadius: '9999px',
+                      backgroundColor: '#fef3c7',
+                      color: '#92400e',
+                      fontSize: '0.8rem',
+                      fontWeight: 600,
+                    }}
+                  >
+                    {cond}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       {actionError && (
         <div

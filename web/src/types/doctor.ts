@@ -32,6 +32,7 @@ export interface Doctor {
   bmdcRegNumber?: string
   email?: string
   phone?: string
+  age?: number
 }
 
 export type DoctorFilterOptions = {

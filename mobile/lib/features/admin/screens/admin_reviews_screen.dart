@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../../models/models.dart';
 import '../../../state/app_state.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../utils/display_id.dart';
 
 class AdminReviewsScreen extends StatefulWidget {
   final AppState state;
@@ -40,7 +41,9 @@ class _AdminReviewsScreenState extends State<AdminReviewsScreen> with SingleTick
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('Dispute: ${dispute.id} • Apt: ${dispute.appointmentId}'),
+              Text(
+                'Dispute: ${formatDisplayId(dispute.customId, rawId: dispute.id)} • Apt: ${formatDisplayId(dispute.appointmentCustomId, rawId: dispute.appointmentId)}',
+              ),
               const SizedBox(height: 6),
               Text('Issue: ${dispute.reason}', style: const TextStyle(fontSize: 12, color: AppColors.lightTextMuted)),
               const SizedBox(height: 12),
@@ -178,7 +181,10 @@ class _AdminReviewsScreenState extends State<AdminReviewsScreen> with SingleTick
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Text(d.id, style: const TextStyle(fontWeight: FontWeight.bold, color: AppColors.primary, fontSize: 13)),
+                        Text(
+                          formatDisplayId(d.customId, rawId: d.id),
+                          style: const TextStyle(fontWeight: FontWeight.bold, color: AppColors.primary, fontSize: 13),
+                        ),
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                           decoration: BoxDecoration(

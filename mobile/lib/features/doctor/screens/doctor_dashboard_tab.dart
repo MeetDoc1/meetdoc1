@@ -4,8 +4,10 @@ import '../../../state/app_state.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/localization/app_translations.dart';
 import '../../../shared/widgets/doctor_consultation_launcher.dart';
+import '../../../shared/widgets/patient_records_sheet.dart';
 import '../../../shared/widgets/status_badge.dart';
 import '../../../utils/appointment_filters.dart';
+import '../../../utils/display_id.dart';
 
 class DoctorDashboardTab extends StatelessWidget {
   final AppState state;
@@ -183,7 +185,7 @@ class DoctorDashboardTab extends StatelessWidget {
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       Text(
-                        nextPatient.id,
+                        formatDisplayId(nextPatient.customId, rawId: nextPatient.id),
                         style: const TextStyle(
                           fontWeight: FontWeight.bold,
                           color: AppColors.primary,
@@ -286,6 +288,26 @@ class DoctorDashboardTab extends StatelessWidget {
                                   state,
                                   nextPatient,
                                   forceImmediate: true,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            SizedBox(
+                              width: double.infinity,
+                              child: OutlinedButton.icon(
+                                icon: const Icon(Icons.folder_shared_outlined, size: 18),
+                                label: Text(
+                                  lang == 'bn'
+                                      ? 'পূর্বের মেডিক্যাল রেকর্ড (${state.medicalRecords.where((r) => r.patientId == nextPatient.patientId).length})'
+                                      : 'View Past Records (${state.medicalRecords.where((r) => r.patientId == nextPatient.patientId).length})',
+                                ),
+                                onPressed: () => showPatientRecordsSheet(
+                                  context,
+                                  state,
+                                  patientId: nextPatient.patientId,
+                                  patientName: lang == 'bn'
+                                      ? nextPatient.patientNameBn
+                                      : nextPatient.patientName,
                                 ),
                               ),
                             ),

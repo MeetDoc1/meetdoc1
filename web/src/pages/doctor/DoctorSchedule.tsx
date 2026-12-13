@@ -11,6 +11,7 @@ import {
 import { StatusBadge } from '../../components/common/StatusBadge'
 import { useLanguage } from '../../context/useLanguage'
 import { useApp } from '../../context/AppContext'
+import { formatDisplayId } from '../../utils/displayId'
 import type { Appointment, DoctorScheduleDay, TimeInterval } from '../../types/models'
 import {
   formatInterval,
@@ -514,7 +515,7 @@ export const DoctorSchedule = () => {
                     </div>
                     <div>
                       <strong style={{ fontSize: '0.95rem', color: 'var(--color-text-title)' }}>
-                        {apt.patientName} ({apt.id})
+                        {apt.patientName} ({formatDisplayId(apt.customId, apt.id, 'Appointment')})
                       </strong>
                       <div style={{ fontSize: '0.8rem', color: 'var(--color-text-muted)' }}>
                         {apt.reasonForVisit} • ৳{apt.consultationFee} (Share: ৳{apt.doctorShare})
@@ -937,7 +938,9 @@ export const DoctorSchedule = () => {
         <div className="modal-overlay" onClick={() => setSelectedAppointment(null)}>
           <div className="modal-dialog" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
-              <h3 className="modal-title">Appointment — {selectedAppointment.id}</h3>
+              <h3 className="modal-title">
+                Appointment — {formatDisplayId(selectedAppointment.customId, selectedAppointment.id, 'Appointment')}
+              </h3>
               <button type="button" className="btn btn-ghost" onClick={() => setSelectedAppointment(null)}>
                 <CloseIcon size={20} />
               </button>

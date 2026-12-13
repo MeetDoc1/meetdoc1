@@ -1,9 +1,13 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import '../../../models/models.dart';
 import '../../../core/supabase/supabase_config.dart';
 import '../../../state/app_state.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/localization/app_translations.dart';
+import '../../../shared/widgets/patient_records_sheet.dart';
+import '../../../utils/display_id.dart';
 
 class DoctorConsultationScreen extends StatefulWidget {
   final Appointment appointment;
@@ -40,6 +44,7 @@ class _DoctorConsultationScreenState extends State<DoctorConsultationScreen> wit
   @override
   void initState() {
     super.initState();
+    unawaited(widget.state.syncPatientsFromSupabase());
     _tabController = TabController(length: 3, vsync: this);
 
     _diagnosisController.text = widget.appointment.reasonForVisit;
@@ -138,7 +143,7 @@ class _DoctorConsultationScreenState extends State<DoctorConsultationScreen> wit
     return Scaffold(
       appBar: AppBar(
         title: Text(
-          '${AppTranslations.get('consultationRoom', lang)} • ${apt.id}',
+          '${AppTranslations.get('consultationRoom', lang)} • ${formatDisplayId(apt.customId, rawId: apt.id)}',
           style: const TextStyle(fontSize: 15),
         ),
         bottom: TabBar(
@@ -304,6 +309,52 @@ class _DoctorConsultationScreenState extends State<DoctorConsultationScreen> wit
           ),
           const SizedBox(height: 20),
 
+          // Patient Allergies & Chronic Conditions Banner
+          Builder(
+            builder: (context) {
+              PatientProfile? patProfile;
+              for (final p in widget.state.patients) {
+                if (p.id == widget.appointment.patientId) {
+                  patProfile = p;
+                  break;
+                }
+              }
+              if (patProfile == null) return const SizedBox.shrink();
+              return Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(12),
+                margin: const EdgeInsets.only(bottom: 14),
+                decoration: BoxDecoration(
+                  color: Theme.of(context).cardTheme.color,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: AppColors.lightBorder),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Allergies: ${patProfile.allergies.isNotEmpty ? patProfile.allergies.join(', ') : 'None'}',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: patProfile.allergies.isNotEmpty ? Colors.red : AppColors.lightTextMuted,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      'Chronic Conditions: ${patProfile.chronicConditions.isNotEmpty ? patProfile.chronicConditions.join(', ') : 'None'}',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: patProfile.chronicConditions.isNotEmpty ? const Color(0xFF92400E) : AppColors.lightTextMuted,
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+
           // Patient Shared Lab Reports
           Text(
             'Patient Shared Reports (${patientRecords.length})',
@@ -334,11 +385,11 @@ class _DoctorConsultationScreenState extends State<DoctorConsultationScreen> wit
                     OutlinedButton(
                       style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 10)),
                       child: const Text('View', style: TextStyle(fontSize: 11)),
-                      onPressed: () {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(content: Text('Inspecting ${r.title}')),
-                        );
-                      },
+                      onPressed: () => showMedicalRecordDetailDialog(
+                        context,
+                        widget.state,
+                        r,
+                      ),
                     ),
                   ],
                 ),

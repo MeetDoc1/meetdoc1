@@ -117,6 +117,7 @@ export interface DbProfileRow {
   email: string
   phone: string | null
   avatar_url: string | null
+  age: number | null
   role: DbRole
   account_status: DbAccountStatus
   preferred_language: DbLanguage
@@ -138,6 +139,7 @@ export interface DbSpecialtyRow {
 export interface DbPatientRow {
   id: string
   user_id: string
+  patient_name: string | null
   custom_id: string | null
   date_of_birth: string | null
   age: number | null
@@ -151,7 +153,7 @@ export interface DbPatientRow {
   updated_at: string
   profiles?: Pick<
     DbProfileRow,
-    'id' | 'full_name' | 'full_name_bn' | 'email' | 'phone' | 'avatar_url' | 'account_status' | 'preferred_language' | 'created_at'
+    'id' | 'full_name' | 'full_name_bn' | 'email' | 'phone' | 'avatar_url' | 'age' | 'account_status' | 'preferred_language' | 'created_at'
   > | null
 }
 
@@ -183,7 +185,7 @@ export interface DbDoctorRow {
   updated_at?: string
   profiles?: Pick<
     DbProfileRow,
-    'id' | 'full_name' | 'full_name_bn' | 'email' | 'phone' | 'avatar_url'
+    'id' | 'full_name' | 'full_name_bn' | 'email' | 'phone' | 'avatar_url' | 'age'
   > | null
 }
 
@@ -319,6 +321,7 @@ export interface DbReviewRow {
   doctor_response: string | null
   status: DbReviewStatus
   created_at: string
+  appointments?: { custom_id: string | null } | null
   patients?: { profiles?: { full_name: string } | null } | null
   doctors?: { profiles?: { full_name: string } | null } | null
 }
@@ -335,6 +338,7 @@ export interface DbDisputeRow {
   refund_granted: boolean
   created_at: string
   updated_at: string
+  appointments?: { custom_id: string | null } | null
   patients?: { profiles?: { full_name: string } | null } | null
   doctors?: { profiles?: { full_name: string } | null } | null
 }
@@ -355,6 +359,7 @@ export interface DbMedicalRecordRow {
   file_url: string | null
   interpretation: DbRecordInterpretation | null
   created_at: string
+  appointments?: { custom_id: string | null } | null
 }
 
 export interface DbNotificationRow {
@@ -373,6 +378,7 @@ export interface DbNotificationRow {
 
 export interface DbAuditLogRow {
   id: string
+  custom_id?: string | null
   action: string
   actor_id: string | null
   actor_name: string
@@ -395,6 +401,7 @@ export interface DbAuditSessionRow {
   verified_status: string
   encryption: string
   created_at: string
+  appointments?: { custom_id: string | null } | null
 }
 
 export interface DbDoctorApplicationRow {

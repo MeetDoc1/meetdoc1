@@ -6,7 +6,9 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../models/models.dart';
 import '../utils/appointment_filters.dart';
+import '../utils/email_validation.dart';
 import '../utils/schedule_utils.dart';
+import '../core/constants/specialties.dart';
 import '../core/payments/bkash_payment_service.dart';
 import '../core/supabase/supabase_config.dart';
 
@@ -49,12 +51,15 @@ class AppState extends ChangeNotifier {
   String? _authFullNameBn;
   String? _authEmail;
   String? _authAvatarUrl;
+  int? _authAge;
   String _authAccountStatus = 'active';
   bool _isLoading = false;
   String? _errorMessage;
 
   RealtimeChannel? _syncChannel;
   StreamSubscription<AuthState>? _authSub;
+  DateTime? _lastReminderCheckAt;
+  int _eligibilityTickCount = 0;
 
   // Live Supabase collections
   List<Map<String, dynamic>> _specialties = [];
@@ -88,7 +93,13 @@ class AppState extends ChangeNotifier {
     if (SupabaseConfig.isConfigured && SupabaseConfig.isInitialized) {
       _eligibilityTimer = Timer.periodic(
         const Duration(seconds: 15),
-        (_) => notifyListeners(),
+        (_) {
+          _eligibilityTickCount += 1;
+          notifyListeners();
+          if (_eligibilityTickCount % 4 == 0 && isAuthenticated) {
+            unawaited(processUpcoming1hMeetingReminders());
+          }
+        },
       );
     }
   }
@@ -125,6 +136,7 @@ class AppState extends ChangeNotifier {
       _authFullNameBn = null;
       _authEmail = null;
       _authAvatarUrl = null;
+      _authAge = null;
       _currentRole = 'patient';
       _clearPrivateData();
       await loadPublicDirectory();
@@ -136,6 +148,7 @@ class AppState extends ChangeNotifier {
     if (loaded) {
       await refreshAllData();
       _subscribeRealtime();
+      unawaited(processUpcoming1hMeetingReminders());
     }
     notifyListeners();
   }
@@ -158,6 +171,7 @@ class AppState extends ChangeNotifier {
       _authFullNameBn = profile['full_name_bn']?.toString() ?? _authFullName;
       _authEmail = profile['email']?.toString() ?? '';
       _authAvatarUrl = profile['avatar_url']?.toString();
+      _authAge = (profile['age'] as num?)?.toInt();
       _currentRole = profile['role']?.toString() ?? 'patient';
       _authAccountStatus = profile['account_status']?.toString() ?? 'active';
       if (_authAccountStatus != 'active') {
@@ -257,6 +271,24 @@ class AppState extends ChangeNotifier {
             table: 'notifications',
             callback: (_) => refreshAllData(),
           )
+          .onPostgresChanges(
+            event: PostgresChangeEvent.all,
+            schema: 'public',
+            table: 'patients',
+            callback: (_) => syncPatientsFromSupabase(),
+          )
+          .onPostgresChanges(
+            event: PostgresChangeEvent.all,
+            schema: 'public',
+            table: 'profiles',
+            callback: (_) => refreshAllData(),
+          )
+          .onPostgresChanges(
+            event: PostgresChangeEvent.all,
+            schema: 'public',
+            table: 'doctors',
+            callback: (_) => refreshAllData(),
+          )
           .subscribe();
     } catch (e) {
       debugPrint('[Supabase Mobile] Realtime notice: $e');
@@ -280,6 +312,7 @@ class AppState extends ChangeNotifier {
   String? get authEmail => _authEmail;
   String? get authFullName => _authFullName;
   String? get authAvatarUrl => _authAvatarUrl;
+  int? get authAge => _authAge;
   String get authAccountStatus => _authAccountStatus;
 
   String get currentRole => _currentRole;
@@ -426,7 +459,7 @@ class AppState extends ChangeNotifier {
       bmdcRegNumber: r['bmdc_reg_number']?.toString() ?? '',
       nidNumber: r['nid_number']?.toString(),
       degrees: r['degrees']?.toString() ?? 'MBBS',
-      specialty: r['specialty']?.toString() ?? '',
+      specialty: normalizeSpecialtyName(r['specialty']?.toString()),
       affiliation: r['affiliation']?.toString() ?? 'Independent Practice',
       gender: r['gender']?.toString() ?? 'male',
       consultationFee: (r['consultation_fee'] as num?)?.toInt() ?? 800,
@@ -451,13 +484,18 @@ class AppState extends ChangeNotifier {
         error: 'Supabase is not configured. Pass --dart-define=SUPABASE_URL=... --dart-define=SUPABASE_ANON_KEY=...',
       );
     }
+    final cleanEmail = normalizeEmail(email);
+    final emailIssue = validateEmailAddress(cleanEmail, language: _language);
+    if (emailIssue != null) {
+      return ActionResult(success: false, error: emailIssue);
+    }
     try {
       _isLoading = true;
       _errorMessage = null;
       notifyListeners();
 
       final res = await SupabaseConfig.client.auth.signInWithPassword(
-        email: email.trim(),
+        email: cleanEmail,
         password: password,
       );
       if (res.session == null || res.user == null) {
@@ -530,7 +568,10 @@ class AppState extends ChangeNotifier {
     } on AuthException catch (e) {
       _isLoading = false;
       notifyListeners();
-      return ActionResult(success: false, error: e.message);
+      return ActionResult(
+        success: false,
+        error: formatAuthErrorMessage(e.message, language: _language),
+      );
     } catch (e) {
       _isLoading = false;
       notifyListeners();
@@ -569,7 +610,10 @@ class AppState extends ChangeNotifier {
     } on AuthException catch (e) {
       _isLoading = false;
       notifyListeners();
-      return ActionResult(success: false, error: e.message);
+      return ActionResult(
+        success: false,
+        error: formatAuthErrorMessage(e.message, language: _language),
+      );
     } catch (e) {
       _isLoading = false;
       notifyListeners();
@@ -589,12 +633,17 @@ class AppState extends ChangeNotifier {
         error: 'Supabase is not configured.',
       );
     }
+    final cleanEmail = normalizeEmail(email);
+    final emailIssue = validateEmailAddress(cleanEmail, language: _language);
+    if (emailIssue != null) {
+      return ActionResult(success: false, error: emailIssue);
+    }
     try {
       _isLoading = true;
       notifyListeners();
 
       final res = await SupabaseConfig.client.auth.signUp(
-        email: email.trim(),
+        email: cleanEmail,
         password: password,
         data: {
           'full_name': fullName.trim(),
@@ -602,6 +651,18 @@ class AppState extends ChangeNotifier {
           'preferred_language': _language,
         },
       );
+
+      if (res.user != null &&
+          res.user!.identities != null &&
+          res.user!.identities!.isEmpty) {
+        _isLoading = false;
+        notifyListeners();
+        return const ActionResult(
+          success: false,
+          error:
+              'An account with this email already exists. Please sign in to continue.',
+        );
+      }
 
       if (res.session != null && res.user != null) {
         _session = res.session;
@@ -619,7 +680,10 @@ class AppState extends ChangeNotifier {
     } on AuthException catch (e) {
       _isLoading = false;
       notifyListeners();
-      return ActionResult(success: false, error: e.message);
+      return ActionResult(
+        success: false,
+        error: formatAuthErrorMessage(e.message, language: _language),
+      );
     } catch (e) {
       _isLoading = false;
       notifyListeners();
@@ -646,12 +710,17 @@ class AppState extends ChangeNotifier {
         error: 'Supabase is not configured.',
       );
     }
+    final cleanEmail = normalizeEmail(email);
+    final emailIssue = validateEmailAddress(cleanEmail, language: _language);
+    if (emailIssue != null) {
+      return ActionResult(success: false, error: emailIssue);
+    }
     try {
       _isLoading = true;
       notifyListeners();
 
       final res = await SupabaseConfig.client.auth.signUp(
-        email: email.trim(),
+        email: cleanEmail,
         password: password,
         data: {
           'full_name': fullName.trim(),
@@ -681,12 +750,13 @@ class AppState extends ChangeNotifier {
         );
       }
 
+      var docsRequiredOnWeb = false;
       try {
         await SupabaseConfig.client.rpc(
           'submit_doctor_application',
           params: {
             'p_user_id': user.id,
-            'p_email': email.trim(),
+            'p_email': cleanEmail,
             'p_full_name': fullName.trim(),
             'p_bmdc_reg_number': bmdcRegNumber.trim(),
             'p_specialty': specialty.trim(),
@@ -706,6 +776,14 @@ class AppState extends ChangeNotifier {
             'p_documents': const <Map<String, dynamic>>[],
           },
         );
+      } on PostgrestException catch (e) {
+        final msgLower = e.message.toLowerCase();
+        if (msgLower.contains('documents are all required') ||
+            msgLower.contains('bmdc registration certificate')) {
+          docsRequiredOnWeb = true;
+        } else {
+          rethrow;
+        }
       } finally {
         if (res.session != null) {
           try {
@@ -718,14 +796,19 @@ class AppState extends ChangeNotifier {
 
       _isLoading = false;
       notifyListeners();
-      return const ActionResult(
+      return ActionResult(
         success: true,
-        message: 'pending_approval',
+        message: docsRequiredOnWeb
+            ? 'onboarding_docs_required'
+            : 'pending_approval',
       );
     } on AuthException catch (e) {
       _isLoading = false;
       notifyListeners();
-      return ActionResult(success: false, error: e.message);
+      return ActionResult(
+        success: false,
+        error: formatAuthErrorMessage(e.message, language: _language),
+      );
     } on PostgrestException catch (e) {
       _isLoading = false;
       notifyListeners();
@@ -827,8 +910,11 @@ class AppState extends ChangeNotifier {
       final specRows = await client
           .from('specialties')
           .select('*')
-          .order('popular', ascending: false);
-      _specialties = List<Map<String, dynamic>>.from(specRows as List);
+          .order('popular', ascending: false)
+          .order('name', ascending: true);
+      _specialties = resolveSpecialtyOptions(
+        List<Map<String, dynamic>>.from(specRows as List),
+      );
 
       final docRows = await client.rpc('get_public_doctors');
       _doctors = (docRows as List).map((row) {
@@ -845,9 +931,11 @@ class AppState extends ChangeNotifier {
               'ডাক্তার',
           degrees: r['degrees']?.toString() ?? '',
           specialtyId: r['specialty_id']?.toString(),
-          specialty: r['specialty']?.toString() ?? '',
-          specialtyBn:
-              r['specialty_bn']?.toString() ?? r['specialty']?.toString() ?? '',
+          specialty: normalizeSpecialtyName(r['specialty']?.toString()),
+          specialtyBn: normalizeSpecialtyNameBn(
+            r['specialty']?.toString(),
+            r['specialty_bn']?.toString(),
+          ),
           experienceYears: (r['experience_years'] as num?)?.toInt() ?? 0,
           affiliation: r['affiliation']?.toString() ?? '',
           affiliationBn:
@@ -961,15 +1049,18 @@ class AppState extends ChangeNotifier {
       final specRows = await client
           .from('specialties')
           .select('*')
-          .order('popular', ascending: false);
-      _specialties = List<Map<String, dynamic>>.from(specRows as List);
+          .order('popular', ascending: false)
+          .order('name', ascending: true);
+      _specialties = resolveSpecialtyOptions(
+        List<Map<String, dynamic>>.from(specRows as List),
+      );
 
       // 2. Doctors (authenticated sees profiles join via RLS)
       if (isAuthenticated) {
         final docRows = await client
             .from('doctors')
             .select(
-              '*, profiles(id, full_name, full_name_bn, email, phone, avatar_url)',
+              '*, profiles(id, full_name, full_name_bn, email, phone, avatar_url, age)',
             )
             .order('rating', ascending: false);
         _doctors = (docRows as List).map((raw) {
@@ -989,11 +1080,11 @@ class AppState extends ChangeNotifier {
                 'ডাক্তার',
             degrees: r['degrees']?.toString() ?? '',
             specialtyId: r['specialty_id']?.toString(),
-            specialty: r['specialty']?.toString() ?? '',
-            specialtyBn:
-                r['specialty_bn']?.toString() ??
-                r['specialty']?.toString() ??
-                '',
+            specialty: normalizeSpecialtyName(r['specialty']?.toString()),
+            specialtyBn: normalizeSpecialtyNameBn(
+              r['specialty']?.toString(),
+              r['specialty_bn']?.toString(),
+            ),
             experienceYears: (r['experience_years'] as num?)?.toInt() ?? 0,
             affiliation: r['affiliation']?.toString() ?? '',
             affiliationBn:
@@ -1027,6 +1118,7 @@ class AppState extends ChangeNotifier {
             phone: prof?['phone']?.toString() ?? '',
             about: r['about']?.toString() ?? '',
             aboutBn: r['about_bn']?.toString() ?? r['about']?.toString() ?? '',
+            age: (prof?['age'] as num?)?.toInt(),
           );
         }).toList();
       } else {
@@ -1040,18 +1132,21 @@ class AppState extends ChangeNotifier {
       final revRows = await client
           .from('reviews')
           .select(
-            '*, patients(profiles(full_name)), doctors(profiles(full_name))',
+            '*, appointments(custom_id), patients(profiles(full_name)), doctors(profiles(full_name))',
           )
           .order('created_at', ascending: false);
       _reviews = (revRows as List).map((raw) {
         final r = Map<String, dynamic>.from(raw as Map);
+        final apt = r['appointments'] as Map?;
         final pat = r['patients'] as Map?;
         final patProf = pat?['profiles'] as Map?;
         final doc = r['doctors'] as Map?;
         final docProf = doc?['profiles'] as Map?;
         return ReviewItem(
           id: r['id'].toString(),
+          customId: r['custom_id']?.toString(),
           appointmentId: r['appointment_id'].toString(),
+          appointmentCustomId: apt?['custom_id']?.toString(),
           patientId: r['patient_id'].toString(),
           patientName: patProf?['full_name']?.toString() ?? 'Verified Patient',
           doctorId: r['doctor_id'].toString(),
@@ -1077,56 +1172,12 @@ class AppState extends ChangeNotifier {
       final patRows = await client
           .from('patients')
           .select(
-            '*, profiles(id, full_name, full_name_bn, email, phone, avatar_url, account_status, preferred_language, created_at)',
+            '*, profiles(id, full_name, full_name_bn, email, phone, avatar_url, age, account_status, preferred_language, created_at)',
           )
           .order('created_at', ascending: false);
-      _patients = (patRows as List).map((raw) {
-        final r = Map<String, dynamic>.from(raw as Map);
-        final prof = r['profiles'] is Map
-            ? Map<String, dynamic>.from(r['profiles'] as Map)
-            : null;
-        final ec = r['emergency_contact'] is Map
-            ? Map<String, dynamic>.from(r['emergency_contact'] as Map)
-            : <String, dynamic>{};
-        return PatientProfile(
-          id: r['id'].toString(),
-          userId: r['user_id']?.toString(),
-          customId: r['custom_id']?.toString(),
-          avatarUrl: prof?['avatar_url']?.toString(),
-          name: prof?['full_name']?.toString() ?? 'Patient',
-          nameBn:
-              prof?['full_name_bn']?.toString() ??
-              prof?['full_name']?.toString() ??
-              'রোগী',
-          email: prof?['email']?.toString() ?? '',
-          phone: prof?['phone']?.toString() ?? '',
-          age: (r['age'] as num?)?.toInt() ?? 0,
-          gender: r['gender']?.toString() ?? 'other',
-          bloodGroup: r['blood_group']?.toString() ?? '',
-          address: r['address']?.toString() ?? '',
-          preferredLanguage: prof?['preferred_language']?.toString() ?? 'en',
-          emergencyContact: EmergencyContact(
-            name: ec['name']?.toString() ?? '',
-            relationship: ec['relationship']?.toString() ?? '',
-            phone: ec['phone']?.toString() ?? '',
-          ),
-          allergies:
-              (r['allergies'] as List?)?.map((e) => e.toString()).toList() ??
-              [],
-          chronicConditions:
-              (r['chronic_conditions'] as List?)
-                  ?.map((e) => e.toString())
-                  .toList() ??
-              [],
-          status: prof?['account_status']?.toString() ?? 'active',
-          joinedDate:
-              (prof?['created_at']?.toString() ??
-                      r['created_at']?.toString() ??
-                      '')
-                  .padRight(10)
-                  .substring(0, 10),
-        );
-      }).toList();
+      _patients = (patRows as List)
+          .map((raw) => _parsePatientRow(Map<String, dynamic>.from(raw as Map)))
+          .toList();
 
       // 6. Appointments (RLS scoped, preserves real UUID in id!)
       final aptRows = await client
@@ -1150,6 +1201,7 @@ class AppState extends ChangeNotifier {
           id: row['id'].toString(),
           customId: row['custom_id']?.toString(),
           patientId: row['patient_id'].toString(),
+          patientCustomId: pat?['custom_id']?.toString(),
           patientName: patProf?['full_name']?.toString() ?? 'Patient',
           patientNameBn:
               patProf?['full_name_bn']?.toString() ??
@@ -1157,16 +1209,17 @@ class AppState extends ChangeNotifier {
               'রোগী',
           patientPhone: patProf?['phone']?.toString() ?? '',
           doctorId: row['doctor_id'].toString(),
+          doctorCustomId: doc?['custom_id']?.toString(),
           doctorName: docProf?['full_name']?.toString() ?? 'Doctor',
           doctorNameBn:
               docProf?['full_name_bn']?.toString() ??
               docProf?['full_name']?.toString() ??
               'ডাক্তার',
-          doctorSpecialty: doc?['specialty']?.toString() ?? '',
-          doctorSpecialtyBn:
-              doc?['specialty_bn']?.toString() ??
-              doc?['specialty']?.toString() ??
-              '',
+          doctorSpecialty: normalizeSpecialtyName(doc?['specialty']?.toString()),
+          doctorSpecialtyBn: normalizeSpecialtyNameBn(
+            doc?['specialty']?.toString(),
+            doc?['specialty_bn']?.toString(),
+          ),
           date: row['appointment_date']?.toString() ?? '',
           time: (row['start_time']?.toString() ?? '10:00')
               .padRight(5)
@@ -1201,18 +1254,21 @@ class AppState extends ChangeNotifier {
       final txnRows = await client
           .from('payments_and_refunds')
           .select(
-            '*, patients(profiles(full_name)), doctors(profiles(full_name))',
+            '*, appointments(custom_id), patients(profiles(full_name)), doctors(profiles(full_name))',
           )
           .order('created_at', ascending: false);
       _transactions = (txnRows as List).map((raw) {
         final r = Map<String, dynamic>.from(raw as Map);
+        final apt = r['appointments'] as Map?;
         final pat = r['patients'] as Map?;
         final patProf = pat?['profiles'] as Map?;
         final doc = r['doctors'] as Map?;
         final docProf = doc?['profiles'] as Map?;
         return Transaction(
           id: r['id'].toString(),
+          customId: r['custom_id']?.toString(),
           appointmentId: r['appointment_id'].toString(),
+          appointmentCustomId: apt?['custom_id']?.toString(),
           patientId: r['patient_id'].toString(),
           patientName: patProf?['full_name']?.toString() ?? 'Patient',
           doctorId: r['doctor_id'].toString(),
@@ -1260,18 +1316,21 @@ class AppState extends ChangeNotifier {
       final dispRows = await client
           .from('disputes')
           .select(
-            '*, patients(profiles(full_name)), doctors(profiles(full_name))',
+            '*, appointments(custom_id), patients(profiles(full_name)), doctors(profiles(full_name))',
           )
           .order('created_at', ascending: false);
       _disputes = (dispRows as List).map((raw) {
         final r = Map<String, dynamic>.from(raw as Map);
+        final apt = r['appointments'] as Map?;
         final pat = r['patients'] as Map?;
         final patProf = pat?['profiles'] as Map?;
         final doc = r['doctors'] as Map?;
         final docProf = doc?['profiles'] as Map?;
         return DisputeItem(
           id: r['id'].toString(),
+          customId: r['custom_id']?.toString(),
           appointmentId: r['appointment_id'].toString(),
+          appointmentCustomId: apt?['custom_id']?.toString(),
           patientId: r['patient_id'].toString(),
           patientName: patProf?['full_name']?.toString() ?? 'Patient',
           doctorId: r['doctor_id'].toString(),
@@ -1290,14 +1349,16 @@ class AppState extends ChangeNotifier {
       // 10. Audit Sessions
       final sesRows = await client
           .from('audit_sessions')
-          .select('*')
+          .select('*, appointments(custom_id)')
           .order('created_at', ascending: false);
       _auditSessions = (sesRows as List).map((raw) {
         final r = Map<String, dynamic>.from(raw as Map);
+        final apt = r['appointments'] as Map?;
         return AuditSession(
           id: r['id'].toString(),
           customId: r['custom_id']?.toString(),
           appointmentId: r['appointment_id'].toString(),
+          appointmentCustomId: apt?['custom_id']?.toString(),
           doctorName: r['doctor_name']?.toString() ?? '',
           patientName: r['patient_name']?.toString() ?? '',
           startTime: r['start_time']?.toString() ?? '',
@@ -1312,10 +1373,11 @@ class AppState extends ChangeNotifier {
       if (_currentRole != 'admin') {
         final recRows = await client
             .from('medical_records')
-            .select('*')
+            .select('*, appointments(custom_id)')
             .order('record_date', ascending: false);
         _medicalRecords = (recRows as List).map((raw) {
           final r = Map<String, dynamic>.from(raw as Map);
+          final apt = r['appointments'] as Map?;
           final interp = r['interpretation'] is Map
               ? Map<String, dynamic>.from(r['interpretation'] as Map)
               : null;
@@ -1325,6 +1387,7 @@ class AppState extends ChangeNotifier {
             patientId: r['patient_id'].toString(),
             doctorId: r['doctor_id']?.toString(),
             appointmentId: r['appointment_id']?.toString(),
+            appointmentCustomId: apt?['custom_id']?.toString(),
             title: r['title']?.toString() ?? '',
             titleBn: r['title_bn']?.toString() ?? r['title']?.toString() ?? '',
             type: r['type']?.toString() ?? 'Prescription',
@@ -1381,6 +1444,7 @@ class AppState extends ChangeNotifier {
           final r = Map<String, dynamic>.from(raw as Map);
           return AuditLogItem(
             id: r['id'].toString(),
+            customId: r['custom_id']?.toString(),
             action: r['action']?.toString() ?? '',
             actorName: r['actor_name']?.toString() ?? '',
             actorRole: r['actor_role']?.toString() ?? '',
@@ -1419,6 +1483,81 @@ class AppState extends ChangeNotifier {
     } finally {
       _isLoading = false;
       notifyListeners();
+    }
+  }
+
+  PatientProfile _parsePatientRow(Map<String, dynamic> r) {
+    final prof = r['profiles'] is Map
+        ? Map<String, dynamic>.from(r['profiles'] as Map)
+        : null;
+    final ec = r['emergency_contact'] is Map
+        ? Map<String, dynamic>.from(r['emergency_contact'] as Map)
+        : <String, dynamic>{};
+    return PatientProfile(
+      id: r['id'].toString(),
+      userId: r['user_id']?.toString(),
+      customId: r['custom_id']?.toString(),
+      avatarUrl: prof?['avatar_url']?.toString(),
+      name: prof?['full_name']?.toString() ??
+          r['patient_name']?.toString() ??
+          'Patient',
+      nameBn:
+          prof?['full_name_bn']?.toString() ??
+          prof?['full_name']?.toString() ??
+          r['patient_name']?.toString() ??
+          'রোগী',
+      email: prof?['email']?.toString() ?? '',
+      phone: prof?['phone']?.toString() ?? '',
+      age: ((r['age'] as num?)?.toInt() ?? 0) > 0
+          ? (r['age'] as num).toInt()
+          : ((prof?['age'] as num?)?.toInt() ?? 0),
+      gender: r['gender']?.toString() ?? 'other',
+      bloodGroup: r['blood_group']?.toString() ?? '',
+      address: r['address']?.toString() ?? '',
+      preferredLanguage: prof?['preferred_language']?.toString() ?? 'en',
+      emergencyContact: EmergencyContact(
+        name: ec['name']?.toString() ?? '',
+        relationship: ec['relationship']?.toString() ?? '',
+        phone: ec['phone']?.toString() ?? '',
+      ),
+      allergies:
+          (r['allergies'] as List?)?.map((e) => e.toString()).toList() ?? [],
+      chronicConditions:
+          (r['chronic_conditions'] as List?)
+              ?.map((e) => e.toString())
+              .toList() ??
+          [],
+      status: prof?['account_status']?.toString() ?? 'active',
+      joinedDate:
+          (prof?['created_at']?.toString() ??
+                  r['created_at']?.toString() ??
+                  '')
+              .padRight(10)
+              .substring(0, 10),
+    );
+  }
+
+  /// Silently fetches latest patient rows (including allergies & chronic
+  /// conditions) from Supabase without toggling full-screen loading spinners.
+  Future<void> syncPatientsFromSupabase() async {
+    if (!SupabaseConfig.isConfigured ||
+        !SupabaseConfig.isInitialized ||
+        !isAuthenticated) {
+      return;
+    }
+    try {
+      final patRows = await SupabaseConfig.client
+          .from('patients')
+          .select(
+            '*, profiles(id, full_name, full_name_bn, email, phone, avatar_url, age, account_status, preferred_language, created_at)',
+          )
+          .order('created_at', ascending: false);
+      _patients = (patRows as List)
+          .map((raw) => _parsePatientRow(Map<String, dynamic>.from(raw as Map)))
+          .toList();
+      notifyListeners();
+    } catch (e) {
+      debugPrint('[Supabase Mobile] Patient sync notice: $e');
     }
   }
 
@@ -1939,6 +2078,8 @@ class AppState extends ChangeNotifier {
     String? address,
     String? bloodGroup,
     int? age,
+    List<String>? allergies,
+    List<String>? chronicConditions,
   }) async {
     if (!SupabaseConfig.isConfigured ||
         _authUserId == null ||
@@ -1955,16 +2096,23 @@ class AppState extends ChangeNotifier {
         patUpdate['blood_group'] = bloodGroup;
       }
       if (age != null) patUpdate['age'] = age;
+      if (allergies != null) patUpdate['allergies'] = allergies;
+      if (chronicConditions != null) {
+        patUpdate['chronic_conditions'] = chronicConditions;
+      }
       if (patUpdate.isNotEmpty) {
         await SupabaseConfig.client
             .from('patients')
             .update(patUpdate)
             .eq('id', currentPatient.id);
       }
-      if (phone != null) {
+      final profileUpdate = <String, dynamic>{};
+      if (phone != null) profileUpdate['phone'] = phone;
+      if (age != null && age > 0) profileUpdate['age'] = age;
+      if (profileUpdate.isNotEmpty) {
         await SupabaseConfig.client
             .from('profiles')
-            .update({'phone': phone})
+            .update(profileUpdate)
             .eq('id', _authUserId!);
       }
       await refreshAllData();
@@ -2302,6 +2450,70 @@ class AppState extends ChangeNotifier {
       return ActionResult(success: false, error: e.message);
     } catch (e) {
       return ActionResult(success: false, error: e.toString());
+    }
+  }
+
+  Future<void> syncNotificationsFromSupabase() async {
+    if (!SupabaseConfig.isConfigured ||
+        !SupabaseConfig.isInitialized ||
+        _authUserId == null) {
+      return;
+    }
+    try {
+      final notifRows = await SupabaseConfig.client
+          .from('notifications')
+          .select('*')
+          .eq('recipient_id', _authUserId!)
+          .order('created_at', ascending: false);
+      _notifications = (notifRows as List).map((raw) {
+        final r = Map<String, dynamic>.from(raw as Map);
+        return NotificationItem(
+          id: r['id'].toString(),
+          recipientRole: r['recipient_role']?.toString() ?? _currentRole,
+          recipientId: r['recipient_id'].toString(),
+          title: r['title']?.toString() ?? '',
+          titleBn: r['title_bn']?.toString() ?? '',
+          message: r['message']?.toString() ?? '',
+          messageBn: r['message_bn']?.toString() ?? '',
+          timestamp: (r['created_at']?.toString() ?? '')
+              .replaceAll('T', ' ')
+              .padRight(16)
+              .substring(0, 16),
+          read: r['read'] == true,
+          category: r['category']?.toString() ?? 'system',
+          link: r['link']?.toString(),
+        );
+      }).toList();
+      notifyListeners();
+    } catch (e) {
+      debugPrint('[Supabase Mobile] Notification sync notice: $e');
+    }
+  }
+
+  /// Checks for upcoming paid meetings within 1 hour and creates shared
+  /// in-app dashboard/mobile notifications in Supabase (no external emails).
+  Future<void> processUpcoming1hMeetingReminders({bool force = false}) async {
+    if (!SupabaseConfig.isConfigured ||
+        !SupabaseConfig.isInitialized ||
+        !isAuthenticated ||
+        _session == null) {
+      return;
+    }
+    final now = DateTime.now();
+    if (!force &&
+        _lastReminderCheckAt != null &&
+        now.difference(_lastReminderCheckAt!).inSeconds < 30) {
+      return;
+    }
+    _lastReminderCheckAt = now;
+
+    try {
+      await SupabaseConfig.client.rpc(
+        'process_upcoming_1h_meeting_reminders',
+      );
+      await syncNotificationsFromSupabase();
+    } catch (e) {
+      debugPrint('[Supabase Mobile] 1h reminder check notice: $e');
     }
   }
 

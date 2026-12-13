@@ -28,6 +28,7 @@ class MedicalRecordItem {
   final String patientId;
   final String? doctorId;
   final String? appointmentId;
+  final String? appointmentCustomId;
   final String title;
   final String titleBn;
   final String type; // 'Prescription' | 'Lab Report' | 'Imaging' | 'Clinical Summary'
@@ -44,6 +45,7 @@ class MedicalRecordItem {
     required this.patientId,
     this.doctorId,
     this.appointmentId,
+    this.appointmentCustomId,
     required this.title,
     required this.titleBn,
     required this.type,
