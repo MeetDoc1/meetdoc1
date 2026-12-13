@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { LanguageProvider } from '../context/LanguageContext'
 import { useApp } from '../context/AppContext'
 import { ConsultationVideoRoom } from '../components/common/ConsultationVideoRoom'
+import { clearIceConfigCache, fetchIceConfiguration, getFallbackIceResolution } from '../lib/iceConfig'
 import { DoctorAppointments } from '../pages/doctor/DoctorAppointments'
 import { DoctorConsultation } from '../pages/doctor/DoctorConsultation'
 import { DoctorDashboard } from '../pages/doctor/DoctorDashboard'
@@ -501,5 +502,58 @@ describe('Video Consultation Room (WebRTC + Jitsi Fallback & Portal Integration)
     })
     expect(await screen.findByText(/Anisur Rahman · APT-9999/i)).toBeInTheDocument()
     expect(screen.getByText('Waiting for Patient...')).toBeInTheDocument()
+  })
+
+  it('resolves free cross-network TURN/STUN servers from backend or falls back to OpenRelay TURN cleanly', async () => {
+    clearIceConfigCache()
+    const fallback = getFallbackIceResolution()
+    expect(fallback.hasTurn).toBe(true)
+    expect(fallback.rtcConfig.iceServers).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ urls: 'stun:stun.l.google.com:19302' }),
+        expect.objectContaining({ urls: 'turn:openrelay.metered.ca:443?transport=tcp' }),
+      ])
+    )
+
+    const prevLocation = window.location
+    Object.defineProperty(window, 'location', {
+      configurable: true,
+      value: { ...prevLocation, protocol: 'https:' },
+    })
+
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        provider: 'cloudflare',
+        hasTurn: true,
+        ttlSeconds: 3600,
+        iceServers: [
+          { urls: 'stun:stun.cloudflare.com:3478' },
+          {
+            urls: ['turn:turn.cloudflare.com:3478?transport=udp', 'turns:turn.cloudflare.com:5349?transport=tcp'],
+            username: 'cf-temp-user',
+            credential: 'cf-temp-pass',
+          },
+        ],
+      }),
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    try {
+      const resolved = await fetchIceConfiguration()
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/api/webrtc/ice-servers',
+        expect.objectContaining({ method: 'GET' })
+      )
+      expect(resolved.provider).toBe('cloudflare')
+      expect(resolved.hasTurn).toBe(true)
+      expect(resolved.rtcConfig.iceServers).toHaveLength(2)
+    } finally {
+      clearIceConfigCache()
+      Object.defineProperty(window, 'location', {
+        configurable: true,
+        value: prevLocation,
+      })
+    }
   })
 })
