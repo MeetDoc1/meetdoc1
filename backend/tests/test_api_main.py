@@ -347,3 +347,76 @@ def test_ask_terminates_session_on_mid_conversation_emergency(client, monkeypatc
     assert b2["is_emergency"] is True
     assert b2["status"] == "FINAL"
     assert main.sessions["s-emg-2"].completed is True
+
+
+def test_webrtc_ice_servers_defaults_to_free_stun_and_openrelay_turn(client, monkeypatch):
+    import webrtc_ice
+
+    webrtc_ice.clear_ice_cache()
+    for var in (
+        "WEBRTC_ICE_SERVERS_JSON",
+        "CLOUDFLARE_TURN_KEY_ID",
+        "CLOUDFLARE_TURN_API_TOKEN",
+        "METERED_TURN_DOMAIN",
+        "METERED_TURN_API_KEY",
+        "TURN_URLS",
+        "DISABLE_PUBLIC_OPENRELAY_TURN",
+    ):
+        monkeypatch.delenv(var, raising=False)
+
+    res = client.get("/api/webrtc/ice-servers")
+    assert res.status_code == 200
+    body = res.json()
+    assert body["provider"] == "openrelay"
+    assert body["hasTurn"] is True
+    urls = [item.get("urls") for item in body["iceServers"]]
+    assert "stun:stun.l.google.com:19302" in urls
+    assert "turn:openrelay.metered.ca:443?transport=tcp" in urls
+
+    res_alias = client.get("/webrtc/ice-servers")
+    assert res_alias.status_code == 200
+    assert res_alias.json()["hasTurn"] is True
+
+
+def test_webrtc_ice_servers_supports_cloudflare_turn_and_disable_openrelay(client, monkeypatch):
+    import webrtc_ice
+
+    webrtc_ice.clear_ice_cache()
+    monkeypatch.setenv("CLOUDFLARE_TURN_KEY_ID", "cf-key-1")
+    monkeypatch.setenv("CLOUDFLARE_TURN_API_TOKEN", "cf-secret-token")
+    monkeypatch.setattr(
+        webrtc_ice,
+        "_fetch_cloudflare_turn",
+        lambda key_id, token: (
+            [
+                {
+                    "urls": ["turn:turn.cloudflare.com:3478?transport=udp", "turns:turn.cloudflare.com:5349?transport=tcp"],
+                    "username": "ephemeral-user",
+                    "credential": "ephemeral-cred",
+                }
+            ],
+            3600,
+        ),
+    )
+
+    res = client.get("/api/webrtc/ice-servers")
+    assert res.status_code == 200
+    cf_body = res.json()
+    assert cf_body["provider"] == "cloudflare"
+    assert cf_body["hasTurn"] is True
+    assert any(
+        isinstance(s.get("urls"), list) and any("turn.cloudflare.com" in u for u in s["urls"])
+        for s in cf_body["iceServers"]
+    )
+
+    webrtc_ice.clear_ice_cache()
+    monkeypatch.delenv("CLOUDFLARE_TURN_KEY_ID")
+    monkeypatch.delenv("CLOUDFLARE_TURN_API_TOKEN")
+    monkeypatch.setenv("DISABLE_PUBLIC_OPENRELAY_TURN", "true")
+
+    res_stun = client.get("/api/webrtc/ice-servers")
+    assert res_stun.status_code == 200
+    stun_body = res_stun.json()
+    assert stun_body["provider"] == "stun_only"
+    assert stun_body["hasTurn"] is False
+

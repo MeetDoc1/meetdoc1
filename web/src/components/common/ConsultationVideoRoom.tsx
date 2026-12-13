@@ -175,9 +175,16 @@ export const ConsultationVideoRoom = ({
         </div>
 
         <div className="rtc-topbar-actions">
-          <span className="rtc-e2ee-pill" title="DTLS-SRTP Encrypted Media">
+          <span
+            className="rtc-e2ee-pill"
+            title={
+              call.hasTurnRelay
+                ? `DTLS-SRTP Encrypted Media • Cross-network TURN relay active (${call.iceProvider})`
+                : 'DTLS-SRTP Encrypted Media'
+            }
+          >
             <ShieldCheckIcon size={12} />
-            <span>Encrypted</span>
+            <span>{call.hasTurnRelay ? 'Encrypted · Relay' : 'Encrypted'}</span>
           </span>
 
           <button
