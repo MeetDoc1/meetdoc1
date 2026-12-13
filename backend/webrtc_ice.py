@@ -110,7 +110,8 @@ def _parse_custom_ice_json(raw_json: str) -> Optional[List[Dict[str, Any]]]:
 
 
 def _fetch_cloudflare_turn(key_id: str, api_token: str, ttl: int = 3600) -> Tuple[List[Dict[str, Any]], int]:
-    endpoint = f"https://rtc.live.cloudflare.com/v1/turn/keys/{urllib.parse.quote(key_id, safe='')}/credentials/generate-ice-servers"
+    quoted_key = urllib.parse.quote(key_id, safe="")
+    endpoint = f"https://rtc.live.cloudflare.com/v1/turn/keys/{quoted_key}/credentials/generate-ice-servers"
     body = json.dumps({"ttl": ttl}).encode("utf-8")
     req = urllib.request.Request(
         endpoint,

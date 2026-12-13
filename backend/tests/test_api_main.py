@@ -390,7 +390,10 @@ def test_webrtc_ice_servers_supports_cloudflare_turn_and_disable_openrelay(clien
         lambda key_id, token: (
             [
                 {
-                    "urls": ["turn:turn.cloudflare.com:3478?transport=udp", "turns:turn.cloudflare.com:5349?transport=tcp"],
+                    "urls": [
+                        "turn:turn.cloudflare.com:3478?transport=udp",
+                        "turns:turn.cloudflare.com:5349?transport=tcp",
+                    ],
                     "username": "ephemeral-user",
                     "credential": "ephemeral-cred",
                 }
@@ -419,4 +422,3 @@ def test_webrtc_ice_servers_supports_cloudflare_turn_and_disable_openrelay(clien
     stun_body = res_stun.json()
     assert stun_body["provider"] == "stun_only"
     assert stun_body["hasTurn"] is False
-
