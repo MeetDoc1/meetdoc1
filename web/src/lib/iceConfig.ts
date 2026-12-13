@@ -1,5 +1,4 @@
-const API_BASE_URL =
-  (import.meta.env.VITE_API_URL as string | undefined)?.trim().replace(/\/+$/, '') || '/api'
+import { getApiBaseUrl } from './apiConfig'
 
 export interface IceResolutionResult {
   rtcConfig: RTCConfiguration
@@ -63,8 +62,8 @@ function parseClientEnvIceServers(): RTCIceServer[] | null {
     const list = Array.isArray(parsed)
       ? parsed
       : parsed && typeof parsed === 'object' && Array.isArray((parsed as { iceServers?: unknown }).iceServers)
-      ? (parsed as { iceServers: unknown[] }).iceServers
-      : null
+        ? (parsed as { iceServers: unknown[] }).iceServers
+        : null
     if (!list) return null
     const valid = list.filter(
       (item): item is RTCIceServer =>
@@ -95,7 +94,7 @@ export async function fetchIceConfiguration(): Promise<IceResolutionResult> {
   }
 
   const fallback = getFallbackIceResolution()
-  const endpoint = `${API_BASE_URL}/webrtc/ice-servers`
+  const endpoint = `${getApiBaseUrl()}/webrtc/ice-servers`
 
   const isAbsoluteUrl = /^https?:\/\//i.test(endpoint)
   const hasHttpOrigin =

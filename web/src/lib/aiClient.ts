@@ -1,5 +1,30 @@
-const API_BASE_URL =
-  (import.meta.env.VITE_API_URL as string | undefined)?.trim().replace(/\/+$/, '') || '/api'
+import { postApiJson } from './apiConfig'
+
+export interface AskTriageRequestPayload {
+  session_id: string
+  message: string
+  is_first_message: boolean
+}
+
+export interface AskTriageResponsePayload {
+  session_id?: string
+  status: string
+  reply?: string
+  final_answer?: string
+  followup_question?: string
+  followup_count?: number
+  max_followups?: number
+  disease?: string | null
+  recommended_specialty?: string | null
+  recommended_specialist?: string | null
+  confidence?: string | null
+  citation?: string | null
+  is_emergency?: boolean
+  specialist_reason?: string | null
+  knowledge_source?: string | null
+  present_symptoms?: string[]
+  ruled_out_symptoms?: string[]
+}
 
 export interface DraftSoapRequestPayload {
   patient_name: string
@@ -43,33 +68,24 @@ export interface InterpretRecordResponsePayload {
   provider: string
 }
 
-async function postAiJson<TRes>(path: string, body: unknown): Promise<TRes> {
-  const response = await fetch(`${API_BASE_URL}${path}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  })
+export function askMedicalTriageWithAi(payload: AskTriageRequestPayload): Promise<AskTriageResponsePayload> {
+  return postApiJson<AskTriageResponsePayload>('/ask', payload)
+}
 
-  if (!response.ok) {
-    let detail = `AI service returned HTTP ${response.status}`
-    try {
-      const errJson = (await response.json()) as { detail?: string }
-      if (errJson?.detail) detail = errJson.detail
-    } catch {
-      // Keep default status message
-    }
-    throw new Error(detail)
+export async function resetTriageSessionWithAi(sessionId: string): Promise<void> {
+  try {
+    await postApiJson<{ status: string }>('/reset-session', { session_id: sessionId })
+  } catch {
+    // Ignore network errors when resetting ephemeral AI session
   }
-
-  return (await response.json()) as TRes
 }
 
 export function draftSoapNotesWithAi(payload: DraftSoapRequestPayload): Promise<DraftSoapResponsePayload> {
-  return postAiJson<DraftSoapResponsePayload>('/draft-soap', payload)
+  return postApiJson<DraftSoapResponsePayload>('/draft-soap', payload)
 }
 
 export function interpretMedicalRecordWithAi(
   payload: InterpretRecordRequestPayload
 ): Promise<InterpretRecordResponsePayload> {
-  return postAiJson<InterpretRecordResponsePayload>('/interpret-record', payload)
+  return postApiJson<InterpretRecordResponsePayload>('/interpret-record', payload)
 }
