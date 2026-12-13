@@ -11,6 +11,8 @@ import {
 } from '../../components/Icons'
 import { CredentialViewerModal } from '../../components/common/CredentialViewerModal'
 import { useApp, type DoctorCredentialFileInput } from '../../context/AppContext'
+import { formatDisplayId } from '../../utils/displayId'
+import { matchDoctorSpecialty, normalizeSpecialtyName, resolveSpecialtyOptions } from '../../constants/specialties'
 import type { Doctor } from '../../types/doctor'
 import type { DoctorApplicationItem, DoctorCredentialDocument } from '../../types/models'
 
@@ -24,6 +26,7 @@ const INFO_REQUEST_PRESETS = [
 export const AdminDoctors = () => {
   const {
     doctors,
+    specialties,
     doctorApplications,
     addDoctor,
     approveDoctorApplication,
@@ -35,6 +38,8 @@ export const AdminDoctors = () => {
     toggleDoctorStatus,
     toggleDoctorVerification,
   } = useApp()
+
+  const specialtyOptions = useMemo(() => resolveSpecialtyOptions(specialties), [specialties])
 
   const [activeTab, setActiveTab] = useState<'doctors' | 'requests'>('doctors')
   const [requestStatusFilter, setRequestStatusFilter] = useState<
@@ -71,7 +76,7 @@ export const AdminDoctors = () => {
   const [newPassword, setNewPassword] = useState('')
   const [newGender, setNewGender] = useState<'male' | 'female'>('male')
   const [newDegrees, setNewDegrees] = useState('MBBS, FCPS')
-  const [newSpecialty, setNewSpecialty] = useState('Family Medicine & Primary Care')
+  const [newSpecialty, setNewSpecialty] = useState('General Medicine')
   const [newFee, setNewFee] = useState(800)
   const [newAffiliation, setNewAffiliation] = useState('Dhaka Medical College & Hospital')
   const [newBmdc, setNewBmdc] = useState('')
@@ -243,7 +248,7 @@ export const AdminDoctors = () => {
         const matchesBmdc = doc.bmdcRegNumber?.toLowerCase().includes(q)
         if (!matchesName && !matchesId && !matchesBmdc) return false
       }
-      if (selectedSpecialty !== 'all' && !doc.specialty.toLowerCase().includes(selectedSpecialty.toLowerCase())) {
+      if (selectedSpecialty !== 'all' && !matchDoctorSpecialty(doc.specialty, selectedSpecialty)) {
         return false
       }
       return true
@@ -413,12 +418,11 @@ export const AdminDoctors = () => {
               style={{ width: 'min(100%, 220px)' }}
             >
               <option value="all">All Specialties</option>
-              <option value="family">Family Medicine</option>
-              <option value="pediatrics">Pediatrics</option>
-              <option value="dermatology">Dermatology</option>
-              <option value="mental health">Mental Health</option>
-              <option value="cardiology">Cardiology</option>
-              <option value="neurology">Neurology</option>
+              {specialtyOptions.map((s) => (
+                <option key={s.id} value={s.name}>
+                  {s.name}
+                </option>
+              ))}
             </select>
           ) : (
             <select
@@ -727,7 +731,7 @@ export const AdminDoctors = () => {
 
                 return (
                   <tr key={doc.id}>
-                    <td><strong>{doc.id}</strong></td>
+                    <td><strong>{formatDisplayId(doc.customId, doc.id, 'Doctor')}</strong></td>
                     <td>
                       <div>
                         <strong>{doc.name}</strong>
@@ -888,13 +892,11 @@ export const AdminDoctors = () => {
                     value={newSpecialty}
                     onChange={(e) => setNewSpecialty(e.target.value)}
                   >
-                    <option value="Family Medicine & Primary Care">Family Medicine & Primary Care</option>
-                    <option value="Pediatrics (Child Health)">Pediatrics (Child Health)</option>
-                    <option value="Dermatology & Skin Care">Dermatology & Skin Care</option>
-                    <option value="Cardiology & Heart Health">Cardiology & Heart Health</option>
-                    <option value="Mental Health & Therapy">Mental Health & Therapy</option>
-                    <option value="Women’s Health & OB-GYN">Women’s Health & OB-GYN</option>
-                    <option value="Neurology">Neurology</option>
+                    {specialtyOptions.map((s) => (
+                      <option key={s.id} value={s.name}>
+                        {s.name}
+                      </option>
+                    ))}
                   </select>
                 </div>
                 <div>
@@ -996,12 +998,20 @@ export const AdminDoctors = () => {
                 </div>
                 <div>
                   <label className="form-label" style={{ fontWeight: 600 }}>Specialty:</label>
-                  <input
-                    type="text"
+                  <select
                     className="form-input"
-                    value={editingDoctor.specialty}
+                    value={normalizeSpecialtyName(editingDoctor.specialty)}
                     onChange={(e) => setEditingDoctor({ ...editingDoctor, specialty: e.target.value })}
-                  />
+                  >
+                    {!specialtyOptions.some((s) => s.name === normalizeSpecialtyName(editingDoctor.specialty)) && (
+                      <option value={editingDoctor.specialty}>{editingDoctor.specialty}</option>
+                    )}
+                    {specialtyOptions.map((s) => (
+                      <option key={s.id} value={s.name}>
+                        {s.name}
+                      </option>
+                    ))}
+                  </select>
                 </div>
                 <div>
                   <label className="form-label" style={{ fontWeight: 600 }}>Degrees:</label>
@@ -1267,13 +1277,21 @@ export const AdminDoctors = () => {
                 </div>
                 <div>
                   <label className="form-label" style={{ fontWeight: 600 }}>Specialty:</label>
-                  <input
-                    type="text"
+                  <select
                     required
                     className="form-input"
-                    value={editingApp.specialty}
+                    value={normalizeSpecialtyName(editingApp.specialty)}
                     onChange={(e) => setEditingApp({ ...editingApp, specialty: e.target.value })}
-                  />
+                  >
+                    {!specialtyOptions.some((s) => s.name === normalizeSpecialtyName(editingApp.specialty)) && (
+                      <option value={editingApp.specialty}>{editingApp.specialty}</option>
+                    )}
+                    {specialtyOptions.map((s) => (
+                      <option key={s.id} value={s.name}>
+                        {s.name}
+                      </option>
+                    ))}
+                  </select>
                 </div>
                 <div>
                   <label className="form-label" style={{ fontWeight: 600 }}>Degrees:</label>

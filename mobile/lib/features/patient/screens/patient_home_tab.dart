@@ -7,6 +7,7 @@ import '../../../shared/widgets/status_badge.dart';
 import '../../../shared/widgets/consultation_room_view.dart';
 import '../../../models/models.dart';
 import '../../../utils/appointment_filters.dart';
+import '../../../utils/display_id.dart';
 
 class PatientHomeTab extends StatelessWidget {
   final AppState state;
@@ -74,7 +75,7 @@ class PatientHomeTab extends StatelessWidget {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        'Blood: ${patient.bloodGroup} • Age: ${patient.age} • ${patient.allergies.join(", ")}',
+                        'Blood: ${patient.bloodGroup.isNotEmpty ? patient.bloodGroup : '—'} • Age: ${patient.age > 0 ? '${patient.age} yrs' : '—'} • ${patient.allergies.isNotEmpty ? patient.allergies.join(", ") : 'None'}',
                         style: TextStyle(
                           color: Colors.white.withValues(alpha: 0.9),
                           fontSize: 12,
@@ -269,7 +270,7 @@ class PatientHomeTab extends StatelessWidget {
                   ),
                   const SizedBox(width: 6),
                   Text(
-                    apt.id,
+                    formatDisplayId(apt.customId, rawId: apt.id),
                     style: const TextStyle(
                       fontWeight: FontWeight.bold,
                       fontSize: 13,

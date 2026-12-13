@@ -14,6 +14,8 @@ import { BkashPopupCheckoutModal } from '../../components/common/BkashPopupCheck
 import { ConsultationVideoRoom } from '../../components/common/ConsultationVideoRoom'
 import { useLanguage } from '../../context/useLanguage'
 import { useApp } from '../../context/AppContext'
+import { formatDisplayId } from '../../utils/displayId'
+import { matchDoctorSpecialty, resolveSpecialtyOptions } from '../../constants/specialties'
 import { openBkashCheckoutWindow, type BkashPaymentPurpose } from '../../lib/paymentGateway'
 import { useBkashPopupCheckout } from '../../hooks/useBkashPopupCheckout'
 import {
@@ -28,14 +30,17 @@ export const PatientAppointments = () => {
   const {
     currentPatient,
     appointments,
+    specialties,
     transactions,
     rescheduleAppointment,
     cancelAppointment,
     refreshAllData,
   } = useApp()
+  const specialtyOptions = useMemo(() => resolveSpecialtyOptions(specialties), [specialties])
 
   const [activeTab, setActiveTab] = useState<'upcoming' | 'completed' | 'cancelled' | 'all'>('upcoming')
   const [searchTerm, setSearchTerm] = useState('')
+  const [selectedSpecialty, setSelectedSpecialty] = useState('all')
   const [selectedAppointment, setSelectedAppointment] = useState<Appointment | null>(null)
 
   // Reschedule state
@@ -144,18 +149,24 @@ export const PatientAppointments = () => {
         return false
       }
 
+      if (selectedSpecialty !== 'all' && !matchDoctorSpecialty(apt.doctorSpecialty, selectedSpecialty)) {
+        return false
+      }
+
       // Search
       if (searchTerm.trim()) {
         const query = searchTerm.toLowerCase()
         const matchesDoc = apt.doctorName.toLowerCase().includes(query) || apt.doctorNameBn.includes(query)
         const matchesSpec = apt.doctorSpecialty.toLowerCase().includes(query) || apt.doctorSpecialtyBn.includes(query)
-        const matchesId = apt.id.toLowerCase().includes(query)
+        const matchesId =
+          apt.id.toLowerCase().includes(query) ||
+          (apt.customId || '').toLowerCase().includes(query)
         if (!matchesDoc && !matchesSpec && !matchesId) return false
       }
 
       return true
     })
-  }, [myAppointments, activeTab, searchTerm])
+  }, [myAppointments, activeTab, selectedSpecialty, searchTerm])
 
   // Counts
   const upcomingCount = myAppointments.filter(
@@ -333,17 +344,34 @@ export const PatientAppointments = () => {
             </button>
           </div>
 
-          {/* Search box */}
-          <div className="input-with-icon" style={{ minWidth: '240px' }}>
-            <SearchIcon size={16} className="input-icon" />
-            <input
-              type="text"
-              className="search-input"
-              placeholder={language === 'bn' ? 'ডাক্তার বা আইডি দিয়ে খুঁজুন...' : 'Search doctor, specialty, ID...'}
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              style={{ fontSize: '0.85rem', padding: '8px 10px 8px 36px' }}
-            />
+          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+            <select
+              className="form-input"
+              value={selectedSpecialty}
+              onChange={(e) => setSelectedSpecialty(e.target.value)}
+              aria-label={language === 'bn' ? 'বিভাগ অনুযায়ী ফিল্টার' : 'Filter appointments by specialty'}
+              style={{ fontSize: '0.84rem', padding: '7px 10px', width: 'auto', minWidth: '180px' }}
+            >
+              <option value="all">{language === 'bn' ? 'সকল বিভাগ' : 'All Specialties'}</option>
+              {specialtyOptions.map((s) => (
+                <option key={s.id} value={s.name}>
+                  {language === 'bn' ? s.nameBn : s.name}
+                </option>
+              ))}
+            </select>
+
+            {/* Search box */}
+            <div className="input-with-icon" style={{ minWidth: '220px' }}>
+              <SearchIcon size={16} className="input-icon" />
+              <input
+                type="text"
+                className="search-input"
+                placeholder={language === 'bn' ? 'ডাক্তার, বিভাগ বা আইডি দিয়ে খুঁজুন...' : 'Search doctor, specialty, ID...'}
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                style={{ fontSize: '0.85rem', padding: '8px 10px 8px 36px' }}
+              />
+            </div>
           </div>
         </div>
       </div>
@@ -404,7 +432,9 @@ export const PatientAppointments = () => {
                   return (
                     <tr key={apt.id}>
                       <td>
-                        <span style={{ fontWeight: 700, color: 'var(--color-primary)' }}>{apt.id}</span>
+                        <span style={{ fontWeight: 700, color: 'var(--color-primary)' }}>
+                          {formatDisplayId(apt.customId, apt.id, 'Appointment')}
+                        </span>
                         {apt.reschedulingFee ? (
                           <div style={{ fontSize: '0.7rem', color: '#b45309', fontWeight: 600 }}>
                             +৳{apt.reschedulingFee} Resched Fee
@@ -589,7 +619,7 @@ export const PatientAppointments = () => {
           <div className="modal-dialog" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
               <h3 className="modal-title">
-                {language === 'bn' ? 'অ্যাপয়েন্টমেন্ট বিবরণ' : 'Appointment Details'} — {selectedAppointment.id}
+                {language === 'bn' ? 'অ্যাপয়েন্টমেন্ট বিবরণ' : 'Appointment Details'} — {formatDisplayId(selectedAppointment.customId, selectedAppointment.id, 'Appointment')}
               </h3>
               <button
                 type="button"
@@ -721,7 +751,7 @@ export const PatientAppointments = () => {
           <div className="modal-dialog modal-dialog-lg" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
               <h3 className="modal-title">
-                {language === 'bn' ? 'অ্যাপয়েন্টমেন্ট পুনর্নির্ধারণ' : 'Reschedule Appointment'} — {reschedulingApt.id}
+                {language === 'bn' ? 'অ্যাপয়েন্টমেন্ট পুনর্নির্ধারণ' : 'Reschedule Appointment'} — {formatDisplayId(reschedulingApt.customId, reschedulingApt.id, 'Appointment')}
               </h3>
               <button type="button" className="btn btn-ghost" onClick={() => setReschedulingApt(null)}>
                 <CloseIcon size={20} />
@@ -917,7 +947,7 @@ export const PatientAppointments = () => {
         <ConsultationVideoRoom
           variant="modal"
           meetingRoomId={activeCallingApt.meetingRoomId}
-          appointmentRef={activeCallingApt.customId || activeCallingApt.id}
+          appointmentRef={formatDisplayId(activeCallingApt.customId, activeCallingApt.id, 'Appointment')}
           localUserId={currentPatient?.id || 'patient-guest'}
           localName={currentPatient?.name || 'Patient'}
           localRole="patient"

@@ -1,6 +1,8 @@
 class ReviewItem {
   final String id;
+  final String? customId;
   final String appointmentId;
+  final String? appointmentCustomId;
   final String patientId;
   final String patientName;
   final String doctorId;
@@ -14,7 +16,9 @@ class ReviewItem {
 
   ReviewItem({
     required this.id,
+    this.customId,
     required this.appointmentId,
+    this.appointmentCustomId,
     required this.patientId,
     required this.patientName,
     required this.doctorId,
@@ -30,7 +34,9 @@ class ReviewItem {
 
 class DisputeItem {
   final String id;
+  final String? customId;
   final String appointmentId;
+  final String? appointmentCustomId;
   final String patientId;
   final String patientName;
   final String doctorId;
@@ -43,7 +49,9 @@ class DisputeItem {
 
   DisputeItem({
     required this.id,
+    this.customId,
     required this.appointmentId,
+    this.appointmentCustomId,
     required this.patientId,
     required this.patientName,
     required this.doctorId,

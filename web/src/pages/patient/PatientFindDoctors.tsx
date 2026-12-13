@@ -14,51 +14,13 @@ import { BookingPaymentModal } from '../../components/common/BookingPaymentModal
 import { SlotPicker7Day } from '../../components/common/SlotPicker7Day'
 import { useLanguage } from '../../context/useLanguage'
 import { useApp } from '../../context/AppContext'
+import { matchDoctorSpecialty, resolveSpecialtyOptions } from '../../constants/specialties'
 import type { Doctor } from '../../types/doctor'
-
-const matchDoctorSpecialty = (doctorSpec: string, filterVal: string): boolean => {
-  if (!filterVal || filterVal === 'all') return true
-  const docLower = doctorSpec.toLowerCase().trim()
-  const filterLower = filterVal.toLowerCase().trim()
-
-  // Exact or substring match
-  if (docLower.includes(filterLower) || filterLower.includes(docLower)) return true
-
-  // Medical root stems mapping (specialist title <-> department)
-  const rootPairs: [string, string][] = [
-    ['cardiolog', 'cardiology'],
-    ['dermatolog', 'dermatology'],
-    ['neurolog', 'neurology'],
-    ['pediatric', 'pediatrics'],
-    ['psychiatr', 'mental health'],
-    ['psycholog', 'mental health'],
-    ['gynecolog', 'women'],
-    ['obstetric', 'women'],
-    ['urgent care', 'urgent care'],
-    ['infectious', 'infections'],
-    ['family medicine', 'family medicine'],
-    ['primary care', 'primary care'],
-    ['general physician', 'family medicine'],
-    ['gastroenterol', 'gastroenterology'],
-    ['pulmonolog', 'pulmonology'],
-    ['ophthalmolog', 'ophthalmology'],
-    ['endocrinolog', 'endocrinology'],
-    ['nephrolog', 'nephrology'],
-    ['urolog', 'urology'],
-  ]
-
-  for (const [stem, target] of rootPairs) {
-    if (filterLower.includes(stem)) {
-      return docLower.includes(stem) || docLower.includes(target)
-    }
-  }
-
-  return false
-}
 
 export const PatientFindDoctors = () => {
   const { language } = useLanguage()
-  const { doctors, appointments, blackoutDates } = useApp()
+  const { doctors, specialties, appointments, blackoutDates } = useApp()
+  const specialtyOptions = useMemo(() => resolveSpecialtyOptions(specialties), [specialties])
   const [searchParams, setSearchParams] = useSearchParams()
 
   // State filters (synchronize with ?specialty= query param if present)
@@ -273,21 +235,17 @@ export const PatientFindDoctors = () => {
                 style={{ padding: '6px 10px', fontSize: '0.85rem', marginTop: '4px' }}
               >
                 <option value="all">{language === 'bn' ? 'সকল বিভাগ' : 'All Specialties'}</option>
-                {/* Dynamically display recommended specialist option if not listed in static departments */}
                 {selectedSpecialty !== 'all' &&
-                  !['family medicine', 'pediatrics', 'dermatology', 'mental health', 'cardiology', 'women', 'urgent care', 'neurology'].some(
-                    (s) => s === selectedSpecialty.toLowerCase()
+                  !specialtyOptions.some(
+                    (s) => s.name.toLowerCase() === selectedSpecialty.toLowerCase()
                   ) && (
                     <option value={selectedSpecialty}>{selectedSpecialty}</option>
                   )}
-                <option value="family medicine">Family Medicine & Primary Care</option>
-                <option value="pediatrics">Pediatrics (Child Health)</option>
-                <option value="dermatology">Dermatology & Skin Care</option>
-                <option value="mental health">Mental Health & Therapy</option>
-                <option value="cardiology">Cardiology & Heart Health</option>
-                <option value="women">Women’s Health & OB-GYN</option>
-                <option value="urgent care">Urgent Care & Infections</option>
-                <option value="neurology">Neurology</option>
+                {specialtyOptions.map((s) => (
+                  <option key={s.id} value={s.name}>
+                    {language === 'bn' ? s.nameBn : s.name}
+                  </option>
+                ))}
               </select>
             </div>
 

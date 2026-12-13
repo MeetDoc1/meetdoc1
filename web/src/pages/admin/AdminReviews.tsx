@@ -4,10 +4,11 @@ import {
   CloseIcon,
 } from '../../components/Icons'
 import { useApp } from '../../context/AppContext'
+import { formatDisplayId } from '../../utils/displayId'
 import type { DisputeItem } from '../../types/models'
 
 export const AdminReviews = () => {
-  const { reviews, disputes, moderateReview, resolveDispute } = useApp()
+  const { reviews, disputes, appointments = [], moderateReview, resolveDispute } = useApp()
 
   const [activeTab, setActiveTab] = useState<'reviews' | 'disputes'>('reviews')
   const [selectedDispute, setSelectedDispute] = useState<DisputeItem | null>(null)
@@ -82,7 +83,7 @@ export const AdminReviews = () => {
               <tbody>
                 {reviews.map((rev) => (
                   <tr key={rev.id}>
-                    <td><strong>{rev.id}</strong></td>
+                    <td><strong>{formatDisplayId(rev.customId, rev.id, 'Review')}</strong></td>
                     <td>{rev.patientName}</td>
                     <td>{rev.doctorName}</td>
                     <td>
@@ -176,10 +177,14 @@ export const AdminReviews = () => {
                 </tr>
               </thead>
               <tbody>
-                {disputes.map((dsp) => (
+                {disputes.map((dsp) => {
+                  const aptCustomId =
+                    dsp.appointmentCustomId ||
+                    appointments.find((a) => a.id === dsp.appointmentId)?.customId
+                  return (
                   <tr key={dsp.id}>
-                    <td><strong>{dsp.id}</strong></td>
-                    <td>{dsp.appointmentId}</td>
+                    <td><strong>{formatDisplayId(dsp.customId, dsp.id, 'Dispute')}</strong></td>
+                    <td>{formatDisplayId(aptCustomId, dsp.appointmentId, 'Appointment')}</td>
                     <td>{dsp.patientName}</td>
                     <td>{dsp.doctorName}</td>
                     <td style={{ maxWidth: '320px', fontSize: '0.82rem' }}>
@@ -211,7 +216,8 @@ export const AdminReviews = () => {
                       </button>
                     </td>
                   </tr>
-                ))}
+                  )
+                })}
               </tbody>
             </table>
           </div>
@@ -223,7 +229,9 @@ export const AdminReviews = () => {
         <div className="modal-overlay" onClick={() => setSelectedDispute(null)}>
           <div className="modal-dialog" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
-              <h3 className="modal-title">Dispute Investigation — {selectedDispute.id}</h3>
+              <h3 className="modal-title">
+                Dispute Investigation — {formatDisplayId(selectedDispute.customId, selectedDispute.id, 'Dispute')}
+              </h3>
               <button
                 type="button"
                 className="btn btn-ghost"
@@ -238,7 +246,17 @@ export const AdminReviews = () => {
                 <div style={{ backgroundColor: 'var(--color-bg-card-alt)', padding: '12px', borderRadius: '8px', fontSize: '0.85rem' }}>
                   <div>Patient: <strong>{selectedDispute.patientName}</strong></div>
                   <div>Doctor: <strong>{selectedDispute.doctorName}</strong></div>
-                  <div>Appointment Reference: <strong>{selectedDispute.appointmentId}</strong></div>
+                  <div>
+                    Appointment Reference:{' '}
+                    <strong>
+                      {formatDisplayId(
+                        selectedDispute.appointmentCustomId ||
+                          appointments.find((a) => a.id === selectedDispute.appointmentId)?.customId,
+                        selectedDispute.appointmentId,
+                        'Appointment'
+                      )}
+                    </strong>
+                  </div>
                   <div style={{ marginTop: '6px' }}><strong>Complaint:</strong> {selectedDispute.reason}</div>
                 </div>
 

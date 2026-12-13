@@ -9,6 +9,7 @@ import {
 } from '../components/Icons'
 import { useLanguage } from '../context/useLanguage'
 import { useApp, type AccountPortal } from '../context/AppContext'
+import { normalizeEmail, validateEmailAddress } from '../utils/emailValidation'
 import type { Role } from '../types/models'
 
 function dashboardPathForRole(role: Role): string {
@@ -93,13 +94,15 @@ export const LoginPage = () => {
     e.preventDefault()
     setErrorMessage(null)
 
-    if (!email.trim() || !password) {
-      setErrorMessage('Please enter both your email address and password.')
+    const cleanEmail = normalizeEmail(email)
+    const emailIssue = validateEmailAddress(cleanEmail, language)
+    if (emailIssue || !password) {
+      setErrorMessage(emailIssue || 'Please enter both your email address and password.')
       return
     }
 
     setIsLoading(true)
-    const result = await signIn(email.trim(), password)
+    const result = await signIn(cleanEmail, password)
     setIsLoading(false)
 
     if (result.needsDoctorOnboarding || result.infoRequestedApplication) {

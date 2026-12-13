@@ -19,6 +19,8 @@ import {
 import { useLanguage } from '../context/useLanguage'
 import { useApp, type DoctorCredentialFileInput } from '../context/AppContext'
 import { CredentialViewerModal } from '../components/common/CredentialViewerModal'
+import { ensureAllCanonicalSpecialties, normalizeSpecialtyName } from '../constants/specialties'
+import SpecialtySelectDropdown from '../components/SpecialtySelectDropdown'
 
 export const DoctorOnboardingPage = () => {
   const { language } = useLanguage()
@@ -65,12 +67,18 @@ export const DoctorOnboardingPage = () => {
       ? myDoctorApplication
       : null
 
+  const specialtyOptions = ensureAllCanonicalSpecialties(specialties)
+  const defaultSpecialtyName =
+    specialtyOptions.find((s) => s.name === 'General Medicine')?.name ||
+    specialtyOptions[0]?.name ||
+    'General Medicine'
+
   const fullName = fullNameInput ?? editableApp?.fullName ?? defaultName
   const phone = phoneInput ?? editableApp?.phone ?? defaultPhone
   const bmdcRegNumber = bmdcRegInput ?? editableApp?.bmdcRegNumber ?? ''
   const nidNumber = nidInput ?? editableApp?.nidNumber ?? ''
   const degrees = degreesInput ?? editableApp?.degrees ?? ''
-  const specialty = specialtyInput ?? editableApp?.specialty ?? 'Family Medicine & Primary Care'
+  const specialty = specialtyInput ?? (editableApp?.specialty ? normalizeSpecialtyName(editableApp.specialty) : defaultSpecialtyName)
   const affiliation = affiliationInput ?? editableApp?.affiliation ?? ''
   const gender = genderInput ?? editableApp?.gender ?? 'male'
 
@@ -702,34 +710,17 @@ export const DoctorOnboardingPage = () => {
 
                 <div className="form-grid-two">
                   <div className="form-group">
-                    <label htmlFor="onb-specialty" className="form-label" style={{ fontWeight: 700, fontSize: '0.8rem' }}>
+                    <label id="onb-specialty-label" htmlFor="onb-specialty" className="form-label" style={{ fontWeight: 700, fontSize: '0.8rem' }}>
                       Medical Specialty *
                     </label>
-                    <select
+                    <SpecialtySelectDropdown
                       id="onb-specialty"
-                      className="form-select"
+                      labelId="onb-specialty-label"
+                      options={specialtyOptions}
                       value={specialty}
-                      onChange={(e) => setSpecialty(e.target.value)}
-                    >
-                      {specialties.length > 0 ? (
-                        specialties.map((s) => (
-                          <option key={s.id} value={s.name}>
-                            {s.name}
-                          </option>
-                        ))
-                      ) : (
-                        <>
-                          <option value="Family Medicine & Primary Care">Family Medicine & Primary Care</option>
-                          <option value="Pediatrics (Child Health)">Pediatrics (Child Health)</option>
-                          <option value="Dermatology & Skin Care">Dermatology & Skin Care</option>
-                          <option value="Mental Health & Therapy">Mental Health & Therapy</option>
-                          <option value="Cardiology & Heart Health">Cardiology & Heart Health</option>
-                          <option value="Women’s Health & OB-GYN">Women’s Health & OB-GYN</option>
-                          <option value="Urgent Care & Infections">Urgent Care & Infections</option>
-                          <option value="Neurology">Neurology</option>
-                        </>
-                      )}
-                    </select>
+                      language={language}
+                      onChange={setSpecialty}
+                    />
                   </div>
 
                   <div className="form-group">

@@ -95,7 +95,7 @@ const buildAppValue = () => ({
   signUpPatient: mockSignUpPatient,
   signUpDoctorAccount: mockSignUpDoctorAccount,
   signInWithGoogle: mockSignInWithGoogle,
-  specialties: [{ id: 'sp-1', name: 'Family Medicine & Primary Care' }],
+  specialties: [{ id: 'sp-1', name: 'General Medicine', nameBn: 'সাধারণ চিকিৎসা (জেনারেল মেডিসিন)' }],
 })
 
 vi.mock('../context/AppContext', () => ({

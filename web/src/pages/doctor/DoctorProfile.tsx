@@ -9,7 +9,7 @@ import { useApp } from '../../context/AppContext'
 
 export const DoctorProfile = () => {
   const { language } = useLanguage()
-  const { currentDoctor, updateDoctorProfile, uploadUserAvatar, dataLoading } = useApp()
+  const { currentDoctor, authUser, updateDoctorProfile, uploadUserAvatar, dataLoading } = useApp()
 
   const [about, setAbout] = useState(currentDoctor?.about || '')
   const [aboutBn, setAboutBn] = useState(currentDoctor?.aboutBn || '')
@@ -146,6 +146,10 @@ export const DoctorProfile = () => {
           <div>
             <span style={{ color: 'var(--color-text-muted)', fontSize: '0.75rem' }}>Consultation Fee:</span>
             <div><strong>{currentDoctor.currency}{currentDoctor.consultationFee}</strong> (Standard Session)</div>
+          </div>
+          <div>
+            <span style={{ color: 'var(--color-text-muted)', fontSize: '0.75rem' }}>Age:</span>
+            <div><strong>{(currentDoctor.age ?? authUser?.age) ? `${currentDoctor.age ?? authUser?.age} yrs` : '—'}</strong></div>
           </div>
         </div>
       </div>

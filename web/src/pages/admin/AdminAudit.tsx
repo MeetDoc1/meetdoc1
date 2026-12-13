@@ -4,10 +4,11 @@ import {
   CloseIcon,
 } from '../../components/Icons'
 import { useApp } from '../../context/AppContext'
+import { formatDisplayId } from '../../utils/displayId'
 import type { AuditSession } from '../../types/models'
 
 export const AdminAudit = () => {
-  const { auditSessions, auditLogs } = useApp()
+  const { auditSessions, auditLogs, appointments = [] } = useApp()
 
   const [activeSimulationSession, setActiveSimulationSession] = useState<AuditSession | null>(null)
 
@@ -81,10 +82,14 @@ export const AdminAudit = () => {
               </tr>
             </thead>
             <tbody>
-              {auditSessions.map((session) => (
+              {auditSessions.map((session) => {
+                const aptCustomId =
+                  session.appointmentCustomId ||
+                  appointments.find((a) => a.id === session.appointmentId)?.customId
+                return (
                 <tr key={session.id}>
-                  <td><strong>{session.id}</strong></td>
-                  <td>{session.appointmentId}</td>
+                  <td><strong>{formatDisplayId(session.customId, session.id, 'Audit')}</strong></td>
+                  <td>{formatDisplayId(aptCustomId, session.appointmentId, 'Appointment')}</td>
                   <td><strong>{session.doctorName}</strong></td>
                   <td>{session.patientName}</td>
                   <td>{session.startTime}</td>
@@ -129,7 +134,8 @@ export const AdminAudit = () => {
                     </button>
                   </td>
                 </tr>
-              ))}
+                )
+              })}
             </tbody>
           </table>
         </div>
@@ -162,7 +168,7 @@ export const AdminAudit = () => {
               {auditLogs.length > 0 ? (
                 auditLogs.map((log) => (
                   <tr key={log.id}>
-                    <td><strong>{log.id.substring(0, 8)}</strong></td>
+                    <td><strong>{formatDisplayId(log.customId, log.id, 'Event')}</strong></td>
                     <td><strong>{log.action}</strong></td>
                     <td>{log.actorName} ({log.actorRole})</td>
                     <td>{log.target}</td>
@@ -194,7 +200,7 @@ export const AdminAudit = () => {
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                 <ShieldCheckIcon size={20} className="text-teal" />
                 <h3 className="modal-title">
-                  Session Telemetry Audit — {activeSimulationSession.id}
+                  Session Telemetry Audit — {formatDisplayId(activeSimulationSession.customId, activeSimulationSession.id, 'Audit')}
                 </h3>
               </div>
               <button
@@ -229,7 +235,17 @@ export const AdminAudit = () => {
                   fontSize: '0.85rem',
                 }}
               >
-                <div>Room: <strong>{activeSimulationSession.appointmentId}</strong></div>
+                <div>
+                  Room:{' '}
+                  <strong>
+                    {formatDisplayId(
+                      activeSimulationSession.appointmentCustomId ||
+                        appointments.find((a) => a.id === activeSimulationSession.appointmentId)?.customId,
+                      activeSimulationSession.appointmentId,
+                      'Appointment'
+                    )}
+                  </strong>
+                </div>
                 <div>Encryption: <strong>256-bit AES DTLS-SRTP</strong></div>
                 <div>Doctor Stream: <strong>{activeSimulationSession.doctorName} (1080p, 30fps)</strong></div>
                 <div>Patient Stream: <strong>{activeSimulationSession.patientName} (720p, 30fps)</strong></div>

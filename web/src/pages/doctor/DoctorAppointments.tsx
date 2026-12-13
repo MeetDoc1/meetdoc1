@@ -1,23 +1,43 @@
-import { useState, useMemo } from 'react'
+import { useState, useMemo, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   ClockIcon,
   SearchIcon,
   CloseIcon,
   VideoIcon,
+  FileTextIcon,
 } from '../../components/Icons'
+import { PatientPastRecordsModal } from '../../components/doctor/PatientPastRecordsModal'
 import { StatusBadge } from '../../components/common/StatusBadge'
 import { useLanguage } from '../../context/useLanguage'
 import { useApp } from '../../context/AppContext'
+import { formatDisplayId } from '../../utils/displayId'
 import type { Appointment } from '../../types/models'
 
 export const DoctorAppointments = () => {
   const { language } = useLanguage()
   const navigate = useNavigate()
-  const { currentDoctor, appointments, doctorDelayAppointments, updateAppointmentStatus } = useApp()
+  const {
+    currentDoctor,
+    appointments,
+    patients = [],
+    medicalRecords = [],
+    doctorDelayAppointments,
+    updateAppointmentStatus,
+    getMedicalRecordDownloadUrl,
+    syncPatientsFromSupabase,
+  } = useApp()
+
+  useEffect(() => {
+    void syncPatientsFromSupabase?.()
+  }, [syncPatientsFromSupabase])
 
   const [startingAptId, setStartingAptId] = useState<string | null>(null)
   const [consultError, setConsultError] = useState<string | null>(null)
+  const [recordsModalTarget, setRecordsModalTarget] = useState<{
+    patientId: string
+    patientName: string
+  } | null>(null)
 
   const [activeTab, setActiveTab] = useState<'upcoming' | 'completed' | 'cancelled' | 'all'>('upcoming')
   const [searchTerm, setSearchTerm] = useState('')
@@ -45,9 +65,12 @@ export const DoctorAppointments = () => {
       if (searchTerm.trim()) {
         const query = searchTerm.toLowerCase()
         const matchesPat = a.patientName.toLowerCase().includes(query) || a.patientNameBn.includes(query)
-        const matchesId = a.id.toLowerCase().includes(query)
+        const matchesId =
+          a.id.toLowerCase().includes(query) ||
+          (a.customId || '').toLowerCase().includes(query)
         const matchesReason = a.reasonForVisit.toLowerCase().includes(query)
-        if (!matchesPat && !matchesId && !matchesReason) return false
+        const matchesSpec = a.doctorSpecialty.toLowerCase().includes(query) || a.doctorSpecialtyBn.includes(query)
+        if (!matchesPat && !matchesId && !matchesReason && !matchesSpec) return false
       }
       return true
     })
@@ -286,7 +309,7 @@ export const DoctorAppointments = () => {
                           onChange={() => handleToggleSelectOne(apt.id)}
                         />
                       </td>
-                      <td><strong>{apt.id}</strong></td>
+                      <td><strong>{formatDisplayId(apt.customId, apt.id, 'Appointment')}</strong></td>
                       <td>
                         <div>
                           <strong>{language === 'bn' ? apt.patientNameBn : apt.patientName}</strong>
@@ -321,6 +344,21 @@ export const DoctorAppointments = () => {
                       </td>
                       <td style={{ textAlign: 'right' }}>
                         <div style={{ display: 'inline-flex', gap: '6px' }}>
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            onClick={() =>
+                              setRecordsModalTarget({
+                                patientId: apt.patientId,
+                                patientName: language === 'bn' ? apt.patientNameBn : apt.patientName,
+                              })
+                            }
+                          >
+                            <FileTextIcon size={13} />
+                            <span>
+                              Records ({medicalRecords.filter((r) => r.patientId === apt.patientId).length})
+                            </span>
+                          </button>
                           {isSelectable && (
                             <button
                               type="button"
@@ -464,7 +502,7 @@ export const DoctorAppointments = () => {
                     <tbody>
                       {delayPreviewList.map((item) => (
                         <tr key={item.apt.id}>
-                          <td><strong>{item.apt.id}</strong></td>
+                          <td><strong>{formatDisplayId(item.apt.customId, item.apt.id, 'Appointment')}</strong></td>
                           <td>{item.apt.patientName}</td>
                           <td><span style={{ textDecoration: 'line-through', color: 'var(--color-text-muted)' }}>{item.originalTime}</span></td>
                           <td><strong style={{ color: item.pastBufferConflict ? '#ef4444' : 'var(--color-primary)' }}>{item.proposedTime}</strong></td>
@@ -523,6 +561,18 @@ export const DoctorAppointments = () => {
             </div>
           </div>
         </div>
+      )}
+
+      {recordsModalTarget && (
+        <PatientPastRecordsModal
+          patientId={recordsModalTarget.patientId}
+          patientName={recordsModalTarget.patientName}
+          patientProfile={patients.find((p) => p.id === recordsModalTarget.patientId)}
+          records={medicalRecords}
+          pastConsultations={docAppointments}
+          getMedicalRecordDownloadUrl={getMedicalRecordDownloadUrl}
+          onClose={() => setRecordsModalTarget(null)}
+        />
       )}
     </div>
   )
