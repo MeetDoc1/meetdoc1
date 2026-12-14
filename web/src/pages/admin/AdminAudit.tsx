@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import {
   ShieldCheckIcon,
   CloseIcon,
@@ -53,6 +54,10 @@ export const AdminAudit = () => {
             <strong>7-Day Audit Retention Policy:</strong> Session metadata, network jitter telemetry, and verification logs are retained for 7 calendar days before automated purge.
           </span>
         </div>
+
+        <Link to="/admin/records" className="btn btn-primary" style={{ textDecoration: 'none' }}>
+          View Call Records &amp; JPG Screenshots →
+        </Link>
       </div>
 
       {/* Active Consultations Table */}

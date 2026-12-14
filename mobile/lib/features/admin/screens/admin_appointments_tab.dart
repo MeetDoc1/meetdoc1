@@ -33,11 +33,13 @@ class _AdminAppointmentsTabState extends State<AdminAppointmentsTab> {
     final lang = widget.state.language;
     final specOptions = resolveSpecialtyOptions(widget.state.specialties);
 
+    final clinicNow = widget.state.clinicNow;
     final apts = filterAdminAppointments(
       widget.state.appointments,
       statusFilter: _selectedStatus,
       specialtyFilter: _selectedSpecialty,
       query: _query,
+      clinicNowUtc: clinicNow,
     );
 
     return Column(
@@ -70,50 +72,36 @@ class _AdminAppointmentsTabState extends State<AdminAppointmentsTab> {
                   ),
                   const SizedBox(width: 8),
                   Expanded(
-                    child: PopupMenuButton<String>(
-                      initialValue: _selectedSpecialty,
-                      tooltip: 'Filter by Specialty',
-                      onSelected: (val) =>
-                          setState(() => _selectedSpecialty = val),
-                      itemBuilder: (ctx) => [
-                        const PopupMenuItem(
+                    child: DropdownButton<String>(
+                      value: _selectedSpecialty,
+                      isExpanded: true,
+                      underline: const SizedBox(),
+                      items: [
+                        const DropdownMenuItem(
                           value: 'all',
-                          child: Text('All Specialties'),
+                          child: Text(
+                            'All Specialties',
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 12.5),
+                          ),
                         ),
                         ...specOptions.map((s) {
                           final name = s['name']?.toString() ?? '';
-                          return PopupMenuItem(
+                          return DropdownMenuItem(
                             value: name,
-                            child: Text(name),
+                            child: Text(
+                              name,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontSize: 12.5),
+                            ),
                           );
                         }),
                       ],
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 7,
-                        ),
-                        decoration: BoxDecoration(
-                          border: Border.all(color: AppColors.lightBorder),
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Flexible(
-                              child: Text(
-                                _selectedSpecialty == 'all'
-                                    ? 'All Specialties'
-                                    : _selectedSpecialty,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(fontSize: 12.5),
-                              ),
-                            ),
-                            const SizedBox(width: 4),
-                            const Icon(Icons.arrow_drop_down, size: 18),
-                          ],
-                        ),
-                      ),
+                      onChanged: (val) {
+                        if (val != null) {
+                          setState(() => _selectedSpecialty = val);
+                        }
+                      },
                     ),
                   ),
                   const SizedBox(width: 8),
@@ -190,7 +178,10 @@ class _AdminAppointmentsTabState extends State<AdminAppointmentsTab> {
                             color: AppColors.primary,
                           ),
                         ),
-                        StatusBadge(status: apt.status, language: lang),
+                        StatusBadge(
+                          status: effectiveAppointmentStatus(apt, clinicNow),
+                          language: lang,
+                        ),
                       ],
                     ),
                     const SizedBox(height: 6),

@@ -98,6 +98,13 @@ class Appointment {
   String? cancellationReason;
   String? rescheduledFromId;
   final String meetingRoomId;
+  bool doctorInCall;
+  bool patientInCall;
+  bool doctorEverJoined;
+  bool patientEverJoined;
+  bool callClosed;
+  DateTime? callLastHeartbeatAt;
+  DateTime? callStartedAt;
   bool isDelayed;
   int delayMinutes;
   String? delayReason;
@@ -134,6 +141,13 @@ class Appointment {
     this.cancellationReason,
     this.rescheduledFromId,
     required this.meetingRoomId,
+    this.doctorInCall = false,
+    this.patientInCall = false,
+    this.doctorEverJoined = false,
+    this.patientEverJoined = false,
+    this.callClosed = false,
+    this.callLastHeartbeatAt,
+    this.callStartedAt,
     this.isDelayed = false,
     this.delayMinutes = 0,
     this.delayReason,

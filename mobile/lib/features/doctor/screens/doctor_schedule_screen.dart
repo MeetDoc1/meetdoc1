@@ -7,8 +7,13 @@ import '../../../utils/schedule_utils.dart';
 
 class DoctorScheduleScreen extends StatefulWidget {
   final AppState state;
+  final int initialTab;
 
-  const DoctorScheduleScreen({super.key, required this.state});
+  const DoctorScheduleScreen({
+    super.key,
+    required this.state,
+    this.initialTab = 0,
+  });
 
   @override
   State<DoctorScheduleScreen> createState() => _DoctorScheduleScreenState();
@@ -22,7 +27,11 @@ class _DoctorScheduleScreenState extends State<DoctorScheduleScreen>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 2, vsync: this);
+    _tabController = TabController(
+      length: 2,
+      vsync: this,
+      initialIndex: widget.initialTab.clamp(0, 1),
+    );
     final docId = widget.state.currentDoctor.id;
     _schedule = widget.state
         .getScheduleForDoctor(docId)

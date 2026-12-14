@@ -9,19 +9,25 @@ import {
   AlertCircleIcon,
 } from '../../components/Icons'
 import { useApp } from '../../context/AppContext'
+import { withEffectiveAppointmentStatus } from '../../utils/callEligibility'
 
 export const AdminDashboard = () => {
   const { doctors, patients, appointments, transactions } = useApp()
 
   const [dateRange, setDateRange] = useState<'30days' | '90days' | 'year'>('30days')
 
+  const effectiveAppointments = useMemo(
+    () => appointments.map((a) => withEffectiveAppointmentStatus(a)),
+    [appointments]
+  )
+
   // Core metrics
   const totalPatients = patients.length
   const verifiedDoctors = doctors.filter((d) => d.isVerified !== false).length
-  const totalAppointments = appointments.length
-  const completedConsultations = appointments.filter((a) => a.status === 'COMPLETED').length
-  const cancelledAppointments = appointments.filter((a) => a.status === 'CANCELLED').length
-  const noShows = appointments.filter((a) => a.status === 'NO_SHOW').length
+  const totalAppointments = effectiveAppointments.length
+  const completedConsultations = effectiveAppointments.filter((a) => a.status === 'COMPLETED').length
+  const cancelledAppointments = effectiveAppointments.filter((a) => a.status === 'CANCELLED').length
+  const noShows = effectiveAppointments.filter((a) => a.status === 'NO_SHOW').length
 
   // Financial totals
   const totalGrossVolume = transactions
@@ -303,6 +309,12 @@ export const AdminDashboard = () => {
             <div>
               <div className="stat-card-label">Compliance</div>
               <strong style={{ color: 'var(--color-text-title)' }}>Active Sessions Audit →</strong>
+            </div>
+          </Link>
+          <Link to="/admin/records" className="stat-card" style={{ textDecoration: 'none' }}>
+            <div>
+              <div className="stat-card-label">Call Proof</div>
+              <strong style={{ color: 'var(--color-text-title)' }}>Call Records &amp; JPGs →</strong>
             </div>
           </Link>
         </div>

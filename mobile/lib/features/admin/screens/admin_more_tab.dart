@@ -6,6 +6,7 @@ import '../../auth/login_screen.dart';
 import 'admin_patients_screen.dart';
 import 'admin_reviews_screen.dart';
 import 'admin_audit_screen.dart';
+import 'admin_call_records_screen.dart';
 import 'admin_reports_screen.dart';
 
 class AdminMoreTab extends StatelessWidget {
@@ -100,6 +101,22 @@ class AdminMoreTab extends StatelessWidget {
               Navigator.push(
                 context,
                 MaterialPageRoute(builder: (_) => AdminAuditScreen(state: state)),
+              );
+            },
+          ),
+          const SizedBox(height: 10),
+
+          _buildMenuTile(
+            icon: Icons.photo_library_rounded,
+            title: 'Call Records & JPG Screenshots',
+            subtitle: 'Search by Meeting ID or date (auto-deleted after 7 days)',
+            color: const Color(0xFF6366F1),
+            onTap: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => AdminCallRecordsScreen(state: state),
+                ),
               );
             },
           ),

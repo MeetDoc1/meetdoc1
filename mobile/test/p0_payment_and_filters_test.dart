@@ -1,6 +1,9 @@
+import 'dart:math';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meetdoc_mobile/features/admin/screens/admin_appointments_tab.dart';
+import 'package:meetdoc_mobile/features/admin/screens/admin_call_records_screen.dart';
 import 'package:meetdoc_mobile/features/doctor/screens/doctor_appointments_tab.dart';
 import 'package:meetdoc_mobile/features/doctor/screens/doctor_dashboard_tab.dart';
 import 'package:meetdoc_mobile/features/patient/screens/patient_appointments_tab.dart';
@@ -13,11 +16,27 @@ import 'package:meetdoc_mobile/utils/appointment_filters.dart';
 class _TestAppState extends AppState {
   String? lastSubmittedPaymentMethod;
   List<Appointment> testAppointments;
+  List<CallScreenshotRecord> testCallScreenshots;
 
-  _TestAppState({this.testAppointments = const []});
+  _TestAppState({
+    this.testAppointments = const [],
+    this.testCallScreenshots = const [],
+  });
 
   @override
   List<Appointment> get appointments => testAppointments;
+
+  @override
+  List<CallScreenshotRecord> get callScreenshots => testCallScreenshots;
+
+  @override
+  Future<int> purgeExpiredCallScreenshots() async => 0;
+
+  @override
+  Future<void> refreshAllData() async {}
+
+  @override
+  Future<String?> createCallScreenshotSignedUrl(String storagePath) async => null;
 
   @override
   PatientProfile get currentPatient => PatientProfile(
@@ -94,6 +113,8 @@ Appointment _makeAppointment(
   String status, {
   String patientId = 'pat-1',
   String doctorId = 'doc-1',
+  String date = '2099-12-10',
+  String time = '10:00',
 }) {
   return Appointment(
     id: id,
@@ -106,8 +127,8 @@ Appointment _makeAppointment(
     doctorNameBn: 'ডা. টেস্ট ডাক্তার',
     doctorSpecialty: 'Medicine',
     doctorSpecialtyBn: 'মেডিসিন',
-    date: '2026-12-10',
-    time: '10:00',
+    date: date,
+    time: time,
     consultationFee: 800,
     doctorShare: 600,
     platformFee: 200,
@@ -298,7 +319,7 @@ void main() {
         expect(find.text('APT-RES'), findsOneWidget);
         expect(find.text('APT-INP'), findsOneWidget);
 
-        await tester.tap(find.byType(DropdownButton<String>));
+        await tester.tap(find.byType(DropdownButton<String>).last);
         await tester.pumpAndSettle();
         expect(find.text('Rescheduled').last, findsOneWidget);
         expect(find.text('In Progress').last, findsOneWidget);
@@ -317,10 +338,148 @@ void main() {
           ),
         );
 
-        await tester.tap(find.byType(DropdownButton<String>));
+        await tester.tap(find.byType(DropdownButton<String>).last);
         await tester.pumpAndSettle();
         expect(find.text('Rescheduled').last, findsOneWidget);
         expect(find.text('In Progress').last, findsOneWidget);
+      },
+    );
+
+    test(
+      'past unstarted UPCOMING/RESCHEDULED become NO_SHOW and past ended IN_PROGRESS become COMPLETED',
+      () {
+        final clinicNow = DateTime.utc(2026, 12, 14, 17, 15);
+        final novMissed = _makeAppointment(
+          'APT-NOV',
+          'UPCOMING',
+          date: '2026-11-26',
+          time: '10:00',
+        );
+        final pastEnded = _makeAppointment(
+          'APT-END',
+          'IN_PROGRESS',
+          date: '2026-12-14',
+          time: '10:00',
+        );
+        final activeCall = _makeAppointment(
+          'APT-ACT',
+          'IN_PROGRESS',
+          date: '2026-12-14',
+          time: '16:40',
+        )
+          ..doctorInCall = true
+          ..callLastHeartbeatAt = DateTime.utc(2026, 12, 14, 11, 14);
+        final staleCall = _makeAppointment(
+          'APT-STALE',
+          'IN_PROGRESS',
+          date: '2026-12-14',
+          time: '16:40',
+        )
+          ..doctorInCall = true
+          ..doctorEverJoined = true
+          ..callLastHeartbeatAt = DateTime.utc(2026, 12, 14, 11, 10);
+
+        expect(effectiveAppointmentStatus(novMissed, clinicNow), 'NO_SHOW');
+        expect(effectiveAppointmentStatus(pastEnded, clinicNow), 'COMPLETED');
+        expect(effectiveAppointmentStatus(activeCall, clinicNow), 'IN_PROGRESS');
+        expect(effectiveAppointmentStatus(staleCall, clinicNow), 'COMPLETED');
+
+        expect(
+          filterPatientUpcomingAppointments(
+            [novMissed, pastEnded, activeCall, staleCall],
+            'pat-1',
+            clinicNowUtc: clinicNow,
+          ).map((a) => a.id),
+          ['APT-ACT'],
+        );
+        expect(
+          filterAdminAppointments(
+            [novMissed, pastEnded, activeCall],
+            statusFilter: 'NO_SHOW',
+            clinicNowUtc: clinicNow,
+          ).map((a) => a.id),
+          ['APT-NOV'],
+        );
+      },
+    );
+
+    testWidgets(
+      'AdminCallRecordsScreen searches by Meeting ID and filters by date with 7-day retention',
+      (WidgetTester tester) async {
+        expect(formatElapsedSeconds(80), '01:20');
+        expect(formatElapsedSeconds(166), '02:46');
+        expect(
+          getNextScreenshotDelay(isFirst: true, random: Random(1)).inSeconds,
+          inInclusiveRange(15, 30),
+        );
+        expect(
+          getNextScreenshotDelay(isFirst: false, random: Random(2)).inSeconds,
+          inInclusiveRange(18, 60),
+        );
+
+        final screenshots = [
+          CallScreenshotRecord(
+            id: 'shot-1',
+            appointmentId: 'apt-rahim',
+            meetingRoomId: 'meetdoc-rahim-9231',
+            appointmentCustomId: 'APT-9231',
+            doctorName: 'Dr. Rahim Ahmed',
+            patientName: 'Najmus Sakib',
+            capturedByRole: 'doctor',
+            presentParticipants:
+                'Doctor (Dr. Rahim Ahmed) & Patient (Najmus Sakib)',
+            doctorPresent: true,
+            patientPresent: true,
+            elapsedSeconds: 80,
+            storagePath: 'meetdoc-rahim-9231/2026-12-14/1_doc.jpg',
+            captureSource: 'ANDROID_JITSI_CALL_SNAPSHOT',
+            capturedDate: '2026-12-14',
+            capturedAt: DateTime.utc(2026, 12, 14, 10, 41, 20),
+            expiresAt: DateTime.utc(2026, 12, 21, 10, 41, 20),
+          ),
+          CallScreenshotRecord(
+            id: 'shot-2',
+            appointmentId: 'apt-other',
+            meetingRoomId: 'meetdoc-other-5500',
+            appointmentCustomId: 'APT-5500',
+            doctorName: 'Dr. Ayesha',
+            patientName: 'Tariq Hasan',
+            capturedByRole: 'patient',
+            presentParticipants: 'Patient only (Tariq Hasan)',
+            doctorPresent: false,
+            patientPresent: true,
+            elapsedSeconds: 181,
+            storagePath: 'meetdoc-other-5500/2026-12-13/2_pat.jpg',
+            captureSource: 'ANDROID_JITSI_CALL_SNAPSHOT',
+            capturedDate: '2026-12-13',
+            capturedAt: DateTime.utc(2026, 12, 13, 9, 3, 1),
+            expiresAt: DateTime.utc(2026, 12, 20, 9, 3, 1),
+          ),
+        ];
+
+        final state = _TestAppState(testCallScreenshots: screenshots);
+        await tester.pumpWidget(
+          MaterialApp(home: AdminCallRecordsScreen(state: state)),
+        );
+        await tester.pump();
+
+        expect(find.textContaining('7-Day Retention'), findsOneWidget);
+        expect(find.textContaining('meetdoc-rahim-9231'), findsOneWidget);
+        expect(find.textContaining('meetdoc-other-5500'), findsOneWidget);
+        expect(find.textContaining('01:20'), findsOneWidget);
+        expect(find.text('● 03:01'), findsOneWidget);
+
+        await tester.enterText(find.byType(TextField), 'meetdoc-rahim-9231');
+        await tester.pump();
+        expect(find.text('Meeting: meetdoc-rahim-9231'), findsOneWidget);
+        expect(find.text('Meeting: meetdoc-other-5500'), findsNothing);
+
+        await tester.enterText(find.byType(TextField), '');
+        await tester.pump();
+        await tester.tap(find.text('2026-12-13'));
+        await tester.pump();
+        expect(find.textContaining('meetdoc-other-5500'), findsOneWidget);
+        expect(find.textContaining('meetdoc-rahim-9231'), findsNothing);
       },
     );
   });

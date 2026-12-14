@@ -149,18 +149,18 @@ void main() {
             doctor: false,
           ),
           (
-            label: '-10 minutes',
+            label: '-10 minutes (early join removed)',
             offset: const Duration(minutes: -10),
-            patientUpcoming: true,
-            patientInProgress: true,
-            doctor: true,
+            patientUpcoming: false,
+            patientInProgress: false,
+            doctor: false,
           ),
           (
-            label: '-5 minutes',
-            offset: const Duration(minutes: -5),
-            patientUpcoming: true,
-            patientInProgress: true,
-            doctor: true,
+            label: '-1 second',
+            offset: const Duration(seconds: -1),
+            patientUpcoming: false,
+            patientInProgress: false,
+            doctor: false,
           ),
           (
             label: 'Start (0m)',
@@ -177,25 +177,18 @@ void main() {
             doctor: true,
           ),
           (
-            label: '+11 minutes',
-            offset: const Duration(minutes: 11),
-            patientUpcoming: false,
-            patientInProgress: true,
-            doctor: true,
-          ),
-          (
-            label: '+20 minutes',
+            label: '+20 minutes (slot end)',
             offset: const Duration(minutes: 20),
-            patientUpcoming: false,
+            patientUpcoming: true,
             patientInProgress: true,
             doctor: true,
           ),
           (
-            label: '+21 minutes',
+            label: '+21 minutes (time passed without doctor)',
             offset: const Duration(minutes: 21),
             patientUpcoming: false,
-            patientInProgress: false,
-            doctor: false,
+            patientInProgress: true,
+            doctor: true,
           ),
         ];
 
@@ -239,52 +232,41 @@ void main() {
       });
     }
 
-    test('exact second precision at -10m, +10m, and +20m cutoffs', () {
+    test('exact second precision at start and end cutoffs + callClosed reentry lock', () {
       final upcoming = _apt('APT-UP', 'UPCOMING');
       final inProgress = _apt('APT-INP', 'IN_PROGRESS');
+      final closed = _apt('APT-CLS', 'IN_PROGRESS')..callClosed = true;
 
       expect(
         canPatientJoinCallAt(
           upcoming,
-          slotStartUtc.subtract(const Duration(minutes: 10, seconds: 1)),
+          slotStartUtc.subtract(const Duration(seconds: 1)),
         ),
         isFalse,
       );
       expect(
         canDoctorJoinCallAt(
           upcoming,
-          slotStartUtc.subtract(const Duration(minutes: 10, seconds: 1)),
+          slotStartUtc.subtract(const Duration(seconds: 1)),
         ),
         isFalse,
       );
       expect(
         canPatientJoinCallAt(
           upcoming,
-          slotStartUtc.add(const Duration(minutes: 10, seconds: 1)),
+          slotStartUtc.add(const Duration(minutes: 20, seconds: 1)),
         ),
         isFalse,
       );
       expect(
         canPatientJoinCallAt(
           inProgress,
-          slotStartUtc.add(const Duration(minutes: 10, seconds: 1)),
+          slotStartUtc.add(const Duration(minutes: 20, seconds: 1)),
         ),
         isTrue,
       );
-      expect(
-        canPatientJoinCallAt(
-          inProgress,
-          slotStartUtc.add(const Duration(minutes: 20, seconds: 1)),
-        ),
-        isFalse,
-      );
-      expect(
-        canDoctorJoinCallAt(
-          inProgress,
-          slotStartUtc.add(const Duration(minutes: 20, seconds: 1)),
-        ),
-        isFalse,
-      );
+      expect(canPatientJoinCallAt(closed, slotStartUtc), isFalse);
+      expect(canDoctorJoinCallAt(closed, slotStartUtc), isFalse);
     });
 
     test('rejects COMPLETED, CANCELLED, and NO_SHOW even at slot start', () {
@@ -296,17 +278,17 @@ void main() {
     });
 
     test('UTC+6 timezone consistency via SupabaseConfig.toClinicWallClock', () {
-      // 03:50 UTC == 09:50 Asia/Dhaka (exact -10m before 10:00 Dhaka slot)
-      final utcInstant = DateTime.utc(2026, 12, 10, 3, 50);
+      // 04:00 UTC == 10:00 Asia/Dhaka (exact slot start)
+      final utcInstant = DateTime.utc(2026, 12, 10, 4, 0);
       final dhakaWallClock = SupabaseConfig.toClinicWallClock(utcInstant);
       final apt = _apt('APT-TZ', 'UPCOMING');
 
       expect(canPatientJoinCallAt(apt, dhakaWallClock), isTrue);
       expect(canDoctorJoinCallAt(apt, dhakaWallClock), isTrue);
 
-      // 03:49:59 UTC == 09:49:59 Asia/Dhaka (-10m01s -> rejected)
+      // 03:59:59 UTC == 09:59:59 Asia/Dhaka (-1s -> rejected)
       final oneSecEarly = SupabaseConfig.toClinicWallClock(
-        DateTime.utc(2026, 12, 10, 3, 49, 59),
+        DateTime.utc(2026, 12, 10, 3, 59, 59),
       );
       expect(canPatientJoinCallAt(apt, oneSecEarly), isFalse);
       expect(canDoctorJoinCallAt(apt, oneSecEarly), isFalse);
@@ -409,10 +391,10 @@ void main() {
     );
 
     testWidgets(
-      'Patient UPCOMING button is disabled & labeled Window Closed at +15m',
+      'Patient UPCOMING past slot end moves out of Upcoming into No-Show tab',
       (WidgetTester tester) async {
         final state = _EligibilityTestAppState(
-          nowProvider: () => slotStartUtc.add(const Duration(minutes: 15)),
+          nowProvider: () => slotStartUtc.add(const Duration(minutes: 25)),
           testAppointments: [_apt('APT-UP', 'UPCOMING')],
         );
 
@@ -421,13 +403,12 @@ void main() {
             home: Scaffold(body: PatientAppointmentsTab(state: state)),
           ),
         );
-        expect(find.text('Window Closed'), findsOneWidget);
-        final btn = tester.widget<FilledButton>(find.byType(FilledButton));
-        expect(btn.onPressed, isNull);
+        expect(find.text('Upcoming (0)'), findsOneWidget);
+        expect(find.text('No-Show (1)'), findsOneWidget);
       },
     );
 
-    testWidgets('DoctorDashboardTab disables button outside slot window', (
+    testWidgets('DoctorDashboardTab disables button before slot time arrives', (
       WidgetTester tester,
     ) async {
       final state = _EligibilityTestAppState(
@@ -444,7 +425,7 @@ void main() {
       );
       final btn = tester.widget<FilledButton>(find.byType(FilledButton));
       expect(btn.onPressed, isNull);
-      expect(find.text('Available 10m Prior to Slot'), findsOneWidget);
+      expect(find.text('Starts at 10:00'), findsOneWidget);
     });
 
     testWidgets('DoctorAppointmentsTab aborts navigation when RPC fails', (
@@ -501,7 +482,7 @@ void main() {
     );
 
     test(
-      'startConsultation bypasses timing window when forceImmediate is true',
+      'startConsultation rejects entering before scheduled appointment start time',
       () async {
         final apt = _apt('APT-EARLY', 'UPCOMING');
         final state = _EligibilityTestAppState(
@@ -514,21 +495,21 @@ void main() {
         expect(apt.status, 'UPCOMING');
         expect(state.statusTransitions, isEmpty);
 
-        final immediate = await state.startConsultation(
+        final stillDenied = await state.startConsultation(
           apt,
           forceImmediate: true,
         );
-        expect(immediate.success, isTrue);
-        expect(apt.status, 'IN_PROGRESS');
-        expect(state.statusTransitions, ['APT-EARLY:IN_PROGRESS']);
+        expect(stillDenied.success, isFalse);
+        expect(apt.status, 'UPCOMING');
+        expect(state.statusTransitions, isEmpty);
       },
     );
 
     testWidgets(
-      'DoctorDashboardTab Consult Now opens DoctorConsultationScreen outside slot window',
+      'DoctorDashboardTab & DoctorAppointmentsTab disable Start Call before slot time and enable at slot start',
       (WidgetTester tester) async {
         final apt = _apt('APT-EMG-DASH', 'UPCOMING');
-        final state = _EligibilityTestAppState(
+        final earlyState = _EligibilityTestAppState(
           nowProvider: () => slotStartUtc.subtract(const Duration(hours: 2)),
           testAppointments: [apt],
         );
@@ -536,47 +517,57 @@ void main() {
         await tester.pumpWidget(
           MaterialApp(
             home: Scaffold(
-              body: DoctorDashboardTab(state: state, onTabChange: (_) {}),
+              body: DoctorDashboardTab(state: earlyState, onTabChange: (_) {}),
             ),
           ),
         );
+        expect(find.text('Starts at 10:00'), findsOneWidget);
 
-        final consultNowBtn = find.widgetWithText(OutlinedButton, 'Consult Now');
-        expect(consultNowBtn, findsOneWidget);
-        await tester.ensureVisible(consultNowBtn);
-        await tester.tap(consultNowBtn);
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(body: DoctorAppointmentsTab(state: earlyState)),
+          ),
+        );
+        final earlyBtn = tester.widget<OutlinedButton>(find.byType(OutlinedButton));
+        expect(earlyBtn.onPressed, isNull);
+
+        final onTimeState = _EligibilityTestAppState(
+          nowProvider: () => slotStartUtc,
+          testAppointments: [apt],
+        );
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(body: DoctorAppointmentsTab(state: onTimeState)),
+          ),
+        );
+        final startBtn = tester.widget<OutlinedButton>(find.byType(OutlinedButton));
+        expect(startBtn.onPressed, isNotNull);
+        await tester.tap(find.byType(OutlinedButton));
         await tester.pumpAndSettle();
 
         expect(apt.status, 'IN_PROGRESS');
-        expect(state.statusTransitions, ['APT-EMG-DASH:IN_PROGRESS']);
+        expect(onTimeState.statusTransitions, ['APT-EMG-DASH:IN_PROGRESS']);
         expect(find.byType(DoctorConsultationScreen), findsOneWidget);
       },
     );
 
     testWidgets(
-      'DoctorAppointmentsTab Consult Now starts consultation immediately outside slot window',
+      'DoctorCalendarTab displays Set Weekly Schedule, Calendar Layout, and Blocked Dates buttons',
       (WidgetTester tester) async {
-        final apt = _apt('APT-EMG-APT', 'UPCOMING');
         final state = _EligibilityTestAppState(
-          nowProvider: () => slotStartUtc.subtract(const Duration(hours: 2)),
-          testAppointments: [apt],
+          nowProvider: () => slotStartUtc,
+          testAppointments: [_apt('APT-CAL', 'UPCOMING')],
         );
 
         await tester.pumpWidget(
           MaterialApp(
-            home: Scaffold(body: DoctorAppointmentsTab(state: state)),
+            home: Scaffold(body: DoctorCalendarTab(state: state)),
           ),
         );
 
-        final consultNowBtn = find.widgetWithText(OutlinedButton, 'Consult Now');
-        expect(consultNowBtn, findsOneWidget);
-        await tester.ensureVisible(consultNowBtn);
-        await tester.tap(consultNowBtn);
-        await tester.pumpAndSettle();
-
-        expect(apt.status, 'IN_PROGRESS');
-        expect(state.statusTransitions, ['APT-EMG-APT:IN_PROGRESS']);
-        expect(find.byType(DoctorConsultationScreen), findsOneWidget);
+        expect(find.text('Set Weekly Schedule'), findsOneWidget);
+        expect(find.text('Calendar Layout'), findsOneWidget);
+        expect(find.text('Blocked Dates'), findsOneWidget);
       },
     );
 
@@ -594,30 +585,67 @@ void main() {
     });
 
     testWidgets(
-      'PatientHomeTab & PatientAppointmentsTab allow joining paid IN_PROGRESS outside slot window',
+      'PatientHomeTab & PatientAppointmentsTab block IN_PROGRESS before start, allow past end time, and block once callClosed',
       (WidgetTester tester) async {
-        final state = _EligibilityTestAppState(
+        final earlyState = _EligibilityTestAppState(
           nowProvider: () => slotStartUtc.subtract(const Duration(hours: 5)),
           testAppointments: [_apt('APT-LIVE-NOW', 'IN_PROGRESS')],
         );
-
         await tester.pumpWidget(
           MaterialApp(
             home: Scaffold(
-              body: PatientHomeTab(state: state, onTabChange: (_) {}),
+              body: PatientHomeTab(state: earlyState, onTabChange: (_) {}),
             ),
           ),
         );
-        final homeBtn = tester.widget<FilledButton>(find.byType(FilledButton));
-        expect(homeBtn.onPressed, isNotNull);
+        expect(tester.widget<FilledButton>(find.byType(FilledButton)).onPressed, isNull);
+
+        final ongoingPastEndState = _EligibilityTestAppState(
+          nowProvider: () => slotStartUtc.add(const Duration(minutes: 45)),
+          testAppointments: [
+            _apt('APT-LIVE-NOW', 'IN_PROGRESS')..doctorInCall = true,
+          ],
+        );
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: PatientHomeTab(state: ongoingPastEndState, onTabChange: (_) {}),
+            ),
+          ),
+        );
+        expect(tester.widget<FilledButton>(find.byType(FilledButton)).onPressed, isNotNull);
 
         await tester.pumpWidget(
           MaterialApp(
-            home: Scaffold(body: PatientAppointmentsTab(state: state)),
+            home: Scaffold(body: PatientAppointmentsTab(state: ongoingPastEndState)),
           ),
         );
-        final listBtn = tester.widget<FilledButton>(find.byType(FilledButton));
-        expect(listBtn.onPressed, isNotNull);
+        expect(tester.widget<FilledButton>(find.byType(FilledButton)).onPressed, isNotNull);
+
+        final closedApt = _apt('APT-LIVE-NOW', 'IN_PROGRESS')..callClosed = true;
+        final closedInSlotState = _EligibilityTestAppState(
+          nowProvider: () => slotStartUtc.add(const Duration(minutes: 10)),
+          testAppointments: [closedApt],
+        );
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(body: PatientAppointmentsTab(state: closedInSlotState)),
+          ),
+        );
+        expect(tester.widget<FilledButton>(find.byType(FilledButton)).onPressed, isNull);
+        expect(find.text('Call Ended'), findsOneWidget);
+
+        final closedPastEndState = _EligibilityTestAppState(
+          nowProvider: () => slotStartUtc.add(const Duration(minutes: 45)),
+          testAppointments: [closedApt],
+        );
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(body: PatientAppointmentsTab(state: closedPastEndState)),
+          ),
+        );
+        expect(find.text('Upcoming (0)'), findsOneWidget);
+        expect(find.text('Completed (1)'), findsOneWidget);
       },
     );
   });

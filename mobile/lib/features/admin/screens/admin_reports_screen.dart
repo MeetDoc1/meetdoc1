@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../../state/app_state.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../utils/appointment_filters.dart';
 
 class AdminReportsScreen extends StatelessWidget {
   final AppState state;
@@ -71,7 +72,13 @@ class AdminReportsScreen extends StatelessWidget {
 
             ...doctors.map((doc) {
               final apts = state.appointments.where((a) => a.doctorId == doc.id).toList();
-              final completed = apts.where((a) => a.status == 'COMPLETED').length;
+              final completed = apts
+                  .where(
+                    (a) =>
+                        effectiveAppointmentStatus(a, state.clinicNow) ==
+                        'COMPLETED',
+                  )
+                  .length;
               final onTimeRate = apts.isEmpty ? 100 : ((apts.length - apts.where((a) => a.isDelayed).length) / apts.length * 100).round();
 
               return Container(

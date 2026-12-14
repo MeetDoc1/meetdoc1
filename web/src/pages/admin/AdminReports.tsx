@@ -7,6 +7,7 @@ import {
 } from '../../components/Icons'
 import { useApp } from '../../context/AppContext'
 import { formatDisplayId } from '../../utils/displayId'
+import { withEffectiveAppointmentStatus } from '../../utils/callEligibility'
 import { matchDoctorSpecialty, resolveSpecialtyOptions } from '../../constants/specialties'
 
 export const AdminReports = () => {
@@ -16,10 +17,15 @@ export const AdminReports = () => {
   const [dateRange, setDateRange] = useState<'month' | 'quarter' | 'year'>('month')
   const [selectedSpecialty, setSelectedSpecialty] = useState('all')
 
+  const effectiveAppointments = useMemo(
+    () => appointments.map((a) => withEffectiveAppointmentStatus(a)),
+    [appointments]
+  )
+
   // Performance metrics per doctor
   const doctorPerformance = useMemo(() => {
     return doctors.map((doc) => {
-      const docApts = appointments.filter((a) => a.doctorId === doc.id)
+      const docApts = effectiveAppointments.filter((a) => a.doctorId === doc.id)
       const completed = docApts.filter((a) => a.status === 'COMPLETED').length
       const cancelled = docApts.filter((a) => a.status === 'CANCELLED').length
       const noShow = docApts.filter((a) => a.status === 'NO_SHOW').length
@@ -49,7 +55,7 @@ export const AdminReports = () => {
         platformCut,
       }
     })
-  }, [doctors, appointments, transactions])
+  }, [doctors, effectiveAppointments, transactions])
 
   // Filtered performance
   const filteredPerformance = useMemo(() => {

@@ -12,6 +12,10 @@ import { StatusBadge } from '../../components/common/StatusBadge'
 import { useLanguage } from '../../context/useLanguage'
 import { useApp } from '../../context/AppContext'
 import { formatDisplayId } from '../../utils/displayId'
+import {
+  canDoctorEnterCall,
+  withEffectiveAppointmentStatus,
+} from '../../utils/callEligibility'
 import type { Appointment } from '../../types/models'
 
 export const DoctorAppointments = () => {
@@ -24,6 +28,7 @@ export const DoctorAppointments = () => {
     medicalRecords = [],
     doctorDelayAppointments,
     updateAppointmentStatus,
+    enterConsultationCall,
     getMedicalRecordDownloadUrl,
     syncPatientsFromSupabase,
   } = useApp()
@@ -31,6 +36,12 @@ export const DoctorAppointments = () => {
   useEffect(() => {
     void syncPatientsFromSupabase?.()
   }, [syncPatientsFromSupabase])
+
+  const [nowMs, setNowMs] = useState<number>(() => Date.now())
+  useEffect(() => {
+    const id = window.setInterval(() => setNowMs(Date.now()), 1000)
+    return () => window.clearInterval(id)
+  }, [])
 
   const [startingAptId, setStartingAptId] = useState<string | null>(null)
   const [consultError, setConsultError] = useState<string | null>(null)
@@ -49,11 +60,13 @@ export const DoctorAppointments = () => {
   const [delayReason, setDelayReason] = useState('Emergency clinical rounds at medical college')
   const [delayResultMsg, setDelayResultMsg] = useState<string | null>(null)
 
-  // Doctor appointments
+  // Doctor appointments (with client-side past-due status consistency)
   const docAppointments = useMemo(() => {
     if (!currentDoctor) return []
-    return appointments.filter((a) => a.doctorId === currentDoctor.id)
-  }, [appointments, currentDoctor])
+    return appointments
+      .filter((a) => a.doctorId === currentDoctor.id)
+      .map((a) => withEffectiveAppointmentStatus(a, nowMs))
+  }, [appointments, currentDoctor, nowMs])
 
   // Filtered by tab and search
   const filtered = useMemo(() => {
@@ -140,14 +153,24 @@ export const DoctorAppointments = () => {
 
   const handleConsultNow = async (apt: Appointment) => {
     setConsultError(null)
+    if (!canDoctorEnterCall(apt, nowMs)) {
+      setConsultError(
+        apt.callClosed
+          ? 'Video consultation has ended after both participants exited.'
+          : `Consultation call can only be started once the appointment time (${apt.time}) arrives.`
+      )
+      return
+    }
     setStartingAptId(apt.id)
     try {
-      if (apt.status === 'UPCOMING' || apt.status === 'RESCHEDULED') {
-        const res = await updateAppointmentStatus(apt.id, 'IN_PROGRESS')
-        if (!res.success) {
-          setConsultError(res.error || 'Unable to start consultation immediately.')
-          return
-        }
+      const res = enterConsultationCall
+        ? await enterConsultationCall(apt.id, 'doctor')
+        : apt.status === 'UPCOMING' || apt.status === 'RESCHEDULED'
+          ? await updateAppointmentStatus(apt.id, 'IN_PROGRESS')
+          : { success: true }
+      if (!res.success) {
+        setConsultError(res.error || 'Unable to start consultation.')
+        return
       }
       navigate(`/doctor/consultations?appointmentId=${apt.id}&autostart=1`)
     } finally {
@@ -373,28 +396,41 @@ export const DoctorAppointments = () => {
                           )}
                           {(apt.status === 'UPCOMING' ||
                             apt.status === 'RESCHEDULED' ||
-                            apt.status === 'IN_PROGRESS') && (
-                            <button
-                              type="button"
-                              className="btn btn-primary btn-sm"
-                              disabled={startingAptId === apt.id}
-                              onClick={() => void handleConsultNow(apt)}
-                              title="Start consultation immediately (emergency / testing override)"
-                            >
-                              <VideoIcon size={13} />
-                              <span>
-                                {startingAptId === apt.id
-                                  ? 'Starting...'
-                                  : apt.status === 'IN_PROGRESS'
-                                  ? language === 'bn'
-                                    ? 'রুম চালু'
-                                    : 'Resume'
-                                  : language === 'bn'
-                                  ? 'এখনই কনসাল্ট'
-                                  : 'Consult Now'}
-                              </span>
-                            </button>
-                          )}
+                            apt.status === 'IN_PROGRESS') && (() => {
+                            const canStartApt = canDoctorEnterCall(apt, nowMs)
+                            return (
+                              <button
+                                type="button"
+                                className={`btn ${canStartApt ? 'btn-primary' : 'btn-secondary'} btn-sm`}
+                                disabled={!canStartApt || startingAptId === apt.id}
+                                onClick={() => void handleConsultNow(apt)}
+                                title={
+                                  canStartApt
+                                    ? 'Enter video consultation room'
+                                    : apt.callClosed
+                                      ? 'Call ended after both participants exited'
+                                      : `Available once appointment time (${apt.time}) arrives`
+                                }
+                              >
+                                <VideoIcon size={13} />
+                                <span>
+                                  {startingAptId === apt.id
+                                    ? 'Starting...'
+                                    : apt.callClosed
+                                      ? 'Call Ended'
+                                      : !canStartApt
+                                        ? `Starts at ${apt.time}`
+                                        : apt.status === 'IN_PROGRESS'
+                                          ? language === 'bn'
+                                            ? 'রুম চালু'
+                                            : 'Resume'
+                                          : language === 'bn'
+                                            ? 'কল শুরু করুন'
+                                            : 'Start Call'}
+                                </span>
+                              </button>
+                            )
+                          })()}
                         </div>
                       </td>
                     </tr>
