@@ -8,7 +8,10 @@ import {
   TrashIcon,
   SparklesIcon,
 } from '../../components/Icons'
-import { ConsultationVideoRoom } from '../../components/common/ConsultationVideoRoom'
+import {
+  ConsultationVideoRoom,
+  getDefaultVideoEngine,
+} from '../../components/common/ConsultationVideoRoom'
 import { useConsultationCall } from '../../hooks/useConsultationCall'
 import { draftSoapNotesWithAi } from '../../lib/aiClient'
 import { useApp } from '../../context/AppContext'
@@ -96,12 +99,13 @@ const DoctorConsultationWorkspace = ({
   const [isDraftingSoap, setIsDraftingSoap] = useState(false)
   const [isCompleted, setIsCompleted] = useState(activeApt.status === 'COMPLETED')
 
+  const isDefaultJitsi = getDefaultVideoEngine() === 'jitsi'
   const call = useConsultationCall({
     meetingRoomId: activeApt.meetingRoomId || `meetdoc-${activeApt.id}`,
     localUserId: doctorId,
     localName: doctorName,
     localRole: 'doctor',
-    autoJoin: isCallOpen,
+    autoJoin: isCallOpen && !isDefaultJitsi,
   })
 
   const patientRecords = useMemo(
@@ -112,7 +116,9 @@ const DoctorConsultationWorkspace = ({
   const handleStartVideoCall = async () => {
     setStartingCall(true)
     setIsCallOpen(true)
-    await call.startOrRejoinCall()
+    if (!isDefaultJitsi) {
+      await call.startOrRejoinCall()
+    }
 
     if (
       activeApt.status !== 'IN_PROGRESS' &&

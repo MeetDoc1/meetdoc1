@@ -391,10 +391,17 @@ class _PatientAppointmentsTabState extends State<PatientAppointmentsTab>
       separatorBuilder: (_, _) => const SizedBox(height: 12),
       itemBuilder: (context, idx) {
         final apt = list[idx];
-        final canJoin = widget.state.canJoinCall(apt);
+        final isPaid = apt.paymentStatus != 'PENDING';
+        final canJoin =
+            (apt.status == 'IN_PROGRESS' && isPaid) ||
+            widget.state.canJoinCall(apt);
         final isExpired = !canJoin && widget.state.isJoinWindowExpired(apt);
-        final joinLabel = canJoin
-            ? AppTranslations.get('joinCall', lang)
+        final joinLabel = !isPaid && apt.status == 'IN_PROGRESS'
+            ? (lang == 'bn' ? 'পেমেন্ট বাকি' : 'Payment Due')
+            : canJoin
+            ? (apt.status == 'IN_PROGRESS'
+                  ? (lang == 'bn' ? 'ডাক্তার লাইভ • যোগ দিন' : 'Join Live Call')
+                  : AppTranslations.get('joinCall', lang))
             : isExpired
             ? (lang == 'bn' ? 'সময় শেষ' : 'Window Closed')
             : (lang == 'bn' ? '১০ মি. পূর্বে সক্রিয়' : '10m Prior');
@@ -576,6 +583,10 @@ class _PatientAppointmentsTabState extends State<PatientAppointmentsTab>
                                     builder: (_) => ConsultationRoomView(
                                       appointment: apt,
                                       role: 'patient',
+                                      localDisplayName:
+                                          widget.state.currentPatient.name,
+                                      localEmail:
+                                          widget.state.currentPatient.email,
                                     ),
                                   ),
                                 );
