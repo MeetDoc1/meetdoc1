@@ -26,6 +26,10 @@
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSCameraUsageDescription</key>
+	<string>MeetDoc needs camera access for video consultations with your doctor.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>MeetDoc needs microphone access for audio during video consultations.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

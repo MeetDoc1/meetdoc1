@@ -46,12 +46,22 @@ function getInitials(name: string): string {
   return cleaned.slice(0, 2).toUpperCase()
 }
 
+export function getDefaultVideoEngine(): 'webrtc' | 'jitsi' {
+  const raw = (import.meta.env.VITE_DEFAULT_VIDEO_ENGINE as string | undefined)?.trim().toLowerCase()
+  return raw === 'jitsi' ? 'jitsi' : 'webrtc'
+}
+
+export function normalizeJitsiRoomName(meetingRoomId: string): string {
+  const cleaned = meetingRoomId.replace(/[^a-zA-Z0-9_-]/g, '') || 'consultation'
+  return cleaned.startsWith('meetdoc-') ? cleaned : `meetdoc-${cleaned}`
+}
+
 function getJitsiRoomUrl(meetingRoomId: string, displayName: string): string {
   const rawDomain = (import.meta.env.VITE_JITSI_DOMAIN as string | undefined)?.trim()
   const domain = rawDomain ? rawDomain.replace(/^https?:\/\//i, '').replace(/\/+$/, '') : 'meet.jit.si'
-  const safeRoom = encodeURIComponent(`meetdoc-${meetingRoomId.replace(/[^a-zA-Z0-9_-]/g, '')}`)
+  const safeRoom = encodeURIComponent(normalizeJitsiRoomName(meetingRoomId))
   const safeName = encodeURIComponent(displayName || 'MeetDoc User')
-  return `https://${domain}/${safeRoom}#config.prejoinPageEnabled=false&userInfo.displayName="${safeName}"`
+  return `https://${domain}/${safeRoom}#config.prejoinPageEnabled=false&config.disableDeepLinking=true&userInfo.displayName="${safeName}"`
 }
 
 export const ConsultationVideoRoom = ({
@@ -68,16 +78,17 @@ export const ConsultationVideoRoom = ({
   onLeaveCall,
   onStartOrResume,
 }: ConsultationVideoRoomProps) => {
+  const initialEngine = getDefaultVideoEngine()
   const internalCall = useConsultationCall({
     meetingRoomId,
     localUserId,
     localName,
     localRole,
-    autoJoin: !callController,
+    autoJoin: !callController && initialEngine !== 'jitsi',
   })
   const call = callController || internalCall
 
-  const [engine, setEngine] = useState<'webrtc' | 'jitsi'>('webrtc')
+  const [engine, setEngine] = useState<'webrtc' | 'jitsi'>(initialEngine)
   const [isFullscreen, setIsFullscreen] = useState(false)
   const [chatOpen, setChatOpen] = useState(variant === 'modal' && showChatDrawer)
   const [chatInput, setChatInput] = useState('')
@@ -116,6 +127,17 @@ export const ConsultationVideoRoom = ({
   const handleHangUp = async () => {
     await call.endCall()
     onLeaveCall?.()
+  }
+
+  const handleSwitchEngine = () => {
+    const next = engine === 'webrtc' ? 'jitsi' : 'webrtc'
+    if (next === 'jitsi') {
+      // Release local WebRTC camera/mic so the Jitsi iframe can use them cleanly
+      void call.endCall()
+    } else {
+      void call.startOrRejoinCall()
+    }
+    setEngine(next)
   }
 
   const remoteLiveHasVideo = Boolean(
@@ -190,12 +212,26 @@ export const ConsultationVideoRoom = ({
           <button
             type="button"
             className={`rtc-pill-btn ${engine === 'jitsi' ? 'is-active' : ''}`}
-            onClick={() => setEngine((prev) => (prev === 'webrtc' ? 'jitsi' : 'webrtc'))}
+            onClick={handleSwitchEngine}
             title="Switch between built-in WebRTC and embedded Jitsi Meet room"
           >
             <ExternalLinkIcon size={12} />
             <span>{engine === 'jitsi' ? 'Use WebRTC' : 'Jitsi Room'}</span>
           </button>
+
+          {engine === 'jitsi' && (
+            <a
+              href={jitsiUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="rtc-pill-btn"
+              title="Open Jitsi room in a separate browser tab"
+              style={{ textDecoration: 'none' }}
+            >
+              <ExternalLinkIcon size={12} />
+              <span>Open Tab</span>
+            </a>
+          )}
 
           {variant === 'embedded' && (
             <button

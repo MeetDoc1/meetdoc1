@@ -8,6 +8,7 @@ import 'package:meetdoc_mobile/features/doctor/screens/doctor_dashboard_tab.dart
 import 'package:meetdoc_mobile/features/patient/screens/patient_appointments_tab.dart';
 import 'package:meetdoc_mobile/features/patient/screens/patient_home_tab.dart';
 import 'package:meetdoc_mobile/models/models.dart';
+import 'package:meetdoc_mobile/shared/widgets/consultation_room_view.dart';
 import 'package:meetdoc_mobile/state/app_state.dart';
 import 'package:meetdoc_mobile/utils/appointment_filters.dart';
 
@@ -576,6 +577,47 @@ void main() {
         expect(apt.status, 'IN_PROGRESS');
         expect(state.statusTransitions, ['APT-EMG-APT:IN_PROGRESS']);
         expect(find.byType(DoctorConsultationScreen), findsOneWidget);
+      },
+    );
+
+    test('Jitsi room normalization matches web without double prefix', () {
+      expect(normalizeJitsiRoomName('meetdoc-apt-9101'), 'meetdoc-apt-9101');
+      expect(normalizeJitsiRoomName('room-hd-99'), 'meetdoc-room-hd-99');
+      expect(
+        buildJitsiMeetingUri(
+          'meetdoc-apt-9101',
+          displayName: 'Anisur Rahman',
+          serverUrl: 'https://meet.ffmuc.net',
+        ).toString(),
+        contains('https://meet.ffmuc.net/meetdoc-apt-9101'),
+      );
+    });
+
+    testWidgets(
+      'PatientHomeTab & PatientAppointmentsTab allow joining paid IN_PROGRESS outside slot window',
+      (WidgetTester tester) async {
+        final state = _EligibilityTestAppState(
+          nowProvider: () => slotStartUtc.subtract(const Duration(hours: 5)),
+          testAppointments: [_apt('APT-LIVE-NOW', 'IN_PROGRESS')],
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: PatientHomeTab(state: state, onTabChange: (_) {}),
+            ),
+          ),
+        );
+        final homeBtn = tester.widget<FilledButton>(find.byType(FilledButton));
+        expect(homeBtn.onPressed, isNotNull);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(body: PatientAppointmentsTab(state: state)),
+          ),
+        );
+        final listBtn = tester.widget<FilledButton>(find.byType(FilledButton));
+        expect(listBtn.onPressed, isNotNull);
       },
     );
   });

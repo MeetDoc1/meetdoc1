@@ -8,6 +8,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/localization/app_translations.dart';
 import '../../../shared/widgets/patient_records_sheet.dart';
 import '../../../utils/display_id.dart';
+import '../../../shared/widgets/consultation_room_view.dart';
 
 class DoctorConsultationScreen extends StatefulWidget {
   final Appointment appointment;
@@ -219,6 +220,27 @@ class _DoctorConsultationScreenState extends State<DoctorConsultationScreen> wit
                       Text(
                         'Reason: ${apt.reasonForVisit}',
                         style: const TextStyle(color: Colors.white70, fontSize: 12),
+                      ),
+                      const SizedBox(height: 16),
+                      FilledButton.icon(
+                        icon: const Icon(Icons.video_call_rounded),
+                        label: const Text('Open Jitsi Video Room'),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: AppColors.primary,
+                        ),
+                        onPressed: () {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => ConsultationRoomView(
+                                appointment: apt,
+                                role: 'doctor',
+                                localDisplayName: widget.state.currentDoctor.name,
+                                localEmail: widget.state.currentDoctor.email,
+                              ),
+                            ),
+                          );
+                        },
                       ),
                     ],
                   ),
