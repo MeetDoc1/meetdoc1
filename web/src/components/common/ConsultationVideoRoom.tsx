@@ -17,6 +17,10 @@ import {
   type CallParticipantRole,
 } from '../../hooks/useConsultationCall'
 import {
+  captureCallScreenshotJpegBlob,
+  computeElapsedCallSeconds,
+  getNextScreenshotDelayMs,
+} from '../../utils/callScreenshot'
   getDefaultVideoEngine,
   getJitsiDomain,
   getJitsiRoomUrl,
@@ -39,7 +43,19 @@ export interface ConsultationVideoRoomProps {
   /** Optional external controller so parent (e.g. DoctorConsultation) shares live chat/state */
   callController?: CallController
   showChatDrawer?: boolean
+  doctorPresent?: boolean
+  patientPresent?: boolean
+  callStartedAt?: string
   onLeaveCall?: () => void
+  onHeartbeatCall?: () => void
+  onUnexpectedLeave?: () => void
+  onCaptureScreenshot?: (payload: {
+    blob: Blob
+    elapsedSeconds: number
+    doctorPresent: boolean
+    patientPresent: boolean
+    captureSource: string
+  }) => Promise<unknown> | void
   onStartOrResume?: () => void
 }
 
@@ -64,7 +80,13 @@ export const ConsultationVideoRoom = ({
   variant = 'modal',
   callController,
   showChatDrawer = true,
+  doctorPresent,
+  patientPresent,
+  callStartedAt,
   onLeaveCall,
+  onHeartbeatCall,
+  onUnexpectedLeave,
+  onCaptureScreenshot,
   onStartOrResume,
 }: ConsultationVideoRoomProps) => {
   const initialEngine = getDefaultVideoEngine()
@@ -85,6 +107,33 @@ export const ConsultationVideoRoom = ({
   const localVideoRef = useRef<HTMLVideoElement | null>(null)
   const remoteVideoRef = useRef<HTMLVideoElement | null>(null)
   const chatEndRef = useRef<HTMLDivElement | null>(null)
+  const sessionMountedAtRef = useRef<number>(Date.now())
+  const captureStateRef = useRef({
+    engine,
+    doctorPresent,
+    patientPresent,
+    callStartedAt,
+    localRole,
+    localName,
+    remoteDisplayName,
+    meetingRoomId,
+    appointmentRef,
+    onCaptureScreenshot,
+    callState: call.callState,
+  })
+  captureStateRef.current = {
+    engine,
+    doctorPresent,
+    patientPresent,
+    callStartedAt,
+    localRole,
+    localName,
+    remoteDisplayName,
+    meetingRoomId,
+    appointmentRef,
+    onCaptureScreenshot,
+    callState: call.callState,
+  }
 
   useEffect(() => {
     const el = localVideoRef.current
@@ -105,6 +154,86 @@ export const ConsultationVideoRoom = ({
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' })
   }, [call.chatMessages.length])
+
+  useEffect(() => {
+    if (!onHeartbeatCall) return
+    onHeartbeatCall()
+    const id = window.setInterval(() => {
+      onHeartbeatCall()
+    }, 30_000)
+    return () => window.clearInterval(id)
+  }, [onHeartbeatCall])
+
+  useEffect(() => {
+    if (!onUnexpectedLeave) return
+    const handlePageHide = () => {
+      onUnexpectedLeave()
+    }
+    window.addEventListener('pagehide', handlePageHide)
+    return () => window.removeEventListener('pagehide', handlePageHide)
+  }, [onUnexpectedLeave])
+
+  useEffect(() => {
+    if (!onCaptureScreenshot) return
+    let cancelled = false
+    let timerId: number | null = null
+
+    const scheduleNext = (isFirst: boolean) => {
+      if (cancelled) return
+      const delayMs = getNextScreenshotDelayMs(isFirst)
+      timerId = window.setTimeout(async () => {
+        if (cancelled) return
+        const snap = captureStateRef.current
+        try {
+          const doctorNameResolved =
+            snap.localRole === 'doctor' ? snap.localName : snap.remoteDisplayName
+          const patientNameResolved =
+            snap.localRole === 'patient' ? snap.localName : snap.remoteDisplayName
+          const docPresentResolved =
+            snap.doctorPresent ??
+            (snap.localRole === 'doctor' || snap.callState === 'connected')
+          const patPresentResolved =
+            snap.patientPresent ??
+            (snap.localRole === 'patient' || snap.callState === 'connected')
+          const elapsedSeconds = computeElapsedCallSeconds(
+            snap.callStartedAt,
+            sessionMountedAtRef.current
+          )
+          const captured = await captureCallScreenshotJpegBlob({
+            remoteVideo: remoteVideoRef.current,
+            localVideo: localVideoRef.current,
+            engine: snap.engine,
+            meetingRoomId: snap.meetingRoomId,
+            appointmentRef: snap.appointmentRef,
+            doctorName: doctorNameResolved,
+            patientName: patientNameResolved,
+            doctorPresent: docPresentResolved,
+            patientPresent: patPresentResolved,
+            capturedByRole: snap.localRole,
+            elapsedSeconds,
+          })
+          if (captured && !cancelled) {
+            await snap.onCaptureScreenshot?.({
+              blob: captured.blob,
+              elapsedSeconds,
+              doctorPresent: docPresentResolved,
+              patientPresent: patPresentResolved,
+              captureSource: captured.captureSource,
+            })
+          }
+        } catch {
+          // Non-blocking audit snapshot failure should never disrupt live consultation
+        }
+        scheduleNext(false)
+      }, delayMs)
+    }
+
+    scheduleNext(true)
+    return () => {
+      cancelled = true
+      if (timerId !== null) window.clearTimeout(timerId)
+    }
+  }, [Boolean(onCaptureScreenshot), meetingRoomId])
 
   const handleSendChat = (e: React.FormEvent) => {
     e.preventDefault()

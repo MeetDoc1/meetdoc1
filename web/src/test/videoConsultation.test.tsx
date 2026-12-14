@@ -8,8 +8,20 @@ import { clearIceConfigCache, fetchIceConfiguration, getFallbackIceResolution } 
 import { DoctorAppointments } from '../pages/doctor/DoctorAppointments'
 import { DoctorConsultation } from '../pages/doctor/DoctorConsultation'
 import { DoctorDashboard } from '../pages/doctor/DoctorDashboard'
+import { DoctorSchedule } from '../pages/doctor/DoctorSchedule'
 import { PatientAppointments } from '../pages/patient/PatientAppointments'
 import { PatientDashboard } from '../pages/patient/PatientDashboard'
+import { AdminCallRecords } from '../pages/admin/AdminCallRecords'
+import {
+  canDoctorEnterCall,
+  canPatientEnterCall,
+  resolveEffectiveAppointmentStatus,
+} from '../utils/callEligibility'
+import {
+  describePresentParticipants,
+  formatElapsedSeconds,
+  getNextScreenshotDelayMs,
+} from '../utils/callScreenshot'
 import type { Appointment, MedicalRecordItem } from '../types/models'
 
 const { channelBroadcastMock, channelTrackMock, removeChannelMock } = vi.hoisted(() => ({
@@ -82,7 +94,7 @@ function makeApt(overrides: Partial<Appointment> = {}): Appointment {
     doctorNameBn: 'ডা. নাদিয়া ইসলাম',
     doctorSpecialty: 'Cardiology',
     doctorSpecialtyBn: 'হৃদরোগ',
-    date: '2099-05-10',
+    date: '2026-05-10',
     time: '10:00',
     durationMinutes: 20,
     consultationFee: 1000,
@@ -318,13 +330,18 @@ describe('Video Consultation Room (WebRTC + Jitsi Fallback & Portal Integration)
     const paidLiveApt = makeApt({
       id: 'apt-live',
       customId: 'APT-LIVE',
+      date: '2026-05-10',
+      time: '10:00',
       status: 'IN_PROGRESS',
+      doctorInCall: true,
       paymentStatus: 'PAID',
       meetingRoomId: 'room-live-99',
     })
     const unpaidApt = makeApt({
       id: 'apt-unpaid',
       customId: 'APT-UNPAID',
+      date: '2099-05-10',
+      time: '10:00',
       status: 'UPCOMING',
       paymentStatus: 'PENDING',
       paymentExpiresAt: new Date(Date.now() + 20 * 60 * 1000).toISOString(),
@@ -411,17 +428,39 @@ describe('Video Consultation Room (WebRTC + Jitsi Fallback & Portal Integration)
     expect(await screen.findAllByRole('dialog', { name: /Video Consultation with Dr\. Nadia Islam/i })).toHaveLength(2)
   })
 
-  it('Consult Now starts consultation immediately regardless of scheduled timing and auto-opens video room via ?autostart=1', async () => {
-    const updateAppointmentStatusMock = vi.fn().mockResolvedValue({ success: true })
+  it('gates doctor & patient calls before scheduled start, locks patient if missed without doctor, keeps IN_PROGRESS alive, and blocks re-entry when callClosed', async () => {
+    const enterConsultationCallMock = vi.fn().mockResolvedValue({ success: true })
     const farFutureApt = makeApt({
       id: 'apt-future-1',
       customId: 'APT-9999',
       date: '2099-12-31',
-      time: '11:30 PM',
+      time: '23:30',
       status: 'UPCOMING',
       meetingRoomId: 'room-future-1',
     })
 
+    // 1. Canonical helper checks (Asia/Dhaka UTC+6)
+    const arrivedApt = makeApt({ id: 'apt-arr', date: '2026-12-14', time: '16:40', status: 'UPCOMING' })
+    const beforeMs = new Date('2026-12-14T16:35:00+06:00').getTime()
+    const exactStartMs = new Date('2026-12-14T16:40:00+06:00').getTime()
+    const afterEndMs = new Date('2026-12-14T17:05:00+06:00').getTime()
+
+    expect(canPatientEnterCall(arrivedApt, beforeMs)).toBe(false)
+    expect(canDoctorEnterCall(arrivedApt, beforeMs)).toBe(false)
+    expect(canPatientEnterCall(arrivedApt, exactStartMs)).toBe(true)
+    expect(canDoctorEnterCall(arrivedApt, exactStartMs)).toBe(true)
+    expect(canPatientEnterCall(arrivedApt, afterEndMs)).toBe(false)
+    expect(canDoctorEnterCall(arrivedApt, afterEndMs)).toBe(true)
+
+    const inProgressApt = { ...arrivedApt, status: 'IN_PROGRESS' as const }
+    expect(canPatientEnterCall(inProgressApt, afterEndMs)).toBe(true)
+    expect(canDoctorEnterCall(inProgressApt, afterEndMs)).toBe(true)
+
+    const closedApt = { ...inProgressApt, callClosed: true }
+    expect(canPatientEnterCall(closedApt, afterEndMs)).toBe(false)
+    expect(canDoctorEnterCall(closedApt, afterEndMs)).toBe(false)
+
+    // 2. DoctorDashboard & DoctorAppointments disable call button before scheduled time
     mockedUseApp.mockReturnValue({
       currentDoctor: {
         id: 'doc-1',
@@ -437,7 +476,8 @@ describe('Video Consultation Room (WebRTC + Jitsi Fallback & Portal Integration)
       transactions: [],
       patients: [],
       medicalRecords: [],
-      updateAppointmentStatus: updateAppointmentStatusMock,
+      updateAppointmentStatus: vi.fn(),
+      enterConsultationCall: enterConsultationCallMock,
     } as unknown as ReturnType<typeof useApp>)
 
     const { unmount } = render(
@@ -448,16 +488,41 @@ describe('Video Consultation Room (WebRTC + Jitsi Fallback & Portal Integration)
       </MemoryRouter>
     )
 
-    const dashConsultButtons = screen.getAllByRole('button', { name: /Consult Now/i })
-    expect(dashConsultButtons.length).toBeGreaterThanOrEqual(2)
-    fireEvent.click(dashConsultButtons[0])
+    const futureDashBtns = screen.getAllByRole('button', { name: /Starts at 23:30/i })
+    expect(futureDashBtns.length).toBeGreaterThanOrEqual(2)
+    futureDashBtns.forEach((btn) => expect(btn).toBeDisabled())
+    unmount()
 
-    await waitFor(() => {
-      expect(updateAppointmentStatusMock).toHaveBeenCalledWith('apt-future-1', 'IN_PROGRESS')
+    // 3. Once appointment time arrives, DoctorAppointments starts call via enterConsultationCall
+    const dhakaNow = new Date(Date.now() + 6 * 60 * 60 * 1000 - 5 * 60 * 1000)
+    const dhakaDate = dhakaNow.toISOString().slice(0, 10)
+    const dhakaTime = dhakaNow.toISOString().slice(11, 16)
+    const arrivedDocApt = makeApt({
+      id: 'apt-ready-1',
+      customId: 'APT-7777',
+      date: dhakaDate,
+      time: dhakaTime,
+      status: 'UPCOMING',
+      meetingRoomId: 'room-ready-1',
     })
 
-    unmount()
-    updateAppointmentStatusMock.mockClear()
+    mockedUseApp.mockReturnValue({
+      currentDoctor: {
+        id: 'doc-1',
+        name: 'Dr. Nadia Islam',
+        nameBn: 'ডা. নাদিয়া ইসলাম',
+        specialty: 'Cardiology',
+        specialtyBn: 'কার্ডিওলজি',
+      },
+      appointments: [arrivedDocApt],
+      blackoutDates: [],
+      schedule: [],
+      transactions: [],
+      patients: [],
+      medicalRecords: [],
+      updateAppointmentStatus: vi.fn().mockResolvedValue({ success: true }),
+      enterConsultationCall: enterConsultationCallMock,
+    } as unknown as ReturnType<typeof useApp>)
 
     const { unmount: unmountApts } = render(
       <MemoryRouter>
@@ -467,41 +532,75 @@ describe('Video Consultation Room (WebRTC + Jitsi Fallback & Portal Integration)
       </MemoryRouter>
     )
 
-    const aptConsultBtn = screen.getByRole('button', { name: /Consult Now/i })
-    expect(aptConsultBtn).toBeEnabled()
-    fireEvent.click(aptConsultBtn)
+    const startCallBtn = screen.getByRole('button', { name: /Start Call/i })
+    expect(startCallBtn).toBeEnabled()
+    fireEvent.click(startCallBtn)
 
     await waitFor(() => {
-      expect(updateAppointmentStatusMock).toHaveBeenCalledWith('apt-future-1', 'IN_PROGRESS')
+      expect(enterConsultationCallMock).toHaveBeenCalledWith('apt-ready-1', 'doctor')
     })
-
     unmountApts()
-    updateAppointmentStatusMock.mockClear()
 
+    // 4. DoctorSchedule renders Matrix first, then Consultation Calendar, then Blackout Dates
     mockedUseApp.mockReturnValue({
       currentDoctor: { id: 'doc-1', name: 'Dr. Nadia Islam' },
-      appointments: [farFutureApt],
-      medicalRecords: [],
-      saveClinicalNotes: vi.fn().mockResolvedValue({ success: true }),
-      completeConsultation: vi.fn().mockResolvedValue({ success: true }),
-      updateAppointmentStatus: updateAppointmentStatusMock,
-      getMedicalRecordDownloadUrl: vi.fn().mockResolvedValue(null),
-      addToast: vi.fn(),
+      appointments: [arrivedDocApt],
+      schedule: [],
+      blackoutDates: [],
+      updateSchedule: vi.fn(),
+      addBlackoutDate: vi.fn(),
+      removeBlackoutDate: vi.fn(),
     } as unknown as ReturnType<typeof useApp>)
 
     render(
-      <MemoryRouter initialEntries={['/doctor/consultations?appointmentId=apt-future-1&autostart=1']}>
+      <MemoryRouter>
         <LanguageProvider>
-          <DoctorConsultation />
+          <DoctorSchedule />
         </LanguageProvider>
       </MemoryRouter>
     )
 
-    await waitFor(() => {
-      expect(updateAppointmentStatusMock).toHaveBeenCalledWith('apt-future-1', 'IN_PROGRESS')
+    const matrixHeading = screen.getByText('Weekly Recurring Availability Matrix')
+    const calendarHeading = screen.getByText('Consultation Calendar')
+    const blackoutHeading = screen.getByText('Blackout Dates & Leave Manager')
+    expect(matrixHeading.compareDocumentPosition(calendarHeading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(calendarHeading.compareDocumentPosition(blackoutHeading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+
+    // 5. Past unstarted UPCOMING -> NO_SHOW and past ended IN_PROGRESS -> COMPLETED
+    const pastUnstarted = makeApt({
+      id: 'apt-nov',
+      date: '2026-11-26',
+      time: '10:00',
+      status: 'UPCOMING',
     })
-    expect(await screen.findByText(/Anisur Rahman · APT-9999/i)).toBeInTheDocument()
-    expect(screen.getByText('Waiting for Patient...')).toBeInTheDocument()
+    const pastOccurred = makeApt({
+      id: 'apt-past-live',
+      date: '2026-12-14',
+      time: '10:00',
+      status: 'IN_PROGRESS',
+    })
+    const activeOngoing = makeApt({
+      id: 'apt-active-live',
+      date: '2026-12-14',
+      time: '16:40',
+      status: 'IN_PROGRESS',
+      doctorInCall: true,
+      callLastHeartbeatAt: '2026-12-14T17:14:00+06:00',
+    })
+    const staleHeartbeat = makeApt({
+      id: 'apt-stale-live',
+      date: '2026-12-14',
+      time: '16:40',
+      status: 'IN_PROGRESS',
+      doctorInCall: true,
+      doctorEverJoined: true,
+      callLastHeartbeatAt: '2026-12-14T17:10:00+06:00',
+    })
+    const checkNowMs = new Date('2026-12-14T17:15:00+06:00').getTime()
+    expect(resolveEffectiveAppointmentStatus(pastUnstarted, checkNowMs)).toBe('NO_SHOW')
+    expect(resolveEffectiveAppointmentStatus(pastOccurred, checkNowMs)).toBe('COMPLETED')
+    expect(resolveEffectiveAppointmentStatus(activeOngoing, checkNowMs)).toBe('IN_PROGRESS')
+    expect(resolveEffectiveAppointmentStatus(staleHeartbeat, checkNowMs)).toBe('COMPLETED')
   })
 
   it('resolves free cross-network TURN/STUN servers from backend or falls back to OpenRelay TURN cleanly', async () => {
@@ -555,5 +654,89 @@ describe('Video Consultation Room (WebRTC + Jitsi Fallback & Portal Integration)
         value: prevLocation,
       })
     }
+  })
+
+  it('formats randomized screenshot intervals, participants, and filters AdminCallRecords by Meeting ID & Date', async () => {
+    expect(formatElapsedSeconds(80)).toBe('01:20')
+    expect(formatElapsedSeconds(166)).toBe('02:46')
+    expect(formatElapsedSeconds(181)).toBe('03:01')
+    expect(getNextScreenshotDelayMs(true, () => 0)).toBe(15_000)
+    expect(getNextScreenshotDelayMs(false, () => 0.5)).toBeGreaterThanOrEqual(18_000)
+    expect(getNextScreenshotDelayMs(false, () => 0.99)).toBeLessThanOrEqual(60_000)
+    expect(describePresentParticipants(true, true, 'Dr. Rahim', 'Najmus')).toContain('Dr. Rahim')
+
+    const purgeMock = vi.fn().mockResolvedValue(0)
+    const getUrlMock = vi.fn().mockResolvedValue('https://example.com/mock-shot.jpg')
+
+    vi.mocked(useApp).mockReturnValue({
+      purgeExpiredCallScreenshots: purgeMock,
+      getCallScreenshotUrl: getUrlMock,
+      refreshAllData: vi.fn().mockResolvedValue(undefined),
+      callScreenshots: [
+        {
+          id: 'shot-1',
+          appointmentId: 'apt-rahim-1',
+          meetingRoomId: 'meetdoc-rahim-9231',
+          appointmentCustomId: 'APT-9231',
+          doctorName: 'Dr. Rahim Ahmed',
+          patientName: 'Najmus Sakib',
+          capturedByRole: 'doctor',
+          presentParticipants: 'Doctor (Dr. Rahim Ahmed) & Patient (Najmus Sakib)',
+          doctorPresent: true,
+          patientPresent: true,
+          elapsedSeconds: 80,
+          storagePath: 'meetdoc-rahim-9231/2026-12-14/1_doc.jpg',
+          captureSource: 'JITSI_CALL_SNAPSHOT',
+          capturedDate: '2026-12-14',
+          capturedAt: '2026-12-14T10:41:20Z',
+          expiresAt: '2026-12-21T10:41:20Z',
+        },
+        {
+          id: 'shot-2',
+          appointmentId: 'apt-other-2',
+          meetingRoomId: 'meetdoc-other-5500',
+          appointmentCustomId: 'APT-5500',
+          doctorName: 'Dr. Ayesha',
+          patientName: 'Tariq Hasan',
+          capturedByRole: 'patient',
+          presentParticipants: 'Patient only (Tariq Hasan)',
+          doctorPresent: false,
+          patientPresent: true,
+          elapsedSeconds: 166,
+          storagePath: 'meetdoc-other-5500/2026-12-13/2_pat.jpg',
+          captureSource: 'WEBRTC_VIDEO_FRAME',
+          capturedDate: '2026-12-13',
+          capturedAt: '2026-12-13T09:02:46Z',
+          expiresAt: '2026-12-20T09:02:46Z',
+        },
+      ],
+    } as unknown as ReturnType<typeof useApp>)
+
+    render(
+      <MemoryRouter>
+        <AdminCallRecords />
+      </MemoryRouter>
+    )
+
+    expect(screen.getByText(/7-Day Storage Retention/i)).toBeInTheDocument()
+    expect(screen.getByText(/Meeting ID: meetdoc-rahim-9231/i)).toBeInTheDocument()
+    expect(screen.getByText(/Meeting ID: meetdoc-other-5500/i)).toBeInTheDocument()
+    expect(screen.getByText(/Elapsed: 01:20/i)).toBeInTheDocument()
+    expect(screen.getByText(/Elapsed: 02:46/i)).toBeInTheDocument()
+    await waitFor(() => expect(purgeMock).toHaveBeenCalled())
+
+    // Search by Meeting ID filters down cleanly
+    fireEvent.change(
+      screen.getByPlaceholderText(/Search Meeting ID/i),
+      { target: { value: 'meetdoc-rahim-9231' } }
+    )
+    expect(screen.getByText(/Meeting ID: meetdoc-rahim-9231/i)).toBeInTheDocument()
+    expect(screen.queryByText(/Meeting ID: meetdoc-other-5500/i)).toBeNull()
+
+    // Clear search, then filter by date
+    fireEvent.change(screen.getByPlaceholderText(/Search Meeting ID/i), { target: { value: '' } })
+    fireEvent.change(screen.getByLabelText(/Filter by date/i), { target: { value: '2026-12-13' } })
+    expect(screen.getByText(/Meeting ID: meetdoc-other-5500/i)).toBeInTheDocument()
+    expect(screen.queryByText(/Meeting ID: meetdoc-rahim-9231/i)).toBeNull()
   })
 })

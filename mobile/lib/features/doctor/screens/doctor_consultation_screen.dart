@@ -224,23 +224,34 @@ class _DoctorConsultationScreenState extends State<DoctorConsultationScreen> wit
                       const SizedBox(height: 16),
                       FilledButton.icon(
                         icon: const Icon(Icons.video_call_rounded),
-                        label: const Text('Open Jitsi Video Room'),
+                        label: Text(
+                          apt.callClosed
+                              ? 'Call Ended'
+                              : widget.state.canDoctorJoinCall(apt)
+                                  ? 'Open Jitsi Video Room'
+                                  : 'Starts at ${apt.time}',
+                        ),
                         style: FilledButton.styleFrom(
                           backgroundColor: AppColors.primary,
                         ),
-                        onPressed: () {
-                          Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) => ConsultationRoomView(
-                                appointment: apt,
-                                role: 'doctor',
-                                localDisplayName: widget.state.currentDoctor.name,
-                                localEmail: widget.state.currentDoctor.email,
-                              ),
-                            ),
-                          );
-                        },
+                        onPressed: widget.state.canDoctorJoinCall(apt)
+                            ? () {
+                                Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (_) => ConsultationRoomView(
+                                      appointment: apt,
+                                      role: 'doctor',
+                                      state: widget.state,
+                                      localDisplayName:
+                                          widget.state.currentDoctor.name,
+                                      localEmail:
+                                          widget.state.currentDoctor.email,
+                                    ),
+                                  ),
+                                );
+                              }
+                            : null,
                       ),
                     ],
                   ),

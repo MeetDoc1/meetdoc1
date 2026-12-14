@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -69,6 +70,7 @@ class AppState extends ChangeNotifier {
   List<AuditSession> _auditSessions = [];
   List<AuditLogItem> _auditLogs = [];
   List<MedicalRecordItem> _medicalRecords = [];
+  List<CallScreenshotRecord> _callScreenshots = [];
 
   AppState({DateTime Function()? nowProvider})
     : _nowProvider = nowProvider ?? SupabaseConfig.clinicNow {
@@ -325,6 +327,7 @@ class AppState extends ChangeNotifier {
   List<AuditSession> get auditSessions => _auditSessions;
   List<AuditLogItem> get auditLogs => _auditLogs;
   List<MedicalRecordItem> get medicalRecords => _medicalRecords;
+  List<CallScreenshotRecord> get callScreenshots => _callScreenshots;
 
   PatientProfile get currentPatient {
     if (_authUserId != null) {
@@ -972,13 +975,100 @@ class AppState extends ChangeNotifier {
           )
           .toList();
 
-      // 6. Appointments (RLS scoped, preserves real UUID in id!)
+      // 6. Reconcile past-due appointments (COMPLETED / NO_SHOW) before fetching
+      try {
+        await client.rpc('reconcile_past_appointments');
+      } catch (_) {
+        // Safe before Migration 23 is applied
+      }
+
+      // 6b. Appointments (RLS scoped, preserves real UUID in id!)
       final aptRows = await client
           .from('appointments')
           .select(
             '*, patients(id, custom_id, profiles(full_name, full_name_bn, phone)), doctors(id, custom_id, specialty, specialty_bn, profiles(full_name, full_name_bn))',
           )
           .order('appointment_date', ascending: false);
+
+      _appointments = (aptRows as List).map((raw) {
+        final row = Map<String, dynamic>.from(raw as Map);
+        final pat = row['patients'] as Map?;
+        final patProf = pat?['profiles'] as Map?;
+        final doc = row['doctors'] as Map?;
+        final docProf = doc?['profiles'] as Map?;
+        final rx = row['prescription'] is Map
+            ? DigitalPrescription.fromJson(
+                Map<String, dynamic>.from(row['prescription'] as Map),
+              )
+            : null;
+        return Appointment(
+          id: row['id'].toString(),
+          customId: row['custom_id']?.toString(),
+          patientId: row['patient_id'].toString(),
+          patientCustomId: pat?['custom_id']?.toString(),
+          patientName: patProf?['full_name']?.toString() ?? 'Patient',
+          patientNameBn:
+              patProf?['full_name_bn']?.toString() ??
+              patProf?['full_name']?.toString() ??
+              'রোগী',
+          patientPhone: patProf?['phone']?.toString() ?? '',
+          doctorId: row['doctor_id'].toString(),
+          doctorCustomId: doc?['custom_id']?.toString(),
+          doctorName: docProf?['full_name']?.toString() ?? 'Doctor',
+          doctorNameBn:
+              docProf?['full_name_bn']?.toString() ??
+              docProf?['full_name']?.toString() ??
+              'ডাক্তার',
+          doctorSpecialty: normalizeSpecialtyName(doc?['specialty']?.toString()),
+          doctorSpecialtyBn: normalizeSpecialtyNameBn(
+            doc?['specialty']?.toString(),
+            doc?['specialty_bn']?.toString(),
+          ),
+          date: row['appointment_date']?.toString() ?? '',
+          time: (row['start_time']?.toString() ?? '10:00')
+              .padRight(5)
+              .substring(0, 5),
+          durationMinutes: (row['duration_minutes'] as num?)?.toInt() ?? 20,
+          consultationFee: (row['consultation_fee'] as num?)?.toInt() ?? 0,
+          doctorShare: (row['doctor_share'] as num?)?.toInt() ?? 0,
+          platformFee: (row['platform_fee'] as num?)?.toInt() ?? 0,
+          reschedulingFee: (row['rescheduling_fee'] as num?)?.toInt() ?? 0,
+          status: row['status']?.toString() ?? 'UPCOMING',
+          paymentStatus: row['payment_status']?.toString() ?? 'PENDING',
+          reasonForVisit: row['reason_for_visit']?.toString() ?? '',
+          symptoms:
+              (row['symptoms'] as List?)?.map((e) => e.toString()).toList() ??
+              [],
+          notes: row['clinical_notes']?.toString(),
+          prescription: rx,
+          meetingRoomId: row['meeting_room_id']?.toString() ?? '',
+          doctorInCall: row['doctor_in_call'] == true,
+          patientInCall: row['patient_in_call'] == true,
+          doctorEverJoined: row['doctor_ever_joined'] == true,
+          patientEverJoined: row['patient_ever_joined'] == true,
+          callClosed: row['call_closed'] == true,
+          callLastHeartbeatAt: row['call_last_heartbeat_at'] != null
+              ? DateTime.tryParse(
+                  row['call_last_heartbeat_at'].toString(),
+                )?.toUtc()
+              : null,
+          callStartedAt: row['call_started_at'] != null
+              ? DateTime.tryParse(
+                  row['call_started_at'].toString(),
+                )?.toUtc()
+              : null,
+          isDelayed: row['is_delayed'] == true,
+          delayMinutes: (row['delay_minutes'] as num?)?.toInt() ?? 0,
+          delayReason: row['delay_reason']?.toString(),
+          cancellationReason: row['cancellation_reason']?.toString(),
+          cancelledAt: row['cancelled_at']?.toString(),
+          createdAt: (row['created_at']?.toString() ?? '')
+              .replaceAll('T', ' ')
+              .padRight(16)
+              .substring(0, 16),
+        );
+      }).toList();
+=======
       _appointments = (aptRows as List)
           .map(
             (raw) => SupabaseMappers.mapAppointment(
@@ -986,6 +1076,7 @@ class AppState extends ChangeNotifier {
             ),
           )
           .toList();
+
 
       // 7. Payments & Refunds
       final txnRows = await client
@@ -1093,9 +1184,29 @@ class AppState extends ChangeNotifier {
           debugPrint('[Supabase Mobile] doctor_applications load notice: $e');
           _doctorApplications = [];
         }
+
+        try {
+          final csRows = await client
+              .from('call_screenshots')
+              .select('*')
+              .gt('expires_at', DateTime.now().toUtc().toIso8601String())
+              .order('captured_at', ascending: false)
+              .limit(300);
+          _callScreenshots = (csRows as List)
+              .map(
+                (raw) => CallScreenshotRecord.fromJson(
+                  Map<String, dynamic>.from(raw as Map),
+                ),
+              )
+              .toList();
+        } catch (e) {
+          debugPrint('[Supabase Mobile] call_screenshots load notice: $e');
+          _callScreenshots = [];
+        }
       } else {
         _auditLogs = [];
         _doctorApplications = [];
+        _callScreenshots = [];
       }
     } catch (e) {
       _errorMessage = 'Supabase sync failed: $e';
@@ -1399,13 +1510,24 @@ class AppState extends ChangeNotifier {
   }
 
   /// Transitions an active appointment to IN_PROGRESS on the server before entry.
-  /// Preserves an existing IN_PROGRESS status and rejects terminal statuses.
-  /// When [forceImmediate] is true, doctors can override timing gates immediately
-  /// (for emergency care or live testing).
+  /// Doctor can enter only once the scheduled appointment start time has arrived
+  /// and while the call has not been closed after both participants exited.
   Future<ActionResult> startConsultation(
     Appointment appointment, {
     bool forceImmediate = false,
   }) async {
+    if (appointment.callClosed) {
+      return const ActionResult(
+        success: false,
+        error: 'Video call ended after both participants exited and cannot be re-entered.',
+      );
+    }
+    if (!canDoctorJoinCall(appointment)) {
+      return ActionResult(
+        success: false,
+        error: 'Consultation can only be started once the appointment time (${appointment.time}) arrives.',
+      );
+    }
     if (appointment.status == 'IN_PROGRESS') {
       return const ActionResult(success: true);
     }
@@ -1416,13 +1538,187 @@ class AppState extends ChangeNotifier {
         error: 'Cannot start consultation for status ${appointment.status}.',
       );
     }
-    if (!forceImmediate && !canDoctorJoinCall(appointment)) {
-      return const ActionResult(
-        success: false,
-        error: 'Consultation can only be started from 10 minutes before start until slot end.',
-      );
-    }
     return updateAppointmentStatus(appointment.id, 'IN_PROGRESS');
+  }
+
+  Future<ActionResult> enterConsultationCall(
+    String appointmentId,
+    String role,
+  ) async {
+    if (!SupabaseConfig.isConfigured) {
+      return const ActionResult(success: true);
+    }
+    try {
+      await SupabaseConfig.client.rpc(
+        'enter_consultation_call',
+        params: {'p_appointment_id': appointmentId, 'p_role': role},
+      );
+      await refreshAllData();
+      return const ActionResult(success: true);
+    } on PostgrestException catch (e) {
+      return ActionResult(success: false, error: e.message);
+    } catch (e) {
+      return ActionResult(success: false, error: e.toString());
+    }
+  }
+
+  Future<void> heartbeatConsultationCall(
+    String appointmentId,
+    String role,
+  ) async {
+    if (!SupabaseConfig.isConfigured) return;
+    try {
+      await SupabaseConfig.client.rpc(
+        'heartbeat_consultation_call',
+        params: {'p_appointment_id': appointmentId, 'p_role': role},
+      );
+    } catch (_) {
+      // Best-effort heartbeat; server reconciler treats missing heartbeats after 3m as ended.
+    }
+  }
+
+  Future<ActionResult> leaveConsultationCall(
+    String appointmentId,
+    String role,
+  ) async {
+    if (!SupabaseConfig.isConfigured) {
+      return const ActionResult(success: true);
+    }
+    try {
+      await SupabaseConfig.client.rpc(
+        'leave_consultation_call',
+        params: {'p_appointment_id': appointmentId, 'p_role': role},
+      );
+      await refreshAllData();
+      return const ActionResult(success: true);
+    } on PostgrestException catch (e) {
+      return ActionResult(success: false, error: e.message);
+    } catch (e) {
+      return ActionResult(success: false, error: e.toString());
+    }
+  }
+
+  Future<ActionResult> uploadCallScreenshot({
+    required Appointment appointment,
+    required String capturedByRole,
+    required bool doctorPresent,
+    required bool patientPresent,
+    required int elapsedSeconds,
+    required String captureSource,
+    required Uint8List jpgBytes,
+  }) async {
+    if (!SupabaseConfig.isConfigured || _authUserId == null) {
+      return const ActionResult(success: false, error: 'Supabase auth required.');
+    }
+    String? storagePath;
+    try {
+      final dateIso = SupabaseConfig.clinicDateIso();
+      final rand = Random().nextInt(999999).toString().padLeft(6, '0');
+      storagePath =
+          '${appointment.meetingRoomId}/$dateIso/${DateTime.now().millisecondsSinceEpoch}_${capturedByRole}_$rand.jpg';
+
+      await SupabaseConfig.client.storage
+          .from('call_screenshots')
+          .uploadBinary(
+            storagePath,
+            jpgBytes,
+            fileOptions: const FileOptions(
+              contentType: 'image/jpeg',
+              upsert: false,
+            ),
+          );
+
+      final presentText = describePresentParticipants(
+        doctorPresent: doctorPresent,
+        patientPresent: patientPresent,
+        doctorName: appointment.doctorName,
+        patientName: appointment.patientName,
+      );
+
+      await SupabaseConfig.client.from('call_screenshots').insert({
+        'appointment_id': appointment.id,
+        'meeting_room_id': appointment.meetingRoomId,
+        'appointment_custom_id': appointment.customId,
+        'doctor_name': appointment.doctorName,
+        'patient_name': appointment.patientName,
+        'captured_by_role': capturedByRole,
+        'captured_by_user_id': _authUserId,
+        'present_participants': presentText,
+        'doctor_present': doctorPresent,
+        'patient_present': patientPresent,
+        'elapsed_seconds': elapsedSeconds < 0 ? 0 : elapsedSeconds,
+        'storage_path': storagePath,
+        'capture_source': captureSource,
+        'captured_date': dateIso,
+      });
+
+      return const ActionResult(success: true);
+    } catch (e) {
+      if (storagePath != null) {
+        await SupabaseConfig.client.storage
+            .from('call_screenshots')
+            .remove([storagePath])
+            .catchError((_) => <FileObject>[]);
+      }
+      return ActionResult(success: false, error: e.toString());
+    }
+  }
+
+  Future<String?> createCallScreenshotSignedUrl(String storagePath) async {
+    if (!SupabaseConfig.isConfigured || storagePath.isEmpty) return null;
+    try {
+      return await SupabaseConfig.client.storage
+          .from('call_screenshots')
+          .createSignedUrl(storagePath, 300);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<int> purgeExpiredCallScreenshots() async {
+    if (!SupabaseConfig.isConfigured || _currentRole != 'admin') return 0;
+    try {
+      final res = await SupabaseConfig.client.functions.invoke(
+        'purge-expired-call-screenshots',
+      );
+      final data = res.data;
+      if (data is Map && data['deleted'] is num) {
+        final count = (data['deleted'] as num).toInt();
+        if (count > 0) await refreshAllData();
+        return count;
+      }
+    } catch (_) {
+      // Fallback to RPC + Storage remove
+    }
+    try {
+      final expired = await SupabaseConfig.client.rpc(
+        'list_expired_call_screenshots',
+        params: {'p_limit': 200},
+      );
+      if (expired is! List || expired.isEmpty) return 0;
+      final rows = expired
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList();
+      final paths = rows
+          .map((r) => r['storage_path']?.toString() ?? '')
+          .where((p) => p.isNotEmpty)
+          .toList();
+      if (paths.isNotEmpty) {
+        await SupabaseConfig.client.storage
+            .from('call_screenshots')
+            .remove(paths);
+      }
+      final ids = rows.map((r) => r['id'].toString()).toList();
+      final deleted = await SupabaseConfig.client.rpc(
+        'delete_expired_call_screenshot_rows',
+        params: {'p_ids': ids},
+      );
+      await refreshAllData();
+      return (deleted as num?)?.toInt() ?? rows.length;
+    } catch (_) {
+      return 0;
+    }
   }
 
   // --- 4b. Update Appointment Status ---
@@ -2107,6 +2403,9 @@ class AppState extends ChangeNotifier {
     }
     notifyListeners();
   }
+
+  /// Canonical current Asia/Dhaka clinic time (overridable in tests via nowProvider).
+  DateTime get clinicNow => _nowProvider();
 
   /// Patient call eligibility using canonical Asia/Dhaka clinic time.
   bool canJoinCall(Appointment appointment) =>

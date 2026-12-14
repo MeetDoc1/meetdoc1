@@ -290,6 +290,7 @@ export interface TranslationSchema {
     financialLedger: string
     reviewsDisputes: string
     auditSessions: string
+    callRecords: string
     analyticsReports: string
     rolePatient: string
     roleDoctor: string

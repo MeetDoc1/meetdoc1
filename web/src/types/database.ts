@@ -259,6 +259,13 @@ export interface DbAppointmentRow {
   clinical_notes: string | null
   prescription: DbPrescription | null
   meeting_room_id: string
+  doctor_in_call?: boolean
+  patient_in_call?: boolean
+  doctor_ever_joined?: boolean
+  patient_ever_joined?: boolean
+  call_closed?: boolean
+  call_last_heartbeat_at?: string | null
+  call_started_at?: string | null
   is_delayed: boolean
   delay_minutes: number
   delay_reason: string | null
@@ -402,6 +409,26 @@ export interface DbAuditSessionRow {
   encryption: string
   created_at: string
   appointments?: { custom_id: string | null } | null
+}
+
+export interface DbCallScreenshotRow {
+  id: string
+  appointment_id: string
+  meeting_room_id: string
+  appointment_custom_id: string | null
+  doctor_name: string
+  patient_name: string
+  captured_by_role: 'doctor' | 'patient'
+  captured_by_user_id: string
+  present_participants: string
+  doctor_present: boolean
+  patient_present: boolean
+  elapsed_seconds: number
+  storage_path: string
+  capture_source: string
+  captured_date: string
+  captured_at: string
+  expires_at: string
 }
 
 export interface DbDoctorApplicationRow {

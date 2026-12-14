@@ -9,6 +9,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../core/supabase/supabase_config.dart';
 import '../../core/theme/app_theme.dart';
 import '../../models/models.dart';
+import '../../state/app_state.dart';
 
 /// Normalizes [meetingRoomId] identically to the web portal's
 /// `normalizeJitsiRoomName` so doctor (web) and patient (mobile) enter the exact
@@ -45,6 +46,7 @@ enum _JitsiCallStatus { idle, connecting, live, ended, error }
 class ConsultationRoomView extends StatefulWidget {
   final Appointment appointment;
   final String role; // 'patient' | 'doctor'
+  final AppState? state;
   final String? localDisplayName;
   final String? localEmail;
   final bool autoJoin;
@@ -53,6 +55,7 @@ class ConsultationRoomView extends StatefulWidget {
     super.key,
     required this.appointment,
     required this.role,
+    this.state,
     this.localDisplayName,
     this.localEmail,
     this.autoJoin = true,
@@ -63,15 +66,22 @@ class ConsultationRoomView extends StatefulWidget {
 }
 
 class _ConsultationRoomViewState extends State<ConsultationRoomView> {
+  static const _snapshotChannel = MethodChannel('meetdoc/call_snapshot');
+
   final _jitsiMeetPlugin = JitsiMeet();
 
   bool _isMuted = false;
   bool _isVideoOff = false;
   int _callSeconds = 0;
   Timer? _timer;
+  Timer? _heartbeatTimer;
+  Timer? _screenshotTimer;
+  DateTime? _enteredUtc;
   _JitsiCallStatus _status = _JitsiCallStatus.idle;
   String? _statusDetail;
   bool _joiningInFlight = false;
+  bool _enteredAttendance = false;
+  bool _leftAttendance = false;
 
   String get _roomSlug =>
       normalizeJitsiRoomName(widget.appointment.meetingRoomId);
@@ -108,7 +118,145 @@ class _ConsultationRoomViewState extends State<ConsultationRoomView> {
   @override
   void dispose() {
     _timer?.cancel();
+    _heartbeatTimer?.cancel();
+    _screenshotTimer?.cancel();
+    if (_enteredAttendance && !_leftAttendance) {
+      _leftAttendance = true;
+      unawaited(
+        widget.state?.leaveConsultationCall(widget.appointment.id, widget.role) ??
+            Future.value(),
+      );
+    }
     super.dispose();
+  }
+
+  Future<bool> _markEnteredAttendance() async {
+    if (_enteredAttendance) return true;
+    final state = widget.state;
+    if (state == null) {
+      _enteredAttendance = true;
+      return true;
+    }
+    final res = await state.enterConsultationCall(
+      widget.appointment.id,
+      widget.role,
+    );
+    if (!res.success) {
+      if (mounted) {
+        setState(() {
+          _joiningInFlight = false;
+          _status = _JitsiCallStatus.error;
+          _statusDetail = res.error ?? 'Unable to enter video consultation.';
+        });
+      }
+      return false;
+    }
+    _enteredAttendance = true;
+    _leftAttendance = false;
+    _enteredUtc ??= DateTime.now().toUtc();
+    _startHeartbeat();
+    _scheduleNextScreenshot(isFirst: true);
+    return true;
+  }
+
+  void _startHeartbeat() {
+    _heartbeatTimer?.cancel();
+    if (widget.state == null) return;
+    _heartbeatTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+      unawaited(
+        widget.state!.heartbeatConsultationCall(
+          widget.appointment.id,
+          widget.role,
+        ),
+      );
+    });
+  }
+
+  void _stopHeartbeat() {
+    _heartbeatTimer?.cancel();
+    _heartbeatTimer = null;
+  }
+
+  void _scheduleNextScreenshot({bool isFirst = false}) {
+    _screenshotTimer?.cancel();
+    if (widget.state == null || !_enteredAttendance || _leftAttendance) return;
+    final delay = getNextScreenshotDelay(isFirst: isFirst);
+    _screenshotTimer = Timer(delay, () async {
+      await _captureAndUploadRandomScreenshot();
+      if (_enteredAttendance && !_leftAttendance) {
+        _scheduleNextScreenshot(isFirst: false);
+      }
+    });
+  }
+
+  Future<void> _captureAndUploadRandomScreenshot() async {
+    final state = widget.state;
+    if (state == null || !_enteredAttendance || _leftAttendance) return;
+
+    Appointment currentApt = widget.appointment;
+    for (final a in state.appointments) {
+      if (a.id == widget.appointment.id) {
+        currentApt = a;
+        break;
+      }
+    }
+
+    final doctorPresent =
+        currentApt.doctorInCall || widget.role == 'doctor';
+    final patientPresent =
+        currentApt.patientInCall || widget.role == 'patient';
+    final baseUtc =
+        currentApt.callStartedAt ?? _enteredUtc ?? DateTime.now().toUtc();
+    final elapsedSeconds = DateTime.now()
+        .toUtc()
+        .difference(baseUtc)
+        .inSeconds
+        .clamp(0, 86400);
+    final clinicTs = SupabaseConfig.clinicNow();
+    final timestampLabel =
+        '${clinicTs.year.toString().padLeft(4, '0')}-${clinicTs.month.toString().padLeft(2, '0')}-${clinicTs.day.toString().padLeft(2, '0')} '
+        '${clinicTs.hour.toString().padLeft(2, '0')}:${clinicTs.minute.toString().padLeft(2, '0')}:${clinicTs.second.toString().padLeft(2, '0')} BST';
+
+    try {
+      final jpgBytes = await _snapshotChannel.invokeMethod<Uint8List>(
+        'renderJpgSnapshot',
+        {
+          'meetingRoomId': currentApt.meetingRoomId,
+          'appointmentRef': currentApt.customId ?? currentApt.id,
+          'doctorName': currentApt.doctorName,
+          'patientName': currentApt.patientName,
+          'doctorPresent': doctorPresent,
+          'patientPresent': patientPresent,
+          'capturedByRole': widget.role,
+          'elapsedLabel': formatElapsedSeconds(elapsedSeconds),
+          'timestampLabel': timestampLabel,
+        },
+      );
+      if (jpgBytes == null || jpgBytes.isEmpty) return;
+
+      await state.uploadCallScreenshot(
+        appointment: currentApt,
+        capturedByRole: widget.role,
+        doctorPresent: doctorPresent,
+        patientPresent: patientPresent,
+        elapsedSeconds: elapsedSeconds,
+        captureSource: 'ANDROID_JITSI_CALL_SNAPSHOT',
+        jpgBytes: jpgBytes,
+      );
+    } on MissingPluginException {
+      // Snapshot renderer is unavailable on non-Android/unit-test hosts.
+    } catch (_) {
+      // Non-blocking audit snapshot failure should not interrupt the call.
+    }
+  }
+
+  Future<void> _markLeftAttendance() async {
+    _stopHeartbeat();
+    _screenshotTimer?.cancel();
+    _screenshotTimer = null;
+    if (!_enteredAttendance || _leftAttendance) return;
+    _leftAttendance = true;
+    await widget.state?.leaveConsultationCall(widget.appointment.id, widget.role);
   }
 
   void _startTimer() {
@@ -140,6 +288,9 @@ class _ConsultationRoomViewState extends State<ConsultationRoomView> {
       _status = _JitsiCallStatus.connecting;
       _statusDetail = 'Joining Jitsi room $_roomSlug...';
     });
+
+    final allowed = await _markEnteredAttendance();
+    if (!allowed || !mounted) return;
 
     try {
       final options = JitsiMeetConferenceOptions(
@@ -185,6 +336,7 @@ class _ConsultationRoomViewState extends State<ConsultationRoomView> {
         },
         conferenceTerminated: (url, error) {
           _stopTimer();
+          unawaited(_markLeftAttendance());
           if (!mounted) return;
           setState(() {
             _joiningInFlight = false;
@@ -198,6 +350,7 @@ class _ConsultationRoomViewState extends State<ConsultationRoomView> {
         },
         readyToClose: () {
           _stopTimer();
+          unawaited(_markLeftAttendance());
           if (!mounted) return;
           setState(() {
             _joiningInFlight = false;
@@ -228,6 +381,8 @@ class _ConsultationRoomViewState extends State<ConsultationRoomView> {
   }
 
   Future<void> _openInExternalBrowser() async {
+    final allowed = await _markEnteredAttendance();
+    if (!allowed || !mounted) return;
     final uri = buildJitsiMeetingUri(
       widget.appointment.meetingRoomId,
       displayName: _localName,
@@ -560,6 +715,7 @@ class _ConsultationRoomViewState extends State<ConsultationRoomView> {
                         } catch (_) {
                           // Ignore if not currently in native call
                         }
+                        await _markLeftAttendance();
                         if (mounted) navigator.pop();
                       },
                     ),

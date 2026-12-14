@@ -24,15 +24,17 @@ class DoctorDashboardTab extends StatelessWidget {
     final lang = state.language;
     final doctor = state.currentDoctor;
 
+    final clinicNow = state.clinicNow;
     final docAppointments = state.appointments
         .where((a) => a.doctorId == doctor.id)
         .toList();
     final upcoming = filterDoctorUpcomingAppointments(
       docAppointments,
       doctor.id,
+      clinicNowUtc: clinicNow,
     );
     final completed = docAppointments
-        .where((a) => a.status == 'COMPLETED')
+        .where((a) => effectiveAppointmentStatus(a, clinicNow) == 'COMPLETED')
         .toList();
 
     int totalEarnings = 0;
@@ -192,7 +194,13 @@ class DoctorDashboardTab extends StatelessWidget {
                           fontSize: 13,
                         ),
                       ),
-                      StatusBadge(status: nextPatient.status, language: lang),
+                      StatusBadge(
+                        status: effectiveAppointmentStatus(
+                          nextPatient,
+                          clinicNow,
+                        ),
+                        language: lang,
+                      ),
                     ],
                   ),
                   const SizedBox(height: 10),
@@ -256,13 +264,17 @@ class DoctorDashboardTab extends StatelessWidget {
                               child: FilledButton.icon(
                                 icon: const Icon(Icons.video_call_rounded),
                                 label: Text(
-                                  canStart
+                                  nextPatient.callClosed
+                                      ? (lang == 'bn'
+                                            ? 'কল শেষ হয়েছে'
+                                            : 'Call Ended')
+                                      : canStart
                                       ? (lang == 'bn'
                                             ? 'পরামর্শ শুরু করুন'
                                             : 'Open Consultation Room')
                                       : (lang == 'bn'
-                                            ? 'নির্ধারিত সময়ের ১০ মি. পূর্বে সক্রিয় হবে'
-                                            : 'Available 10m Prior to Slot'),
+                                            ? 'শুরু হবে ${nextPatient.time}'
+                                            : 'Starts at ${nextPatient.time}'),
                                 ),
                                 onPressed: canStart
                                     ? () => launchDoctorConsultation(
@@ -271,24 +283,6 @@ class DoctorDashboardTab extends StatelessWidget {
                                         nextPatient,
                                       )
                                     : null,
-                              ),
-                            ),
-                            const SizedBox(height: 8),
-                            SizedBox(
-                              width: double.infinity,
-                              child: OutlinedButton.icon(
-                                icon: const Icon(Icons.bolt_rounded, size: 18),
-                                label: Text(
-                                  lang == 'bn'
-                                      ? 'এখনই কনসাল্ট করুন (জরুরি / টেস্ট)'
-                                      : 'Consult Now',
-                                ),
-                                onPressed: () => launchDoctorConsultation(
-                                  context,
-                                  state,
-                                  nextPatient,
-                                  forceImmediate: true,
-                                ),
                               ),
                             ),
                             const SizedBox(height: 8),

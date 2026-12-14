@@ -16,6 +16,7 @@ import type {
   AuditSession,
   AuditLogItem,
   MedicalRecordItem,
+  CallScreenshotRecord,
   DoctorApplicationItem,
   DoctorCredentialDocument,
 } from '../types/models'
@@ -41,6 +42,7 @@ import type {
   DbAuditSessionRow,
   DbDoctorApplicationRow,
   DbBookedSlotRow,
+  DbCallScreenshotRow,
   DbPaymentMethod,
   DbMedicalRecordType,
   DbPrescription,
@@ -54,7 +56,14 @@ import {
   deleteMedicalVaultFile,
   uploadDoctorCredentialFile,
   createDoctorCredentialSignedUrl,
+  uploadCallScreenshotJpg,
+  createCallScreenshotSignedUrl,
+  CALL_SCREENSHOTS_BUCKET,
 } from '../lib/storage'
+import {
+  describePresentParticipants,
+  getClinicDateIso as getClinicScreenshotDateIso,
+} from '../utils/callScreenshot'
 import { initiatePayment } from '../lib/paymentGateway'
 import { dispatchDoctorDecisionEmailNotification } from '../lib/notificationsClient'
 import {
@@ -183,6 +192,7 @@ interface AppContextType {
   auditSessions: AuditSession[]
   auditLogs: AuditLogItem[]
   medicalRecords: MedicalRecordItem[]
+  callScreenshots: CallScreenshotRecord[]
 
   // Availability lookup (privacy-safe RPC)
   getScheduleForDoctor: (doctorId: string) => DoctorScheduleDay[]
@@ -242,6 +252,24 @@ interface AppContextType {
   ) => Promise<DelayAppointmentsResult>
   doctorCancelAppointment: (appointmentId: string, reason: string) => Promise<ActionResult>
   updateAppointmentStatus: (appointmentId: string, status: AppointmentStatus) => Promise<ActionResult>
+  enterConsultationCall: (appointmentId: string, role: 'doctor' | 'patient') => Promise<ActionResult>
+  heartbeatConsultationCall: (appointmentId: string, role: 'doctor' | 'patient') => Promise<void>
+  leaveConsultationCall: (appointmentId: string, role: 'doctor' | 'patient') => Promise<ActionResult>
+  uploadCallScreenshot: (input: {
+    appointmentId: string
+    meetingRoomId: string
+    appointmentCustomId?: string
+    doctorName: string
+    patientName: string
+    capturedByRole: 'doctor' | 'patient'
+    doctorPresent: boolean
+    patientPresent: boolean
+    elapsedSeconds: number
+    captureSource: string
+    blob: Blob
+  }) => Promise<ActionResult>
+  getCallScreenshotUrl: (storagePath: string) => Promise<string | null>
+  purgeExpiredCallScreenshots: () => Promise<number>
   saveClinicalNotes: (
     appointmentId: string,
     notes: string,
@@ -282,6 +310,208 @@ interface AppContextType {
 
 const AppContext = createContext<AppContextType | undefined>(undefined)
 
+function formatTimestamp(iso: string | null | undefined): string {
+  if (!iso) return ''
+  return iso.replace('T', ' ').substring(0, 16)
+}
+
+function mapProfile(row: DbProfileRow): AuthUserProfile {
+  return {
+    id: row.id,
+    fullName: row.full_name,
+    fullNameBn: row.full_name_bn || row.full_name,
+    email: row.email,
+    phone: row.phone || '',
+    avatarUrl: row.avatar_url || undefined,
+    age: row.age ?? undefined,
+    role: row.role,
+    accountStatus: row.account_status,
+    preferredLanguage: row.preferred_language,
+  }
+}
+
+function mapPublicDoctor(row: DbPublicDoctorRow): Doctor {
+  return {
+    id: row.id,
+    userId: row.user_id,
+    customId: row.custom_id || undefined,
+    name: row.full_name,
+    nameBn: row.full_name_bn || row.full_name,
+    avatarUrl: row.avatar_url || undefined,
+    degrees: row.degrees,
+    specialtyId: row.specialty_id || undefined,
+    specialty: normalizeSpecialtyName(row.specialty),
+    specialtyBn: normalizeSpecialtyNameBn(row.specialty, row.specialty_bn),
+    experienceYears: row.experience_years,
+    affiliation: row.affiliation,
+    affiliationBn: row.affiliation_bn || row.affiliation,
+    rating: Number(row.rating) || 5.0,
+    reviewCount: row.review_count || 0,
+    languages: row.languages || ['English', 'Bengali'],
+    languagesBn: row.languages_bn || ['ইংরেজি', 'বাংলা'],
+    consultationFee: row.consultation_fee,
+    currency: row.currency || '৳',
+    nextAvailable: row.is_online ? 'Available (Next 7 Days)' : 'By Schedule',
+    nextAvailableBn: row.is_online ? 'স্লট উপলব্ধ (পরবর্তী ৭ দিন)' : 'শিডিউল অনুযায়ী',
+    isOnline: row.is_online,
+    gender: row.gender,
+    isVerified: row.is_verified,
+    status: row.status,
+    bmdcRegNumber: row.bmdc_reg_number,
+    about: row.about || '',
+    aboutBn: row.about_bn || row.about || '',
+  }
+}
+
+function mapDoctorRow(row: DbDoctorRow): Doctor {
+  return {
+    id: row.id,
+    userId: row.user_id,
+    customId: row.custom_id || undefined,
+    name: row.profiles?.full_name || 'Dr. Specialist',
+    nameBn: row.profiles?.full_name_bn || row.profiles?.full_name || 'ডা. বিশেষজ্ঞ',
+    avatarUrl: row.profiles?.avatar_url || undefined,
+    degrees: row.degrees,
+    specialtyId: row.specialty_id || undefined,
+    specialty: normalizeSpecialtyName(row.specialty),
+    specialtyBn: normalizeSpecialtyNameBn(row.specialty, row.specialty_bn),
+    experienceYears: row.experience_years,
+    affiliation: row.affiliation,
+    affiliationBn: row.affiliation_bn || row.affiliation,
+    rating: Number(row.rating) || 5.0,
+    reviewCount: row.review_count || 0,
+    languages: row.languages || ['English', 'Bengali'],
+    languagesBn: row.languages_bn || ['ইংরেজি', 'বাংলা'],
+    consultationFee: row.consultation_fee,
+    currency: row.currency || '৳',
+    nextAvailable: row.is_online ? 'Available (Next 7 Days)' : 'By Schedule',
+    nextAvailableBn: row.is_online ? 'স্লট উপলব্ধ (পরবর্তী ৭ দিন)' : 'শিডিউল অনুযায়ী',
+    isOnline: row.is_online,
+    gender: row.gender,
+    isVerified: row.is_verified,
+    status: row.status,
+    bmdcRegNumber: row.bmdc_reg_number,
+    email: row.profiles?.email || undefined,
+    phone: row.profiles?.phone || undefined,
+    age: row.profiles?.age ?? undefined,
+    about: row.about || '',
+    aboutBn: row.about_bn || row.about || '',
+  }
+}
+
+function mapPatientRow(row: DbPatientRow): PatientProfile {
+  return {
+    id: row.id,
+    userId: row.user_id,
+    customId: row.custom_id || undefined,
+    avatarUrl: row.profiles?.avatar_url || undefined,
+    name: row.profiles?.full_name || row.patient_name || 'Patient',
+    nameBn: row.profiles?.full_name_bn || row.profiles?.full_name || row.patient_name || 'রোগী',
+    email: row.profiles?.email || '',
+    phone: row.profiles?.phone || '',
+    age: row.age && row.age > 0 ? row.age : row.profiles?.age ?? 0,
+    gender: row.gender || 'other',
+    bloodGroup: row.blood_group || '',
+    address: row.address || '',
+    preferredLanguage: row.profiles?.preferred_language || 'en',
+    emergencyContact: {
+      name: row.emergency_contact?.name || '',
+      relationship: row.emergency_contact?.relationship || '',
+      phone: row.emergency_contact?.phone || '',
+    },
+    allergies: row.allergies || [],
+    chronicConditions: row.chronic_conditions || [],
+    status: row.profiles?.account_status || 'active',
+    joinedDate: (row.profiles?.created_at || row.created_at || '').substring(0, 10),
+  }
+}
+
+function mapAppointmentRow(row: DbAppointmentRow): Appointment {
+  return {
+    id: row.id,
+    customId: row.custom_id || undefined,
+    patientId: row.patient_id,
+    patientCustomId: row.patients?.custom_id || undefined,
+    patientName: row.patients?.profiles?.full_name || 'Patient',
+    patientNameBn: row.patients?.profiles?.full_name_bn || row.patients?.profiles?.full_name || 'রোগী',
+    patientPhone: row.patients?.profiles?.phone || '',
+    doctorId: row.doctor_id,
+    doctorCustomId: row.doctors?.custom_id || undefined,
+    doctorName: row.doctors?.profiles?.full_name || 'Doctor',
+    doctorNameBn: row.doctors?.profiles?.full_name_bn || row.doctors?.profiles?.full_name || 'ডাক্তার',
+    doctorSpecialty: normalizeSpecialtyName(row.doctors?.specialty),
+    doctorSpecialtyBn: normalizeSpecialtyNameBn(row.doctors?.specialty, row.doctors?.specialty_bn),
+    date: row.appointment_date,
+    time: row.start_time.substring(0, 5),
+    durationMinutes: row.duration_minutes || 20,
+    consultationFee: row.consultation_fee,
+    doctorShare: row.doctor_share,
+    platformFee: row.platform_fee,
+    reschedulingFee: row.rescheduling_fee || 0,
+    status: row.status,
+    paymentStatus: row.payment_status,
+    paymentExpiresAt: row.payment_expires_at || undefined,
+    reasonForVisit: row.reason_for_visit,
+    symptoms: row.symptoms || [],
+    notes: row.clinical_notes || undefined,
+    prescription: row.prescription || undefined,
+    meetingRoomId: row.meeting_room_id,
+    doctorInCall: Boolean(row.doctor_in_call),
+    patientInCall: Boolean(row.patient_in_call),
+    doctorEverJoined: Boolean(row.doctor_ever_joined),
+    patientEverJoined: Boolean(row.patient_ever_joined),
+    callClosed: Boolean(row.call_closed),
+    callLastHeartbeatAt: row.call_last_heartbeat_at || undefined,
+    callStartedAt: row.call_started_at || undefined,
+    isDelayed: row.is_delayed,
+    delayMinutes: row.delay_minutes,
+    delayReason: row.delay_reason || undefined,
+    cancellationReason: row.cancellation_reason || undefined,
+    cancelledAt: row.cancelled_at ? formatTimestamp(row.cancelled_at) : undefined,
+    rescheduledFromId: row.rescheduled_from_id || undefined,
+    createdAt: formatTimestamp(row.created_at),
+  }
+}
+
+function mapDoctorApplicationRow(app: DbDoctorApplicationRow): DoctorApplicationItem {
+  return {
+    id: app.id,
+    userId: app.user_id,
+    fullName: app.full_name,
+    fullNameBn: app.full_name_bn || app.full_name,
+    email: app.email,
+    phone: app.phone || '',
+    bmdcRegNumber: app.bmdc_reg_number,
+    nidNumber: app.nid_number || undefined,
+    degrees: app.degrees,
+    specialty: normalizeSpecialtyName(app.specialty),
+    affiliation: app.affiliation,
+    gender: app.gender,
+    consultationFee: app.consultation_fee,
+    documents: Array.isArray(app.documents) ? app.documents : [],
+    status: app.status,
+    rejectionReason: app.rejection_reason || undefined,
+    infoRequestMessage: app.info_request_message || undefined,
+    infoRequestedAt: app.info_requested_at ? formatTimestamp(app.info_requested_at) : undefined,
+    applicantResponse: app.applicant_response || undefined,
+    resubmittedAt: app.resubmitted_at ? formatTimestamp(app.resubmitted_at) : undefined,
+    adminNotes: app.admin_notes || undefined,
+    reviewedBy: app.reviewed_by || undefined,
+    reviewedAt: app.reviewed_at ? formatTimestamp(app.reviewed_at) : undefined,
+    createdAt: formatTimestamp(app.created_at),
+  }
+}
+
+function buildEmptyWeekSchedule(doctorId?: string): DoctorScheduleDay[] {
+  return WEEKDAYS_ORDERED.map((day) => ({
+    doctorId,
+    day,
+    isAvailable: false,
+    intervals: [],
+    slotDurationMinutes: 20,
+  }))
+}
+
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [session, setSession] = useState<Session | null>(null)
   const [authUser, setAuthUser] = useState<AuthUserProfile | null>(null)
@@ -308,6 +538,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [auditSessions, setAuditSessions] = useState<AuditSession[]>([])
   const [auditLogs, setAuditLogs] = useState<AuditLogItem[]>([])
   const [medicalRecords, setMedicalRecords] = useState<MedicalRecordItem[]>([])
+  const [callScreenshots, setCallScreenshots] = useState<CallScreenshotRecord[]>([])
 
   const clearPrivateCollections = useCallback(() => {
     setPatients([])
@@ -321,6 +552,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setAuditSessions([])
     setAuditLogs([])
     setMedicalRecords([])
+    setCallScreenshots([])
   }, [])
 
   const loadApplicantStateForUser = useCallback(
@@ -554,6 +786,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           // Safe before Migration 12 is applied
         }
 
+        // Best-effort reconciliation of past-due appointments (COMPLETED / NO_SHOW)
+        try {
+          await supabase.rpc('reconcile_past_appointments')
+        } catch {
+          // Safe before Migration 23 is applied
+        }
+
         // 5. Authenticated RLS-protected collections
         const [
           patientsRes,
@@ -565,6 +804,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           recordsRes,
           auditLogsRes,
           doctorAppsRes,
+          callScreenshotsRes,
         ] = await Promise.all([
           supabase
             .from('patients')
@@ -613,6 +853,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               .select('*')
               .order('created_at', { ascending: false })
             : Promise.resolve({ data: [] as DbDoctorApplicationRow[], error: null }),
+          activeProfile.role === 'admin'
+            ? supabase
+                .from('call_screenshots')
+                .select('*')
+                .gt('expires_at', new Date().toISOString())
+                .order('captured_at', { ascending: false })
+                .limit(300)
+            : Promise.resolve({ data: [] as DbCallScreenshotRow[], error: null }),
         ])
 
         if (patientsRes.error) {
@@ -649,6 +897,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (doctorAppsRes.data) {
           setDoctorApplications(
             (doctorAppsRes.data as DbDoctorApplicationRow[]).map(mapDoctorApplicationRow)
+          )
+        }
+        if (callScreenshotsRes.data) {
+          setCallScreenshots(
+            (callScreenshotsRes.data as DbCallScreenshotRow[]).map((cs) => ({
+              id: cs.id,
+              appointmentId: cs.appointment_id,
+              meetingRoomId: cs.meeting_room_id,
+              appointmentCustomId: cs.appointment_custom_id || undefined,
+              doctorName: cs.doctor_name,
+              patientName: cs.patient_name,
+              capturedByRole: cs.captured_by_role,
+              presentParticipants: cs.present_participants,
+              doctorPresent: cs.doctor_present,
+              patientPresent: cs.patient_present,
+              elapsedSeconds: cs.elapsed_seconds,
+              storagePath: cs.storage_path,
+              captureSource: cs.capture_source,
+              capturedDate: cs.captured_date,
+              capturedAt: cs.captured_at,
+              expiresAt: cs.expires_at,
+            }))
           )
         }
       } catch (err) {
@@ -1832,6 +2102,152 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return { success: true }
   }
 
+  const enterConsultationCall = async (
+    appointmentId: string,
+    role: 'doctor' | 'patient'
+  ): Promise<ActionResult> => {
+    if (!isSupabaseConfigured) return { success: false, error: 'Supabase is not configured.' }
+    const { error } = await supabase.rpc('enter_consultation_call', {
+      p_appointment_id: appointmentId,
+      p_role: role,
+    })
+    if (error) return { success: false, error: error.message }
+    await refreshAllData()
+    return { success: true }
+  }
+
+  const heartbeatConsultationCall = async (
+    appointmentId: string,
+    role: 'doctor' | 'patient'
+  ): Promise<void> => {
+    if (!isSupabaseConfigured) return
+    await supabase.rpc('heartbeat_consultation_call', {
+      p_appointment_id: appointmentId,
+      p_role: role,
+    })
+  }
+
+  const leaveConsultationCall = async (
+    appointmentId: string,
+    role: 'doctor' | 'patient'
+  ): Promise<ActionResult> => {
+    if (!isSupabaseConfigured) return { success: false, error: 'Supabase is not configured.' }
+    const { error } = await supabase.rpc('leave_consultation_call', {
+      p_appointment_id: appointmentId,
+      p_role: role,
+    })
+    if (error) return { success: false, error: error.message }
+    await refreshAllData()
+    return { success: true }
+  }
+
+  const uploadCallScreenshot = async (input: {
+    appointmentId: string
+    meetingRoomId: string
+    appointmentCustomId?: string
+    doctorName: string
+    patientName: string
+    capturedByRole: 'doctor' | 'patient'
+    doctorPresent: boolean
+    patientPresent: boolean
+    elapsedSeconds: number
+    captureSource: string
+    blob: Blob
+  }): Promise<ActionResult> => {
+    if (!isSupabaseConfigured || !authUser) {
+      return { success: false, error: 'Authenticated Supabase session required.' }
+    }
+    const capturedDate = getClinicScreenshotDateIso()
+    let storagePath: string | null = null
+    try {
+      storagePath = await uploadCallScreenshotJpg({
+        meetingRoomId: input.meetingRoomId,
+        capturedDate,
+        role: input.capturedByRole,
+        blob: input.blob,
+      })
+      const presentParticipants = describePresentParticipants(
+        input.doctorPresent,
+        input.patientPresent,
+        input.doctorName,
+        input.patientName
+      )
+      const { error } = await supabase.from('call_screenshots').insert({
+        appointment_id: input.appointmentId,
+        meeting_room_id: input.meetingRoomId,
+        appointment_custom_id: input.appointmentCustomId || null,
+        doctor_name: input.doctorName,
+        patient_name: input.patientName,
+        captured_by_role: input.capturedByRole,
+        captured_by_user_id: authUser.id,
+        present_participants: presentParticipants,
+        doctor_present: input.doctorPresent,
+        patient_present: input.patientPresent,
+        elapsed_seconds: Math.max(0, Math.floor(input.elapsedSeconds)),
+        storage_path: storagePath,
+        capture_source: input.captureSource,
+        captured_date: capturedDate,
+      })
+      if (error) {
+        await supabase.storage.from(CALL_SCREENSHOTS_BUCKET).remove([storagePath]).catch(() => undefined)
+        return { success: false, error: error.message }
+      }
+      return { success: true }
+    } catch (err) {
+      return {
+        success: false,
+        error: err instanceof Error ? err.message : 'Unable to upload call screenshot.',
+      }
+    }
+  }
+
+  const getCallScreenshotUrl = useCallback(async (storagePath: string): Promise<string | null> => {
+    if (!isSupabaseConfigured || !storagePath) return null
+    try {
+      return await createCallScreenshotSignedUrl(storagePath, 300)
+    } catch {
+      return null
+    }
+  }, [])
+
+  const purgeExpiredCallScreenshots = useCallback(async (): Promise<number> => {
+    if (!isSupabaseConfigured || !authUser || authUser.role !== 'admin') return 0
+    try {
+      const { data: fnData, error: fnErr } = await supabase.functions.invoke(
+        'purge-expired-call-screenshots'
+      )
+      if (!fnErr && typeof fnData?.deleted === 'number') {
+        if (fnData.deleted > 0) {
+          await refreshAllData()
+        }
+        return fnData.deleted
+      }
+    } catch {
+      // Fall back to admin RPC + Storage removal below
+    }
+    try {
+      const { data: expiredRows } = await supabase.rpc('list_expired_call_screenshots', {
+        p_limit: 200,
+      })
+      const rows = Array.isArray(expiredRows)
+        ? (expiredRows as Array<{ id: string; storage_path: string }>)
+        : []
+      if (rows.length === 0) return 0
+      const paths = rows.map((r) => r.storage_path).filter(Boolean)
+      if (paths.length > 0) {
+        const { error: rmErr } = await supabase.storage.from(CALL_SCREENSHOTS_BUCKET).remove(paths)
+        if (rmErr) return 0
+      }
+      const { data: deletedCount } = await supabase.rpc('delete_expired_call_screenshot_rows', {
+        p_ids: rows.map((r) => r.id),
+      })
+      await refreshAllData()
+      return Number(deletedCount || 0)
+    } catch {
+      return 0
+    }
+  }, [authUser, refreshAllData])
+
   const saveClinicalNotes = async (
     appointmentId: string,
     notes: string,
@@ -2293,6 +2709,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         auditSessions,
         auditLogs,
         medicalRecords,
+        callScreenshots,
         getScheduleForDoctor,
         fetchDoctorBookedSlots,
         bookAppointment,
@@ -2310,6 +2727,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         doctorDelayAppointments,
         doctorCancelAppointment,
         updateAppointmentStatus,
+        enterConsultationCall,
+        heartbeatConsultationCall,
+        leaveConsultationCall,
+        uploadCallScreenshot,
+        getCallScreenshotUrl,
+        purgeExpiredCallScreenshots,
         saveClinicalNotes,
         completeConsultation,
         respondToReview,

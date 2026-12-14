@@ -3,6 +3,7 @@ import { supabase, isSupabaseConfigured } from './supabase'
 export const AVATARS_BUCKET = 'avatars'
 export const MEDICAL_VAULT_BUCKET = 'medical_vault'
 export const DOCTOR_CREDENTIALS_BUCKET = 'doctor_credentials'
+export const CALL_SCREENSHOTS_BUCKET = 'call_screenshots'
 
 const MAX_AVATAR_BYTES = 5 * 1024 * 1024 // 5 MB (matches 04_storage.sql)
 const MAX_MEDICAL_BYTES = 20 * 1024 * 1024 // 20 MB (matches 04_storage.sql)
@@ -190,6 +191,50 @@ export async function createDoctorCredentialSignedUrl(
 
   if (error || !data?.signedUrl) {
     throw new Error(error?.message || 'Unable to generate secure document preview link.')
+  }
+  return data.signedUrl
+}
+
+/**
+ * Uploads a randomized consultation proof JPG image to `call_screenshots` bucket
+ * organized by `{meetingRoomId}/{capturedDate}/{timestamp}_{role}_{rand}.jpg`.
+ */
+export async function uploadCallScreenshotJpg(params: {
+  meetingRoomId: string
+  capturedDate: string
+  role: 'doctor' | 'patient'
+  blob: Blob
+}): Promise<string> {
+  if (!isSupabaseConfigured) {
+    throw new Error('Supabase is not configured.')
+  }
+  const suffix = Math.random().toString(36).slice(2, 8)
+  const storagePath = `${params.meetingRoomId}/${params.capturedDate}/${Date.now()}_${params.role}_${suffix}.jpg`
+  const { error } = await supabase.storage
+    .from(CALL_SCREENSHOTS_BUCKET)
+    .upload(storagePath, params.blob, {
+      cacheControl: '3600',
+      upsert: false,
+      contentType: 'image/jpeg',
+    })
+  if (error) {
+    throw new Error(`Screenshot upload failed: ${error.message}`)
+  }
+  return storagePath
+}
+
+export async function createCallScreenshotSignedUrl(
+  storagePath: string,
+  expiresInSeconds = 300
+): Promise<string> {
+  if (!isSupabaseConfigured) {
+    throw new Error('Supabase is not configured.')
+  }
+  const { data, error } = await supabase.storage
+    .from(CALL_SCREENSHOTS_BUCKET)
+    .createSignedUrl(storagePath, expiresInSeconds)
+  if (error || !data?.signedUrl) {
+    throw new Error(error?.message || 'Unable to generate screenshot preview URL.')
   }
   return data.signedUrl
 }

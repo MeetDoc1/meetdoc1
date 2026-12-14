@@ -43,6 +43,7 @@ import { AdminAppointments } from './pages/admin/AdminAppointments'
 import { AdminTransactions } from './pages/admin/AdminTransactions'
 import { AdminReviews } from './pages/admin/AdminReviews'
 import { AdminAudit } from './pages/admin/AdminAudit'
+import { AdminCallRecords } from './pages/admin/AdminCallRecords'
 import { AdminReports } from './pages/admin/AdminReports'
 
 import { ScrollToTop } from './components/ScrollToTop'
@@ -130,6 +131,7 @@ function App() {
                 <Route path="transactions" element={<AdminTransactions />} />
                 <Route path="reviews" element={<AdminReviews />} />
                 <Route path="audit" element={<AdminAudit />} />
+                <Route path="records" element={<AdminCallRecords />} />
                 <Route path="reports" element={<AdminReports />} />
               </Route>
 

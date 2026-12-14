@@ -212,29 +212,43 @@ class _PatientAppointmentsTabState extends State<PatientAppointmentsTab>
     final patientId = widget.state.currentPatient.id;
     final specOptions = resolveSpecialtyOptions(widget.state.specialties);
 
+    final clinicNow = widget.state.clinicNow;
     final upcomingList = filterAppointmentsBySearchAndSpecialty(
-      filterPatientUpcomingAppointments(widget.state.appointments, patientId),
+      filterPatientUpcomingAppointments(
+        widget.state.appointments,
+        patientId,
+        clinicNowUtc: clinicNow,
+      ),
       specialtyFilter: _selectedSpecialty,
       query: _searchQuery,
     );
 
     final completedList = filterAppointmentsBySearchAndSpecialty(
-      widget.state.appointments
-          .where((a) => a.patientId == patientId && a.status == 'COMPLETED'),
+      widget.state.appointments.where(
+        (a) =>
+            a.patientId == patientId &&
+            effectiveAppointmentStatus(a, clinicNow) == 'COMPLETED',
+      ),
       specialtyFilter: _selectedSpecialty,
       query: _searchQuery,
     );
 
     final cancelledList = filterAppointmentsBySearchAndSpecialty(
-      widget.state.appointments
-          .where((a) => a.patientId == patientId && a.status == 'CANCELLED'),
+      widget.state.appointments.where(
+        (a) =>
+            a.patientId == patientId &&
+            effectiveAppointmentStatus(a, clinicNow) == 'CANCELLED',
+      ),
       specialtyFilter: _selectedSpecialty,
       query: _searchQuery,
     );
 
     final noShowList = filterAppointmentsBySearchAndSpecialty(
-      widget.state.appointments
-          .where((a) => a.patientId == patientId && a.status == 'NO_SHOW'),
+      widget.state.appointments.where(
+        (a) =>
+            a.patientId == patientId &&
+            effectiveAppointmentStatus(a, clinicNow) == 'NO_SHOW',
+      ),
       specialtyFilter: _selectedSpecialty,
       query: _searchQuery,
     );
@@ -391,20 +405,24 @@ class _PatientAppointmentsTabState extends State<PatientAppointmentsTab>
       separatorBuilder: (_, _) => const SizedBox(height: 12),
       itemBuilder: (context, idx) {
         final apt = list[idx];
+        final displayStatus = effectiveAppointmentStatus(
+          apt,
+          widget.state.clinicNow,
+        );
         final isPaid = apt.paymentStatus != 'PENDING';
-        final canJoin =
-            (apt.status == 'IN_PROGRESS' && isPaid) ||
-            widget.state.canJoinCall(apt);
+        final canJoin = widget.state.canJoinCall(apt);
         final isExpired = !canJoin && widget.state.isJoinWindowExpired(apt);
-        final joinLabel = !isPaid && apt.status == 'IN_PROGRESS'
+        final joinLabel = apt.callClosed
+            ? (lang == 'bn' ? 'কল শেষ হয়েছে' : 'Call Ended')
+            : !isPaid
             ? (lang == 'bn' ? 'পেমেন্ট বাকি' : 'Payment Due')
             : canJoin
             ? (apt.status == 'IN_PROGRESS'
                   ? (lang == 'bn' ? 'ডাক্তার লাইভ • যোগ দিন' : 'Join Live Call')
                   : AppTranslations.get('joinCall', lang))
-            : isExpired
-            ? (lang == 'bn' ? 'সময় শেষ' : 'Window Closed')
-            : (lang == 'bn' ? '১০ মি. পূর্বে সক্রিয়' : '10m Prior');
+            : isExpired && apt.status != 'IN_PROGRESS'
+            ? (lang == 'bn' ? 'ডাক্তার যোগ দেননি' : 'Doctor Not Joined')
+            : (lang == 'bn' ? 'শুরু ${apt.time}' : 'Starts at ${apt.time}');
 
         return Container(
           padding: const EdgeInsets.all(16),
@@ -434,7 +452,7 @@ class _PatientAppointmentsTabState extends State<PatientAppointmentsTab>
                       fontSize: 13,
                     ),
                   ),
-                  StatusBadge(status: apt.status, language: lang),
+                  StatusBadge(status: displayStatus, language: lang),
                 ],
               ),
               const SizedBox(height: 8),
@@ -583,6 +601,7 @@ class _PatientAppointmentsTabState extends State<PatientAppointmentsTab>
                                     builder: (_) => ConsultationRoomView(
                                       appointment: apt,
                                       role: 'patient',
+                                      state: widget.state,
                                       localDisplayName:
                                           widget.state.currentPatient.name,
                                       localEmail:

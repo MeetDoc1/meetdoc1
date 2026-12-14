@@ -10,13 +10,9 @@ import '../../state/app_state.dart';
 Future<void> launchDoctorConsultation(
   BuildContext context,
   AppState state,
-  Appointment appointment, {
-  bool forceImmediate = false,
-}) async {
-  final res = await state.startConsultation(
-    appointment,
-    forceImmediate: forceImmediate,
-  );
+  Appointment appointment,
+) async {
+  final res = await state.startConsultation(appointment);
   if (!context.mounted) return;
   if (!res.success) {
     ScaffoldMessenger.of(context).showSnackBar(
