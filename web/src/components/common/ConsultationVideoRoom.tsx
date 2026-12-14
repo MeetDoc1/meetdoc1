@@ -56,9 +56,18 @@ export function normalizeJitsiRoomName(meetingRoomId: string): string {
   return cleaned.startsWith('meetdoc-') ? cleaned : `meetdoc-${cleaned}`
 }
 
-function getJitsiRoomUrl(meetingRoomId: string, displayName: string): string {
+function getJitsiDomain(): string {
   const rawDomain = (import.meta.env.VITE_JITSI_DOMAIN as string | undefined)?.trim()
-  const domain = rawDomain ? rawDomain.replace(/^https?:\/\//i, '').replace(/\/+$/, '') : 'meet.jit.si'
+  return rawDomain ? rawDomain.replace(/^https?:\/\//i, '').replace(/\/+$/, '') : 'meet.jit.si'
+}
+
+function isJitsiIframeBlocked(domain: string): boolean {
+  const host = domain.toLowerCase().split(':')[0]
+  return host === 'meet.ffmuc.net' || host.endsWith('.ffmuc.net')
+}
+
+function getJitsiRoomUrl(meetingRoomId: string, displayName: string): string {
+  const domain = getJitsiDomain()
   const safeRoom = encodeURIComponent(normalizeJitsiRoomName(meetingRoomId))
   const safeName = encodeURIComponent(displayName || 'MeetDoc User')
   return `https://${domain}/${safeRoom}#config.prejoinPageEnabled=false&config.disableDeepLinking=true&userInfo.displayName="${safeName}"`
@@ -162,7 +171,10 @@ export const ConsultationVideoRoom = ({
       ? 'Call Ended'
       : `Waiting for ${localRole === 'doctor' ? 'Patient' : 'Doctor'}...`
 
+  const jitsiDomain = getJitsiDomain()
+  const jitsiIframeBlocked = isJitsiIframeBlocked(jitsiDomain)
   const jitsiUrl = getJitsiRoomUrl(meetingRoomId, localName)
+  const roomSlug = normalizeJitsiRoomName(meetingRoomId)
   const canScreenShare =
     typeof navigator !== 'undefined' &&
     Boolean(navigator.mediaDevices && typeof navigator.mediaDevices.getDisplayMedia === 'function')
@@ -285,12 +297,40 @@ export const ConsultationVideoRoom = ({
       <div className={`rtc-room-body ${chatOpen && variant === 'modal' ? 'has-chat' : ''}`}>
         <div className="rtc-stage-wrap">
           {engine === 'jitsi' ? (
-            <iframe
-              src={jitsiUrl}
-              title={`Jitsi Consultation Room ${meetingRoomId}`}
-              allow="camera; microphone; fullscreen; display-capture; autoplay"
-              className="rtc-jitsi-frame"
-            />
+            jitsiIframeBlocked ? (
+              <div className="rtc-remote-stage">
+                <div className="rtc-remote-placeholder" style={{ maxWidth: '460px', textAlign: 'center', padding: '1.5rem' }}>
+                  <div className="rtc-avatar-circle is-remote">
+                    {getInitials(remoteDisplayName)}
+                  </div>
+                  <strong style={{ fontSize: '1.08rem', color: '#f8fafc' }}>
+                    Jitsi Room Ready · {roomSlug}
+                  </strong>
+                  <span style={{ fontSize: '0.84rem', color: '#cbd5e1', lineHeight: 1.5 }}>
+                    <code>{jitsiDomain}</code> does not allow embedding inside an iframe
+                    (<code>X-Frame-Options: SAMEORIGIN</code>). Launch the video call in a new
+                    browser tab to connect directly with {remoteDisplayName}.
+                  </span>
+                  <a
+                    href={jitsiUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="btn btn-primary"
+                    style={{ marginTop: '10px', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '8px' }}
+                  >
+                    <ExternalLinkIcon size={16} />
+                    <span>Open Live Jitsi Video Call</span>
+                  </a>
+                </div>
+              </div>
+            ) : (
+              <iframe
+                src={jitsiUrl}
+                title={`Jitsi Consultation Room ${meetingRoomId}`}
+                allow="camera; microphone; fullscreen; display-capture; autoplay"
+                className="rtc-jitsi-frame"
+              />
+            )
           ) : (
             <>
               {/* Remote Participant Stream Stage */}
