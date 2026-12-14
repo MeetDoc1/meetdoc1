@@ -1,0 +1,19 @@
+*   [33m232db5a[m[33m ([m[1;36mHEAD[m[33m -> [m[1;32mTesting-and-Debugging-Part1[m[33m, [m[1;31morigin/main[m[33m, [m[1;31morigin/HEAD[m[33m)[m Merge pull request #27 from MeetDoc1/Testing-and-Debugging-Part1
+[31m|[m[32m\[m  
+[31m|[m *   [33m3aa7cf2[m[33m ([m[1;31morigin/Testing-and-Debugging-Part1[m[33m)[m Merge branch 'main' into Testing-and-Debugging-Part1
+[31m|[m [33m|[m[31m\[m  
+[31m|[m [33m|[m[31m/[m  
+[31m|[m[31m/[m[33m|[m   
+* [33m|[m   [33m76d3b22[m Merge pull request #26 from MeetDoc1/Mahin-cohesion_&_coupling
+[35m|[m[36m\[m [33m\[m  
+[35m|[m * [33m\[m   [33m3f05991[m[33m ([m[1;31morigin/Mahin-cohesion_&_coupling[m[33m)[m Merge origin/main into Mahin-cohesion_&_coupling and sync mappers
+[35m|[m [1;31m|[m[35m\[m [33m\[m  
+[35m|[m [1;31m|[m[35m/[m [33m/[m  
+[35m|[m[35m/[m[1;31m|[m [33m|[m   
+* [1;31m|[m [33m|[m   [33m15c88c3[m Merge pull request #25 from MeetDoc1/Testing-and-Debugging-Part1
+[1;33m|[m[1;34m\[m [1;31m\[m [33m\[m  
+* [1;34m\[m [1;31m\[m [33m\[m   [33m195d077[m Merge pull request #24 from MeetDoc1/Testing-and-Debugging-Part1
+[1;35m|[m[1;36m\[m [1;34m\[m [1;31m\[m [33m\[m  
+* [1;36m\[m [1;34m\[m [1;31m\[m [33m\[m   [33m6690a58[m Merge pull request #23 from MeetDoc1/Testing-and-Debugging-Part1
+[31m|[m[32m\[m [1;36m\[m [1;34m\[m [1;31m\[m [33m\[m  
+[31m|[m [32m|[m [1;36m|[m [1;34m|[m * [33m|[m [33mef74d1d[m refactor(architecture): improve cohesion and reduce coupling across backend, web, and mobile
