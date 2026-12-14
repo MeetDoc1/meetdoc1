@@ -34,7 +34,7 @@ function makeApt(overrides: Partial<Appointment> = {}): Appointment {
     doctorNameBn: 'ডা. নাদিয়া ইসলাম',
     doctorSpecialty: 'Cardiology',
     doctorSpecialtyBn: 'হৃদরোগ',
-    date: '2026-12-10',
+    date: new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
     time: '10:00',
     durationMinutes: 20,
     consultationFee: 1000,
