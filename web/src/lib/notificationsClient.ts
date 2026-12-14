@@ -42,7 +42,7 @@ export async function dispatchDoctorDecisionEmailNotification(
       note:
         data.reason ||
         data.error ||
-        'In-app notification delivered (configure RESEND_API_KEY in Vercel for external email delivery).',
+        'In-app notification delivered (configure RESEND_API_KEY on the server for external email delivery).',
     }
   } catch {
     return {

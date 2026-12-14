@@ -228,11 +228,11 @@ def test_security_headers_and_cors_allowlist(client):
     assert res.headers.get("cache-control") == "no-store"
     assert res.headers.get("access-control-allow-origin") != "*"
 
-    allowed = client.get("/health", headers={"Origin": "https://meetdoc-live.vercel.app"})
-    assert allowed.headers.get("access-control-allow-origin") == "https://meetdoc-live.vercel.app"
+    allowed = client.get("/health", headers={"Origin": "https://meetdoc.websy.bd"})
+    assert allowed.headers.get("access-control-allow-origin") == "https://meetdoc.websy.bd"
 
 
-def test_pyproject_declares_vercel_runtime_dependencies():
+def test_pyproject_declares_runtime_dependencies():
     pyproject_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), "pyproject.toml")
     with open(pyproject_path, "rb") as fh:
         data = tomllib.load(fh)

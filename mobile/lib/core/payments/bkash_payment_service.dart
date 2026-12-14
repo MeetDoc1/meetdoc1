@@ -29,7 +29,7 @@ class BkashPaymentService {
     if (uri != null && uri.hasScheme && uri.host.isNotEmpty) {
       return '${uri.scheme}://${uri.authority}';
     }
-    return 'https://meetdoc-live.vercel.app';
+    return 'https://meetdoc.websy.bd';
   }
 
   static Future<BkashCheckoutResult> startCheckout({

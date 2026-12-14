@@ -81,7 +81,7 @@ def lookup_clinical_conditions(query: str, max_list: int = 5, timeout: float = 3
     try:
         req = urllib.request.Request(
             url,
-            headers={"User-Agent": "MeetDoc-CuraAI/1.0 (+https://meetdoc-live.vercel.app)"},
+            headers={"User-Agent": "MeetDoc-CuraAI/1.0 (+https://meetdoc.websy.bd)"},
         )
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             payload = json.loads(resp.read().decode("utf-8", errors="replace"))
@@ -175,7 +175,7 @@ def search_medline_plus(
     try:
         req = urllib.request.Request(
             url,
-            headers={"User-Agent": "MeetDoc-CuraAI/1.0 (+https://meetdoc-live.vercel.app)"},
+            headers={"User-Agent": "MeetDoc-CuraAI/1.0 (+https://meetdoc.websy.bd)"},
         )
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             raw_xml = resp.read()
@@ -194,7 +194,7 @@ def search_medline_plus(
                 )
                 retry_req = urllib.request.Request(
                     f"{MEDLINEPLUS_API}?{retry_params}",
-                    headers={"User-Agent": "MeetDoc-CuraAI/1.0 (+https://meetdoc-live.vercel.app)"},
+                    headers={"User-Agent": "MeetDoc-CuraAI/1.0 (+https://meetdoc.websy.bd)"},
                 )
                 with urllib.request.urlopen(retry_req, timeout=timeout) as retry_resp:
                     parsed = parse_medlineplus_xml(retry_resp.read(), max_results=top_k)
