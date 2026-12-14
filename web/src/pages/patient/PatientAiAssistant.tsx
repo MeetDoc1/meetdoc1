@@ -12,6 +12,8 @@ import {
 } from '../../components/Icons'
 import { useLanguage } from '../../context/useLanguage'
 import { useApp } from '../../context/AppContext'
+import { getApiBaseUrl } from '../../lib/apiConfig'
+import { askMedicalTriageWithAi, resetTriageSessionWithAi } from '../../lib/aiClient'
 import type { Doctor } from '../../types/doctor'
 
 interface ChatMessage {
@@ -127,9 +129,6 @@ interface SuggestedPrompt {
   symptoms: string[]
 }
 
-const API_BASE_URL =
-  (import.meta.env.VITE_API_URL as string | undefined)?.trim().replace(/\/+$/, '') || '/api'
-
 let nextMsgId = 100
 const getNextMsgId = () => `msg-${++nextMsgId}`
 
@@ -192,15 +191,7 @@ export const PatientAiAssistant = () => {
   }, [messages, isTyping])
 
   const handleResetSession = async () => {
-    try {
-      await fetch(`${API_BASE_URL}/reset-session`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ session_id: sessionId }),
-      }).catch(() => null)
-    } catch {
-      // Ignore network errors on reset
-    }
+    await resetTriageSessionWithAi(sessionId)
 
     const newSessionId = `session-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`
     setSessionId(newSessionId)
@@ -229,23 +220,11 @@ export const PatientAiAssistant = () => {
     const isFirst = messages.filter((m) => m.sender === 'user').length === 0
 
     try {
-      const response = await fetch(`${API_BASE_URL}/ask`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          session_id: sessionId,
-          message: userText,
-          is_first_message: isFirst,
-        }),
+      const data = await askMedicalTriageWithAi({
+        session_id: sessionId,
+        message: userText,
+        is_first_message: isFirst,
       })
-
-      if (!response.ok) {
-        throw new Error(`Server returned HTTP ${response.status}`)
-      }
-
-      const data = await response.json()
 
       const isEmergency = Boolean(data.is_emergency)
       const isLowConfFollowup =
@@ -253,10 +232,10 @@ export const PatientAiAssistant = () => {
         (!data.confidence || data.confidence === 'LOW' || !data.recommended_specialist) &&
         !isEmergency
       const rawOverview = data.reply || data.final_answer || 'No response returned from medical engine.'
-      const diseaseName = isLowConfFollowup ? undefined : data.disease
-      const resolvedSpecialist = isLowConfFollowup ? undefined : data.recommended_specialist
-      const resolvedSpecialty = isLowConfFollowup ? undefined : data.recommended_specialty
-      const resolvedReason = isLowConfFollowup ? undefined : data.specialist_reason
+      const diseaseName = isLowConfFollowup ? undefined : data.disease || undefined
+      const resolvedSpecialist = isLowConfFollowup ? undefined : data.recommended_specialist || undefined
+      const resolvedSpecialty = isLowConfFollowup ? undefined : data.recommended_specialty || undefined
+      const resolvedReason = isLowConfFollowup ? undefined : data.specialist_reason || undefined
 
       let finalText = rawOverview
       let matching: Doctor[] = []
@@ -309,11 +288,11 @@ export const PatientAiAssistant = () => {
         recommendedSpecialty: resolvedSpecialty,
         recommendedSpecialist: resolvedSpecialist,
         specialistReason: resolvedReason,
-        knowledgeSource: data.knowledge_source,
+        knowledgeSource: data.knowledge_source || undefined,
         matchingDoctors: matching,
         alternativeDoctors: alternatives,
         confidence: data.confidence || undefined,
-        citation: data.citation,
+        citation: data.citation || undefined,
         disease: diseaseName,
         status: data.status,
       }
@@ -360,7 +339,7 @@ export const PatientAiAssistant = () => {
     } catch (err: unknown) {
       console.error('Cura AI API Error:', err)
       setBackendError(
-        `Unable to reach Cura AI backend at ${API_BASE_URL}. Please ensure the service is available.`
+        `Unable to reach Cura AI backend at ${getApiBaseUrl()}. Please ensure the service is available.`
       )
 
       const fallbackMsg: ChatMessage = {
@@ -369,7 +348,7 @@ export const PatientAiAssistant = () => {
         text:
           language === 'bn'
             ? 'সার্ভারের সাথে সংযোগ স্থাপন করা যাচ্ছে না। অনুগ্রহ করে ব্যাকএন্ড সক্রিয় রয়েছে কিনা পরীক্ষা করুন।'
-            : `Connection to Cura AI server failed. Please verify that the backend is reachable at ${API_BASE_URL}.`,
+            : `Connection to Cura AI server failed. Please verify that the backend is reachable at ${getApiBaseUrl()}.`,
         time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
         isEmergency: false,
       }
@@ -697,14 +676,14 @@ export const PatientAiAssistant = () => {
                           return (
                             <>
                               {label}{' '}
-                                <a
-                                  href={url}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  style={{ color: 'var(--color-primary)', textDecoration: 'underline', overflowWrap: 'anywhere', wordBreak: 'break-word' }}
-                                >
-                                  {url}
-                                </a>
+                              <a
+                                href={url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                style={{ color: 'var(--color-primary)', textDecoration: 'underline', overflowWrap: 'anywhere', wordBreak: 'break-word' }}
+                              >
+                                {url}
+                              </a>
                             </>
                           )
                         })()}
