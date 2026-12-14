@@ -7,6 +7,7 @@ import '../../../shared/widgets/status_badge.dart';
 import '../../../shared/widgets/consultation_room_view.dart';
 import '../../../models/models.dart';
 import '../../../utils/appointment_filters.dart';
+import '../../../utils/display_id.dart';
 
 class PatientHomeTab extends StatelessWidget {
   final AppState state;
@@ -74,7 +75,7 @@ class PatientHomeTab extends StatelessWidget {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        'Blood: ${patient.bloodGroup} • Age: ${patient.age} • ${patient.allergies.join(", ")}',
+                        'Blood: ${patient.bloodGroup.isNotEmpty ? patient.bloodGroup : '—'} • Age: ${patient.age > 0 ? '${patient.age} yrs' : '—'} • ${patient.allergies.isNotEmpty ? patient.allergies.join(", ") : 'None'}',
                         style: TextStyle(
                           color: Colors.white.withValues(alpha: 0.9),
                           fontSize: 12,
@@ -229,10 +230,18 @@ class PatientHomeTab extends StatelessWidget {
     Appointment apt,
     String lang,
   ) {
-    final canJoin = state.canJoinCall(apt);
+    final isPaid = apt.paymentStatus != 'PENDING';
+    final canJoin =
+        (apt.status == 'IN_PROGRESS' && isPaid) || state.canJoinCall(apt);
     final isExpired = !canJoin && state.isJoinWindowExpired(apt);
-    final joinLabel = canJoin
-        ? AppTranslations.get('joinCall', lang)
+    final joinLabel = !isPaid && apt.status == 'IN_PROGRESS'
+        ? (lang == 'bn' ? 'পেমেন্ট বাকি' : 'Payment Required')
+        : canJoin
+        ? (apt.status == 'IN_PROGRESS'
+              ? (lang == 'bn'
+                    ? 'ডাক্তার লাইভ • কল-এ যোগ দিন'
+                    : 'Doctor Live • Join Call')
+              : AppTranslations.get('joinCall', lang))
         : isExpired
         ? (lang == 'bn' ? 'যোগদানের সময় শেষ' : 'Join Window Closed')
         : (lang == 'bn' ? 'কল ১০ মি. পূর্বে সক্রিয় হবে' : 'Active 10m Prior');
@@ -269,7 +278,7 @@ class PatientHomeTab extends StatelessWidget {
                   ),
                   const SizedBox(width: 6),
                   Text(
-                    apt.id,
+                    formatDisplayId(apt.customId, rawId: apt.id),
                     style: const TextStyle(
                       fontWeight: FontWeight.bold,
                       fontSize: 13,
@@ -350,6 +359,8 @@ class PatientHomeTab extends StatelessWidget {
                               builder: (_) => ConsultationRoomView(
                                 appointment: apt,
                                 role: 'patient',
+                                localDisplayName: state.currentPatient.name,
+                                localEmail: state.currentPatient.email,
                               ),
                             ),
                           );

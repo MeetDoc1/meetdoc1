@@ -6,9 +6,12 @@ import {
   StarIcon,
 } from '../../components/Icons'
 import { useApp } from '../../context/AppContext'
+import { formatDisplayId } from '../../utils/displayId'
+import { matchDoctorSpecialty, resolveSpecialtyOptions } from '../../constants/specialties'
 
 export const AdminReports = () => {
-  const { doctors, appointments, transactions } = useApp()
+  const { doctors, specialties, appointments, transactions } = useApp()
+  const specialtyOptions = useMemo(() => resolveSpecialtyOptions(specialties), [specialties])
 
   const [dateRange, setDateRange] = useState<'month' | 'quarter' | 'year'>('month')
   const [selectedSpecialty, setSelectedSpecialty] = useState('all')
@@ -31,6 +34,8 @@ export const AdminReports = () => {
 
       return {
         id: doc.id,
+        customId: doc.customId,
+        displayId: formatDisplayId(doc.customId, doc.id, 'Doctor'),
         name: doc.name,
         specialty: doc.specialty,
         fee: doc.consultationFee,
@@ -50,7 +55,7 @@ export const AdminReports = () => {
   const filteredPerformance = useMemo(() => {
     if (selectedSpecialty === 'all') return doctorPerformance
     return doctorPerformance.filter((d) =>
-      d.specialty.toLowerCase().includes(selectedSpecialty.toLowerCase())
+      matchDoctorSpecialty(d.specialty, selectedSpecialty)
     )
   }, [doctorPerformance, selectedSpecialty])
 
@@ -72,7 +77,7 @@ export const AdminReports = () => {
     ]
 
     const rows = filteredPerformance.map((d) => [
-      d.id,
+      d.displayId,
       `"${d.name}"`,
       `"${d.specialty}"`,
       d.fee,
@@ -172,12 +177,11 @@ export const AdminReports = () => {
               style={{ padding: '6px 12px', fontSize: '0.85rem' }}
             >
               <option value="all">All Medical Specialties</option>
-              <option value="family">Family Medicine</option>
-              <option value="pediatrics">Pediatrics</option>
-              <option value="dermatology">Dermatology</option>
-              <option value="cardiology">Cardiology</option>
-              <option value="mental health">Mental Health</option>
-              <option value="neurology">Neurology</option>
+              {specialtyOptions.map((s) => (
+                <option key={s.id} value={s.name}>
+                  {s.name}
+                </option>
+              ))}
             </select>
           </div>
         </div>
@@ -215,7 +219,7 @@ export const AdminReports = () => {
             <tbody>
               {filteredPerformance.map((row) => (
                 <tr key={row.id}>
-                  <td><strong>{row.id}</strong></td>
+                  <td><strong>{row.displayId}</strong></td>
                   <td><strong>{row.name}</strong></td>
                   <td>{row.specialty}</td>
                   <td>৳{row.fee}</td>

@@ -128,6 +128,8 @@ class _DoctorProfileTabState extends State<DoctorProfileTab> {
                 _buildLockedRow('Degrees', doctor.degrees),
                 _buildLockedRow('Hospital Affiliation', doctor.affiliation),
                 _buildLockedRow('Consultation Fee', '৳${doctor.consultationFee}'),
+                if ((doctor.age ?? widget.state.authAge ?? 0) > 0)
+                  _buildLockedRow('Age', '${doctor.age ?? widget.state.authAge} yrs'),
               ],
             ),
           ),

@@ -13,6 +13,7 @@ import {
 import { BkashLogo } from '../../components/common/BkashLogo'
 import { StatusBadge } from '../../components/common/StatusBadge'
 import { useApp } from '../../context/AppContext'
+import { formatDisplayId } from '../../utils/displayId'
 import type { Transaction } from '../../types/models'
 
 function getInitials(name: string): string {
@@ -713,7 +714,7 @@ export const AdminTransactions = () => {
                   Authorize Ledger Refund
                 </h3>
                 <span style={{ fontSize: '0.76rem', color: 'var(--color-text-muted)' }}>
-                  {reviewingTxn.customId || `Ref ${reviewingTxn.id.slice(0, 8)}`} • {reviewingTxn.patientName}
+                  {formatDisplayId(reviewingTxn.customId, reviewingTxn.id, 'Transaction')} • {reviewingTxn.patientName}
                 </span>
               </div>
               <button

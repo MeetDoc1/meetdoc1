@@ -30,6 +30,7 @@ class Doctor {
   final String phone;
   final String about;
   final String aboutBn;
+  final int? age;
 
   Doctor({
     required this.id,
@@ -62,6 +63,7 @@ class Doctor {
     required this.phone,
     required this.about,
     required this.aboutBn,
+    this.age,
   });
 
   Doctor copyWith({

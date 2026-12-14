@@ -2,6 +2,7 @@ class AuditSession {
   final String id;
   final String? customId;
   final String appointmentId;
+  final String? appointmentCustomId;
   final String doctorName;
   final String patientName;
   final String startTime;
@@ -14,6 +15,7 @@ class AuditSession {
     required this.id,
     this.customId,
     required this.appointmentId,
+    this.appointmentCustomId,
     required this.doctorName,
     required this.patientName,
     required this.startTime,
@@ -26,6 +28,7 @@ class AuditSession {
 
 class AuditLogItem {
   final String id;
+  final String? customId;
   final String action;
   final String actorName;
   final String actorRole;
@@ -35,6 +38,7 @@ class AuditLogItem {
 
   AuditLogItem({
     required this.id,
+    this.customId,
     required this.action,
     required this.actorName,
     required this.actorRole,

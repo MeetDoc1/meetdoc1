@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import {
   CalendarIcon,
@@ -7,11 +7,14 @@ import {
   DollarSignIcon,
   CheckCircleIcon,
   AlertCircleIcon,
+  FileTextIcon,
 } from '../../components/Icons'
+import { PatientPastRecordsModal } from '../../components/doctor/PatientPastRecordsModal'
 import { StatusBadge } from '../../components/common/StatusBadge'
 import { useLanguage } from '../../context/useLanguage'
 import { useApp } from '../../context/AppContext'
 import type { Appointment } from '../../types/models'
+import { formatDisplayId } from '../../utils/displayId'
 
 export const DoctorDashboard = () => {
   const { language } = useLanguage()
@@ -22,11 +25,23 @@ export const DoctorDashboard = () => {
     transactions,
     blackoutDates,
     schedule,
+    patients = [],
+    medicalRecords = [],
     dataLoading,
     updateAppointmentStatus,
+    getMedicalRecordDownloadUrl,
+    syncPatientsFromSupabase,
   } = useApp()
+
+  useEffect(() => {
+    void syncPatientsFromSupabase?.()
+  }, [syncPatientsFromSupabase])
   const [startingAptId, setStartingAptId] = useState<string | null>(null)
   const [consultError, setConsultError] = useState<string | null>(null)
+  const [recordsModalTarget, setRecordsModalTarget] = useState<{
+    patientId: string
+    patientName: string
+  } | null>(null)
 
   if (dataLoading && !currentDoctor) {
     return (
@@ -148,8 +163,8 @@ export const DoctorDashboard = () => {
                 {startingAptId === nextApt.id
                   ? 'Starting...'
                   : language === 'bn'
-                  ? 'এখনই কনসাল্ট'
-                  : 'Consult Now'}
+                    ? 'এখনই কনসাল্ট'
+                    : 'Consult Now'}
               </span>
             </button>
           ) : (
@@ -289,12 +304,28 @@ export const DoctorDashboard = () => {
                     {startingAptId === nextApt.id
                       ? 'Starting...'
                       : nextApt.status === 'IN_PROGRESS'
-                      ? language === 'bn'
-                        ? 'সরাসরি কলে ফিরুন'
-                        : 'Resume Live Call'
-                      : language === 'bn'
-                      ? 'এখনই কনসাল্ট করুন'
-                      : 'Consult Now'}
+                        ? language === 'bn'
+                          ? 'সরাসরি কলে ফিরুন'
+                          : 'Resume Live Call'
+                        : language === 'bn'
+                          ? 'এখনই কনসাল্ট করুন'
+                          : 'Consult Now'}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() =>
+                    setRecordsModalTarget({
+                      patientId: nextApt.patientId,
+                      patientName: language === 'bn' ? nextApt.patientNameBn : nextApt.patientName,
+                    })
+                  }
+                >
+                  <FileTextIcon size={14} />
+                  <span>
+                    {language === 'bn' ? 'পূর্বের রেকর্ড' : 'Past Records'} (
+                    {medicalRecords.filter((r) => r.patientId === nextApt.patientId).length})
                   </span>
                 </button>
                 <Link to="/doctor/appointments" className="btn btn-secondary btn-sm">
@@ -401,30 +432,47 @@ export const DoctorDashboard = () => {
               <tbody>
                 {upcomingApts.map((apt) => (
                   <tr key={apt.id}>
-                    <td><strong>{apt.id}</strong></td>
+                    <td><strong>{formatDisplayId(apt.customId, apt.id, 'Appointment')}</strong></td>
                     <td>{language === 'bn' ? apt.patientNameBn : apt.patientName}</td>
                     <td>{apt.date} at {apt.time}</td>
                     <td>৳{apt.consultationFee}</td>
                     <td><strong style={{ color: 'var(--color-secondary)' }}>৳{apt.doctorShare}</strong></td>
                     <td><StatusBadge status={apt.status} /></td>
                     <td>
-                      <button
-                        type="button"
-                        className="btn btn-primary btn-sm"
-                        disabled={startingAptId === apt.id}
-                        onClick={() => void handleConsultNow(apt)}
-                        title="Start consultation immediately regardless of slot time"
-                      >
-                        {startingAptId === apt.id
-                          ? 'Starting...'
-                          : apt.status === 'IN_PROGRESS'
-                          ? language === 'bn'
-                            ? 'রুম চালু'
-                            : 'Resume'
-                          : language === 'bn'
-                          ? 'এখনই কনসাল্ট'
-                          : 'Consult Now'}
-                      </button>
+                      <div style={{ display: 'inline-flex', gap: '6px', flexWrap: 'wrap' }}>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={() =>
+                            setRecordsModalTarget({
+                              patientId: apt.patientId,
+                              patientName: language === 'bn' ? apt.patientNameBn : apt.patientName,
+                            })
+                          }
+                        >
+                          <FileTextIcon size={13} />
+                          <span>
+                            Records ({medicalRecords.filter((r) => r.patientId === apt.patientId).length})
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          disabled={startingAptId === apt.id}
+                          onClick={() => void handleConsultNow(apt)}
+                          title="Start consultation immediately regardless of slot time"
+                        >
+                          {startingAptId === apt.id
+                            ? 'Starting...'
+                            : apt.status === 'IN_PROGRESS'
+                              ? language === 'bn'
+                                ? 'রুম চালু'
+                                : 'Resume'
+                              : language === 'bn'
+                                ? 'এখনই কনসাল্ট'
+                                : 'Consult Now'}
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -437,6 +485,18 @@ export const DoctorDashboard = () => {
           </div>
         )}
       </div>
+
+      {recordsModalTarget && (
+        <PatientPastRecordsModal
+          patientId={recordsModalTarget.patientId}
+          patientName={recordsModalTarget.patientName}
+          patientProfile={patients.find((p) => p.id === recordsModalTarget.patientId)}
+          records={medicalRecords}
+          pastConsultations={docApts}
+          getMedicalRecordDownloadUrl={getMedicalRecordDownloadUrl}
+          onClose={() => setRecordsModalTarget(null)}
+        />
+      )}
     </div>
   )
 }

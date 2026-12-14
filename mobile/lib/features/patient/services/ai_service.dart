@@ -61,7 +61,7 @@ class CuraAiResponse {
       maxFollowups: json['max_followups'] as int? ?? 4,
       disease: json['disease'] as String?,
       recommendedSpecialty:
-          json['recommended_specialty'] as String? ?? 'Family Medicine & Primary Care',
+          json['recommended_specialty'] as String? ?? 'General Medicine',
       recommendedSpecialist: json['recommended_specialist'] as String?,
       confidence: json['confidence'] as String?,
       citation: json['citation'] as String?,

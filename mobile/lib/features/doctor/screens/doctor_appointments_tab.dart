@@ -4,8 +4,10 @@ import '../../../state/app_state.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/localization/app_translations.dart';
 import '../../../shared/widgets/doctor_consultation_launcher.dart';
+import '../../../shared/widgets/patient_records_sheet.dart';
 import '../../../shared/widgets/status_badge.dart';
 import '../../../utils/appointment_filters.dart';
+import '../../../utils/display_id.dart';
 
 class DoctorAppointmentsTab extends StatefulWidget {
   final AppState state;
@@ -395,7 +397,7 @@ class _DoctorAppointmentsTabState extends State<DoctorAppointmentsTab> {
                                       MainAxisAlignment.spaceBetween,
                                   children: [
                                     Text(
-                                      apt.id,
+                                      formatDisplayId(apt.customId, rawId: apt.id),
                                       style: const TextStyle(
                                         fontWeight: FontWeight.bold,
                                         fontSize: 13,
@@ -459,6 +461,22 @@ class _DoctorAppointmentsTabState extends State<DoctorAppointmentsTab> {
                                 return Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
+                                    IconButton(
+                                      tooltip: 'View Past Medical Records',
+                                      icon: const Icon(
+                                        Icons.folder_shared_outlined,
+                                        color: AppColors.primary,
+                                        size: 20,
+                                      ),
+                                      onPressed: () => showPatientRecordsSheet(
+                                        context,
+                                        widget.state,
+                                        patientId: apt.patientId,
+                                        patientName: lang == 'bn'
+                                            ? apt.patientNameBn
+                                            : apt.patientName,
+                                      ),
+                                    ),
                                     OutlinedButton(
                                       style: OutlinedButton.styleFrom(
                                         padding: const EdgeInsets.symmetric(

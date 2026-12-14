@@ -7,6 +7,7 @@ export interface AuthUserProfile {
   email: string
   phone: string
   avatarUrl?: string
+  age?: number
   role: Role
   accountStatus: 'active' | 'suspended' | 'inactive'
   preferredLanguage: 'en' | 'bn'
@@ -67,10 +68,12 @@ export interface Appointment {
   /** Optional human-readable code e.g. 'APT-8401' */
   customId?: string
   patientId: string
+  patientCustomId?: string
   patientName: string
   patientNameBn: string
   patientPhone: string
   doctorId: string
+  doctorCustomId?: string
   doctorName: string
   doctorNameBn: string
   doctorSpecialty: string
@@ -175,6 +178,7 @@ export interface ReviewItem {
   id: string
   customId?: string
   appointmentId: string
+  appointmentCustomId?: string
   patientId: string
   patientName: string
   doctorId: string
@@ -191,6 +195,7 @@ export interface DisputeItem {
   id: string
   customId?: string
   appointmentId: string
+  appointmentCustomId?: string
   patientId: string
   patientName: string
   doctorId: string
@@ -206,6 +211,7 @@ export interface AuditSession {
   id: string
   customId?: string
   appointmentId: string
+  appointmentCustomId?: string
   doctorName: string
   patientName: string
   startTime: string
@@ -217,6 +223,7 @@ export interface AuditSession {
 
 export interface AuditLogItem {
   id: string
+  customId?: string
   action: string
   actorId?: string
   actorName: string
@@ -233,6 +240,7 @@ export interface MedicalRecordItem {
   patientId: string
   doctorId?: string
   appointmentId?: string
+  appointmentCustomId?: string
   title: string
   titleBn: string
   type: 'Prescription' | 'Lab Report' | 'Imaging' | 'Clinical Summary'

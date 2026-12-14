@@ -17,6 +17,7 @@ import { BkashPopupCheckoutModal } from '../../components/common/BkashPopupCheck
 import { ConsultationVideoRoom } from '../../components/common/ConsultationVideoRoom'
 import { useLanguage } from '../../context/useLanguage'
 import { useApp } from '../../context/AppContext'
+import { formatDisplayId } from '../../utils/displayId'
 import { openBkashCheckoutWindow } from '../../lib/paymentGateway'
 import { useBkashPopupCheckout } from '../../hooks/useBkashPopupCheckout'
 import {
@@ -36,7 +37,12 @@ export const PatientDashboard = () => {
     medicalRecords,
     dataLoading,
     refreshAllData,
+    syncPatientsFromSupabase,
   } = useApp()
+
+  useEffect(() => {
+    void syncPatientsFromSupabase?.()
+  }, [syncPatientsFromSupabase])
 
   const [nowMs, setNowMs] = useState<number>(() => Date.now())
   const [payingAptId, setPayingAptId] = useState<string | null>(null)
@@ -165,7 +171,7 @@ export const PatientDashboard = () => {
               {language === 'bn' ? 'রোগী পোর্টাল' : 'Patient Portal'}
             </span>
             <span style={{ fontSize: '0.78rem', color: 'var(--color-text-muted)' }}>
-              {currentPatient.customId || currentPatient.id}
+              {formatDisplayId(currentPatient.customId, currentPatient.id, 'Patient')}
             </span>
           </div>
           <h2 style={{ fontSize: '1.45rem', fontWeight: 800, color: 'var(--color-text-title)', margin: '2px 0 0' }}>
@@ -197,7 +203,9 @@ export const PatientDashboard = () => {
               {language === 'bn' ? 'বয়স' : 'Age'}
             </div>
             <strong style={{ fontSize: '1rem', color: 'var(--color-text-title)' }}>
-              {currentPatient.age} {language === 'bn' ? 'বছর' : 'yrs'}
+              {currentPatient.age > 0
+                ? `${currentPatient.age} ${language === 'bn' ? 'বছর' : 'yrs'}`
+                : '—'}
             </strong>
           </div>
           <div style={{ width: '1px', backgroundColor: 'var(--color-border)' }} />
@@ -206,7 +214,9 @@ export const PatientDashboard = () => {
               {language === 'bn' ? 'অ্যালার্জি' : 'Allergies'}
             </div>
             <strong style={{ fontSize: '0.85rem', color: 'var(--color-text-title)' }}>
-              {currentPatient.allergies[0] || 'None'}
+              {(currentPatient.allergies ?? []).length > 0
+                ? (currentPatient.allergies ?? []).join(', ')
+                : 'None'}
             </strong>
           </div>
         </div>
@@ -611,7 +621,9 @@ export const PatientDashboard = () => {
                 {recentCompleted.map((apt) => (
                   <tr key={apt.id}>
                     <td>
-                      <span style={{ fontWeight: 600 }}>{apt.id}</span>
+                      <span style={{ fontWeight: 600 }}>
+                        {formatDisplayId(apt.customId, apt.id, 'Appointment')}
+                      </span>
                     </td>
                     <td>
                       <div>
@@ -662,7 +674,7 @@ export const PatientDashboard = () => {
         <ConsultationVideoRoom
           variant="modal"
           meetingRoomId={activeCallingApt.meetingRoomId}
-          appointmentRef={activeCallingApt.customId || activeCallingApt.id}
+          appointmentRef={formatDisplayId(activeCallingApt.customId, activeCallingApt.id, 'Appointment')}
           localUserId={currentPatient.id}
           localName={currentPatient.name}
           localRole="patient"

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { RegisterPage } from '../pages/RegisterPage'
 import { DoctorOnboardingPage } from '../pages/DoctorOnboardingPage'
@@ -107,7 +107,7 @@ describe('Two-Step Doctor Registration, Mandatory Certifications & Admin Review 
       specialties: [
         {
           id: 'spec-1',
-          name: 'Cardiology & Heart Health',
+          name: 'Cardiology',
           nameBn: 'হৃদরোগ',
           description: '',
           icon: 'HeartIcon',
@@ -215,7 +215,7 @@ describe('Two-Step Doctor Registration, Mandatory Certifications & Admin Review 
         bmdcRegNumber: 'A-91234',
         nidNumber: '1990123456789',
         degrees: 'MBBS, MD',
-        specialty: 'Cardiology & Heart Health',
+        specialty: 'Cardiology',
         affiliation: 'National Heart Foundation',
         gender: 'female',
         consultationFee: 1000,
@@ -310,7 +310,7 @@ describe('Two-Step Doctor Registration, Mandatory Certifications & Admin Review 
           bmdcRegNumber: 'A-91234',
           nidNumber: '1990123456789',
           degrees: 'MBBS, MD',
-          specialty: 'Cardiology & Heart Health',
+          specialty: 'Cardiology',
           affiliation: 'National Heart Foundation',
           gender: 'female',
           consultationFee: 1000,
@@ -447,7 +447,7 @@ describe('Two-Step Doctor Registration, Mandatory Certifications & Admin Review 
           bmdcRegNumber: '41343',
           nidNumber: '142',
           degrees: 'MBBS',
-          specialty: 'Cardiology & Heart Health',
+          specialty: 'Cardiology',
           affiliation: 'DMC',
           gender: 'male',
           consultationFee: 800,
@@ -546,5 +546,150 @@ describe('Two-Step Doctor Registration, Mandatory Certifications & Admin Review 
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
 
     windowOpenSpy.mockRestore()
+  })
+
+  it('applies left-icon clearance outside .auth-sheet on DoctorOnboardingPage so icons do not overlap text', () => {
+    mockedUseApp.mockReturnValue({
+      session: { user: { id: 'doc-u-pad', email: 'dr.pad@meetdoc.bd', user_metadata: {} } },
+      isAuthenticated: true,
+      authLoading: false,
+      accountPortal: 'applicant',
+      authUser: {
+        id: 'doc-u-pad',
+        email: 'dr.pad@meetdoc.bd',
+        role: 'patient',
+        fullName: 'Dr. Pad Check',
+        phone: '',
+        customId: 'PAT-PAD',
+      },
+      specialties: [{ id: 'spec-1', name: 'Cardiology' }],
+      myDoctorApplication: null,
+      applicantNotifications: [],
+      submitDoctorOnboarding: vi.fn(),
+      resubmitDoctorApplication: vi.fn(),
+      refreshMyDoctorApplication: vi.fn(),
+      getDoctorCredentialUrl: vi.fn(),
+      signOut: vi.fn(),
+    } as unknown as ReturnType<typeof useApp>)
+
+    render(
+      <LanguageProvider>
+        <MemoryRouter>
+          <DoctorOnboardingPage />
+        </MemoryRouter>
+      </LanguageProvider>
+    )
+
+    for (const labelPattern of [/doctor full name/i, /phone number/i, /bmdc license id/i]) {
+      const input = screen.getByLabelText(labelPattern)
+      expect(input).toHaveClass('form-input', 'has-left-icon')
+      const wrap = input.closest('.auth-input-wrap')
+      expect(wrap).not.toBeNull()
+      expect(wrap?.querySelector('.auth-input-icon')).not.toBeNull()
+    }
+  })
+
+  it('renders all 20 canonical specialties in a scrollable dropdown on DoctorOnboardingPage and submits selected specialty', async () => {
+    const submitOnboardingMock = vi.fn().mockResolvedValue({
+      success: true,
+      message: 'Application submitted.',
+    })
+
+    mockedUseApp.mockReturnValue({
+      session: { user: { id: 'doc-u-spec', email: 'dr.spec@meetdoc.bd', user_metadata: {} } },
+      isAuthenticated: true,
+      authLoading: false,
+      accountPortal: 'applicant',
+      authUser: {
+        id: 'doc-u-spec',
+        email: 'dr.spec@meetdoc.bd',
+        role: 'patient',
+        fullName: 'Dr. Spec Check',
+        phone: '',
+        customId: 'PAT-SPEC',
+      },
+      specialties: [
+        {
+          id: 'spec-1',
+          name: 'Cardiology',
+          nameBn: 'হৃদরোগ',
+          description: '',
+          icon: 'HeartIcon',
+          popular: true,
+          active: true,
+        },
+      ],
+      myDoctorApplication: null,
+      applicantNotifications: [],
+      submitDoctorOnboarding: submitOnboardingMock,
+      resubmitDoctorApplication: vi.fn(),
+      refreshMyDoctorApplication: vi.fn(),
+      getDoctorCredentialUrl: vi.fn(),
+      signOut: vi.fn(),
+    } as unknown as ReturnType<typeof useApp>)
+
+    const { container } = render(
+      <LanguageProvider>
+        <MemoryRouter>
+          <DoctorOnboardingPage />
+        </MemoryRouter>
+      </LanguageProvider>
+    )
+
+    const specialtyTrigger = screen.getByLabelText(/medical specialty/i)
+    expect(specialtyTrigger).toHaveAttribute('aria-haspopup', 'listbox')
+    fireEvent.click(specialtyTrigger)
+
+    const listbox = screen.getByRole('listbox')
+    expect(listbox).toHaveClass('specialty-dropdown-list')
+    expect(screen.getByText(/showing 20 of 20 specialties/i)).toBeInTheDocument()
+
+    const options = within(listbox).getAllByRole('option')
+    expect(options).toHaveLength(20)
+    expect(within(listbox).getByRole('option', { name: 'Cardiology' })).toBeInTheDocument()
+    expect(within(listbox).getByRole('option', { name: 'Radiology' })).toBeInTheDocument()
+
+    fireEvent.change(screen.getByLabelText(/search medical specialties/i), {
+      target: { value: 'Radiol' },
+    })
+    expect(within(listbox).getAllByRole('option')).toHaveLength(1)
+
+    fireEvent.click(within(listbox).getByRole('option', { name: 'Radiology' }))
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
+    expect(specialtyTrigger).toHaveTextContent('Radiology')
+
+    fireEvent.change(screen.getByLabelText(/bmdc license id/i), {
+      target: { value: 'A-77123' },
+    })
+    fireEvent.change(screen.getByLabelText(/nid \/ passport number/i), {
+      target: { value: '1991123456789' },
+    })
+    fireEvent.change(screen.getByLabelText(/degrees \/ qualifications/i), {
+      target: { value: 'MBBS, MD' },
+    })
+
+    const certFile = new File(['cert'], 'bmdc.pdf', { type: 'application/pdf' })
+    const degreeFile = new File(['deg'], 'degree.pdf', { type: 'application/pdf' })
+    const nidFile = new File(['nid'], 'nid.jpg', { type: 'image/jpeg' })
+
+    fireEvent.change(screen.getByLabelText(/1\. bmdc registration certificate/i), {
+      target: { files: [certFile] },
+    })
+    fireEvent.change(screen.getByLabelText(/2\. medical degree/i), {
+      target: { files: [degreeFile] },
+    })
+    fireEvent.change(screen.getByLabelText(/3\. national id/i), {
+      target: { files: [nidFile] },
+    })
+
+    fireEvent.submit(container.querySelector('form')!)
+
+    await waitFor(() => {
+      expect(submitOnboardingMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          specialty: 'Radiology',
+        })
+      )
+    })
   })
 })

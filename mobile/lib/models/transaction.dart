@@ -1,6 +1,8 @@
 class Transaction {
   final String id;
+  final String? customId;
   final String appointmentId;
+  final String? appointmentCustomId;
   final String patientId;
   final String patientName;
   final String doctorId;
@@ -16,7 +18,9 @@ class Transaction {
 
   Transaction({
     required this.id,
+    this.customId,
     required this.appointmentId,
+    this.appointmentCustomId,
     required this.patientId,
     required this.patientName,
     required this.doctorId,

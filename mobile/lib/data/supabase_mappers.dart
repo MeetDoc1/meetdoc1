@@ -1,3 +1,4 @@
+import '../core/constants/specialties.dart';
 import '../models/models.dart';
 
 /// Pure Supabase JSON-to-domain mappers decoupled from [AppState] UI state.
@@ -58,7 +59,7 @@ class SupabaseMappers {
       bmdcRegNumber: r['bmdc_reg_number']?.toString() ?? '',
       nidNumber: r['nid_number']?.toString(),
       degrees: r['degrees']?.toString() ?? 'MBBS',
-      specialty: r['specialty']?.toString() ?? '',
+      specialty: normalizeSpecialtyName(r['specialty']?.toString()),
       affiliation: r['affiliation']?.toString() ?? 'Independent Practice',
       gender: r['gender']?.toString() ?? 'male',
       consultationFee: (r['consultation_fee'] as num?)?.toInt() ?? 800,
@@ -76,7 +77,11 @@ class SupabaseMappers {
   }
 
   static Doctor mapPublicDoctor(Map<String, dynamic> r) {
-    return _mapDoctorFields(r, fullName: r['full_name']?.toString(), fullNameBn: r['full_name_bn']?.toString());
+    return _mapDoctorFields(
+      r,
+      fullName: r['full_name']?.toString(),
+      fullNameBn: r['full_name_bn']?.toString(),
+    );
   }
 
   static Doctor mapDoctor(Map<String, dynamic> r) {
@@ -90,6 +95,7 @@ class SupabaseMappers {
       fullNameBn: prof?['full_name_bn']?.toString(),
       email: prof?['email']?.toString() ?? '',
       phone: prof?['phone']?.toString() ?? '',
+      age: (prof?['age'] as num?)?.toInt(),
     );
   }
 
@@ -100,9 +106,11 @@ class SupabaseMappers {
     String? fullNameBn,
     String email = '',
     String phone = '',
+    int? age,
   }) {
     final isOnline = r['is_online'] == true;
     final resolvedName = fullName ?? 'Doctor';
+    final rawSpec = r['specialty']?.toString();
     return Doctor(
       id: r['id'].toString(),
       userId: r['user_id']?.toString(),
@@ -112,9 +120,8 @@ class SupabaseMappers {
       nameBn: fullNameBn ?? resolvedName,
       degrees: r['degrees']?.toString() ?? '',
       specialtyId: r['specialty_id']?.toString(),
-      specialty: r['specialty']?.toString() ?? '',
-      specialtyBn:
-          r['specialty_bn']?.toString() ?? r['specialty']?.toString() ?? '',
+      specialty: normalizeSpecialtyName(rawSpec),
+      specialtyBn: normalizeSpecialtyNameBn(rawSpec, r['specialty_bn']?.toString()),
       experienceYears: (r['experience_years'] as num?)?.toInt() ?? 0,
       affiliation: r['affiliation']?.toString() ?? '',
       affiliationBn:
@@ -142,6 +149,7 @@ class SupabaseMappers {
       phone: phone,
       about: r['about']?.toString() ?? '',
       aboutBn: r['about_bn']?.toString() ?? r['about']?.toString() ?? '',
+      age: age,
     );
   }
 
@@ -190,13 +198,16 @@ class SupabaseMappers {
   }
 
   static ReviewItem mapReview(Map<String, dynamic> r) {
+    final apt = r['appointments'] as Map?;
     final pat = r['patients'] as Map?;
     final patProf = pat?['profiles'] as Map?;
     final doc = r['doctors'] as Map?;
     final docProf = doc?['profiles'] as Map?;
     return ReviewItem(
       id: r['id'].toString(),
+      customId: r['custom_id']?.toString(),
       appointmentId: r['appointment_id'].toString(),
+      appointmentCustomId: apt?['custom_id']?.toString(),
       patientId: r['patient_id'].toString(),
       patientName: patProf?['full_name']?.toString() ?? 'Verified Patient',
       doctorId: r['doctor_id'].toString(),
@@ -222,14 +233,19 @@ class SupabaseMappers {
       userId: r['user_id']?.toString(),
       customId: r['custom_id']?.toString(),
       avatarUrl: prof?['avatar_url']?.toString(),
-      name: prof?['full_name']?.toString() ?? 'Patient',
+      name: prof?['full_name']?.toString() ??
+          r['patient_name']?.toString() ??
+          'Patient',
       nameBn:
           prof?['full_name_bn']?.toString() ??
           prof?['full_name']?.toString() ??
+          r['patient_name']?.toString() ??
           'রোগী',
       email: prof?['email']?.toString() ?? '',
       phone: prof?['phone']?.toString() ?? '',
-      age: (r['age'] as num?)?.toInt() ?? 0,
+      age: ((r['age'] as num?)?.toInt() ?? 0) > 0
+          ? (r['age'] as num).toInt()
+          : ((prof?['age'] as num?)?.toInt() ?? 0),
       gender: r['gender']?.toString() ?? 'other',
       bloodGroup: r['blood_group']?.toString() ?? '',
       address: r['address']?.toString() ?? '',
@@ -258,10 +274,12 @@ class SupabaseMappers {
             Map<String, dynamic>.from(row['prescription'] as Map),
           )
         : null;
+    final rawSpec = doc?['specialty']?.toString();
     return Appointment(
       id: row['id'].toString(),
       customId: row['custom_id']?.toString(),
       patientId: row['patient_id'].toString(),
+      patientCustomId: pat?['custom_id']?.toString(),
       patientName: patProf?['full_name']?.toString() ?? 'Patient',
       patientNameBn:
           patProf?['full_name_bn']?.toString() ??
@@ -269,16 +287,17 @@ class SupabaseMappers {
           'রোগী',
       patientPhone: patProf?['phone']?.toString() ?? '',
       doctorId: row['doctor_id'].toString(),
+      doctorCustomId: doc?['custom_id']?.toString(),
       doctorName: docProf?['full_name']?.toString() ?? 'Doctor',
       doctorNameBn:
           docProf?['full_name_bn']?.toString() ??
           docProf?['full_name']?.toString() ??
           'ডাক্তার',
-      doctorSpecialty: doc?['specialty']?.toString() ?? '',
-      doctorSpecialtyBn:
-          doc?['specialty_bn']?.toString() ??
-          doc?['specialty']?.toString() ??
-          '',
+      doctorSpecialty: normalizeSpecialtyName(rawSpec),
+      doctorSpecialtyBn: normalizeSpecialtyNameBn(
+        rawSpec,
+        doc?['specialty_bn']?.toString(),
+      ),
       date: row['appointment_date']?.toString() ?? '',
       time: (row['start_time']?.toString() ?? '10:00')
           .padRight(5)
@@ -306,13 +325,16 @@ class SupabaseMappers {
   }
 
   static Transaction mapTransaction(Map<String, dynamic> r) {
+    final apt = r['appointments'] as Map?;
     final pat = r['patients'] as Map?;
     final patProf = pat?['profiles'] as Map?;
     final doc = r['doctors'] as Map?;
     final docProf = doc?['profiles'] as Map?;
     return Transaction(
       id: r['id'].toString(),
+      customId: r['custom_id']?.toString(),
       appointmentId: r['appointment_id'].toString(),
+      appointmentCustomId: apt?['custom_id']?.toString(),
       patientId: r['patient_id'].toString(),
       patientName: patProf?['full_name']?.toString() ?? 'Patient',
       doctorId: r['doctor_id'].toString(),
@@ -349,13 +371,16 @@ class SupabaseMappers {
   }
 
   static DisputeItem mapDispute(Map<String, dynamic> r) {
+    final apt = r['appointments'] as Map?;
     final pat = r['patients'] as Map?;
     final patProf = pat?['profiles'] as Map?;
     final doc = r['doctors'] as Map?;
     final docProf = doc?['profiles'] as Map?;
     return DisputeItem(
       id: r['id'].toString(),
+      customId: r['custom_id']?.toString(),
       appointmentId: r['appointment_id'].toString(),
+      appointmentCustomId: apt?['custom_id']?.toString(),
       patientId: r['patient_id'].toString(),
       patientName: patProf?['full_name']?.toString() ?? 'Patient',
       doctorId: r['doctor_id'].toString(),
@@ -369,10 +394,12 @@ class SupabaseMappers {
   }
 
   static AuditSession mapAuditSession(Map<String, dynamic> r) {
+    final apt = r['appointments'] as Map?;
     return AuditSession(
       id: r['id'].toString(),
       customId: r['custom_id']?.toString(),
       appointmentId: r['appointment_id'].toString(),
+      appointmentCustomId: apt?['custom_id']?.toString(),
       doctorName: r['doctor_name']?.toString() ?? '',
       patientName: r['patient_name']?.toString() ?? '',
       startTime: r['start_time']?.toString() ?? '',
@@ -384,6 +411,7 @@ class SupabaseMappers {
   }
 
   static MedicalRecordItem mapMedicalRecord(Map<String, dynamic> r) {
+    final apt = r['appointments'] as Map?;
     final interp = r['interpretation'] is Map
         ? Map<String, dynamic>.from(r['interpretation'] as Map)
         : null;
@@ -398,6 +426,7 @@ class SupabaseMappers {
       patientId: r['patient_id'].toString(),
       doctorId: r['doctor_id']?.toString(),
       appointmentId: r['appointment_id']?.toString(),
+      appointmentCustomId: apt?['custom_id']?.toString(),
       title: r['title']?.toString() ?? '',
       titleBn: r['title_bn']?.toString() ?? r['title']?.toString() ?? '',
       type: r['type']?.toString() ?? 'Prescription',
@@ -431,6 +460,7 @@ class SupabaseMappers {
   static AuditLogItem mapAuditLog(Map<String, dynamic> r) {
     return AuditLogItem(
       id: r['id'].toString(),
+      customId: r['custom_id']?.toString(),
       action: r['action']?.toString() ?? '',
       actorName: r['actor_name']?.toString() ?? '',
       actorRole: r['actor_role']?.toString() ?? '',

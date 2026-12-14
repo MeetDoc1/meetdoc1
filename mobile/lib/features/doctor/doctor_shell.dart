@@ -10,6 +10,7 @@ import 'screens/doctor_schedule_screen.dart';
 import 'screens/doctor_appointments_tab.dart';
 import 'screens/doctor_patients_tab.dart';
 import 'screens/doctor_profile_tab.dart';
+import 'screens/doctor_notifications_screen.dart';
 
 class DoctorShell extends StatefulWidget {
   const DoctorShell({super.key});
@@ -51,6 +52,44 @@ class _DoctorShellState extends State<DoctorShell> {
             ? const BrandLogo(size: 28)
             : Text(titles[_currentIndex]),
         actions: [
+          // Notifications inbox with unread badge (synced with Web via Supabase)
+          Stack(
+            children: [
+              IconButton(
+                tooltip: AppTranslations.get('notifications', lang),
+                icon: const Icon(Icons.notifications_none_rounded),
+                onPressed: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => DoctorNotificationsScreen(state: state),
+                    ),
+                  );
+                },
+              ),
+              if (state.unreadNotificationCount > 0)
+                Positioned(
+                  top: 8,
+                  right: 8,
+                  child: Container(
+                    padding: const EdgeInsets.all(4),
+                    decoration: const BoxDecoration(
+                      color: Colors.red,
+                      shape: BoxShape.circle,
+                    ),
+                    child: Text(
+                      '${state.unreadNotificationCount}',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 9,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+
           // Availability Routine Editor shortcut
           IconButton(
             tooltip: 'Edit Weekly Routine',

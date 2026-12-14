@@ -9,10 +9,12 @@ import {
   SparklesIcon,
 } from '../../components/Icons'
 import { ConsultationVideoRoom } from '../../components/common/ConsultationVideoRoom'
+import { getDefaultVideoEngine } from '../../lib/videoEngineConfig'
 import { useConsultationCall } from '../../hooks/useConsultationCall'
 import { draftSoapNotesWithAi } from '../../lib/aiClient'
 import { useApp } from '../../context/AppContext'
-import type { Appointment, MedicalRecordItem } from '../../types/models'
+import { formatDisplayId } from '../../utils/displayId'
+import type { Appointment, MedicalRecordItem, PatientProfile } from '../../types/models'
 
 const DEFAULT_NOTES =
   'Patient reports symptoms reviewed during teleconsultation. Vital observations and clinical guidance recorded.'
@@ -41,6 +43,7 @@ interface WorkspaceProps {
   docAppointments: Appointment[]
   doctorId: string
   doctorName: string
+  patientProfile?: PatientProfile | null
   medicalRecords: MedicalRecordItem[]
   autoStart?: boolean
   onSelectAppointment: (aptId: string) => void
@@ -55,6 +58,7 @@ const DoctorConsultationWorkspace = ({
   docAppointments,
   doctorId,
   doctorName,
+  patientProfile,
   medicalRecords,
   autoStart = false,
   onSelectAppointment,
@@ -93,12 +97,13 @@ const DoctorConsultationWorkspace = ({
   const [isDraftingSoap, setIsDraftingSoap] = useState(false)
   const [isCompleted, setIsCompleted] = useState(activeApt.status === 'COMPLETED')
 
+  const isDefaultJitsi = getDefaultVideoEngine() === 'jitsi'
   const call = useConsultationCall({
     meetingRoomId: activeApt.meetingRoomId || `meetdoc-${activeApt.id}`,
     localUserId: doctorId,
     localName: doctorName,
     localRole: 'doctor',
-    autoJoin: isCallOpen,
+    autoJoin: isCallOpen && !isDefaultJitsi,
   })
 
   const patientRecords = useMemo(
@@ -109,7 +114,9 @@ const DoctorConsultationWorkspace = ({
   const handleStartVideoCall = async () => {
     setStartingCall(true)
     setIsCallOpen(true)
-    await call.startOrRejoinCall()
+    if (!isDefaultJitsi) {
+      await call.startOrRejoinCall()
+    }
 
     if (
       activeApt.status !== 'IN_PROGRESS' &&
@@ -277,7 +284,7 @@ const DoctorConsultationWorkspace = ({
             </span>
           </div>
           <h2 style={{ fontSize: '1.4rem', fontWeight: 700, margin: '4px 0', color: 'var(--color-text-title)' }}>
-            Patient: {activeApt.patientName} — {activeApt.customId || activeApt.id}
+            Patient: {activeApt.patientName} — {formatDisplayId(activeApt.customId, activeApt.id, 'Appointment')}
           </h2>
           <span style={{ fontSize: '0.82rem', color: 'var(--color-text-muted)' }}>
             Scheduled: {activeApt.date} at {activeApt.time} ({activeApt.durationMinutes} mins) • Chief Complaint: {activeApt.reasonForVisit}
@@ -366,7 +373,7 @@ const DoctorConsultationWorkspace = ({
           <ConsultationVideoRoom
             variant="embedded"
             meetingRoomId={activeApt.meetingRoomId}
-            appointmentRef={activeApt.customId || activeApt.id}
+            appointmentRef={formatDisplayId(activeApt.customId, activeApt.id, 'Appointment')}
             localUserId={doctorId}
             localName={doctorName}
             localRole="doctor"
@@ -430,43 +437,96 @@ const DoctorConsultationWorkspace = ({
             </form>
           </div>
 
-          {/* Patient-filtered Shared Lab Documents */}
+          {/* Patient-filtered Shared Lab Documents & Clinical Flags */}
           <div className="dashboard-card" style={{ padding: '1rem' }}>
+            {patientProfile && (
+              <div
+                style={{
+                  marginBottom: '10px',
+                  padding: '8px 10px',
+                  borderRadius: '8px',
+                  backgroundColor: 'var(--color-bg-card-alt)',
+                  border: '1px solid var(--color-border)',
+                  fontSize: '0.78rem',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '4px',
+                }}
+              >
+                <div>
+                  <strong>Allergies:</strong>{' '}
+                  <span style={{ color: (patientProfile.allergies ?? []).length > 0 ? '#b91c1c' : 'var(--color-text-muted)' }}>
+                    {(patientProfile.allergies ?? []).length > 0 ? (patientProfile.allergies ?? []).join(', ') : 'None'}
+                  </span>
+                </div>
+                <div>
+                  <strong>Chronic Conditions:</strong>{' '}
+                  <span style={{ color: (patientProfile.chronicConditions ?? []).length > 0 ? '#92400e' : 'var(--color-text-muted)' }}>
+                    {(patientProfile.chronicConditions ?? []).length > 0 ? (patientProfile.chronicConditions ?? []).join(', ') : 'None'}
+                  </span>
+                </div>
+              </div>
+            )}
+
             <h4 style={{ fontSize: '0.9rem', fontWeight: 700, margin: '0 0 8px' }}>
-              Patient&apos;s Shared Lab Documents ({patientRecords.length})
+              Patient&apos;s Past Medical Records ({patientRecords.length})
             </h4>
             {patientRecords.length === 0 ? (
               <p style={{ fontSize: '0.78rem', color: 'var(--color-text-muted)', margin: 0 }}>
                 No medical records shared by {activeApt.patientName} yet.
               </p>
             ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                 {patientRecords.map((r) => (
                   <div
                     key={r.id}
                     style={{
-                      padding: '6px 10px',
+                      padding: '8px 10px',
                       backgroundColor: 'var(--color-bg-card-alt)',
-                      borderRadius: '6px',
+                      borderRadius: '8px',
+                      border: '1px solid var(--color-border)',
                       fontSize: '0.78rem',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: '8px',
                     }}
                   >
-                    <span>
-                      📄 {r.fileName} <span style={{ color: 'var(--color-text-muted)' }}>({r.type})</span>
-                    </span>
-                    <button
-                      type="button"
-                      className="btn btn-ghost"
-                      disabled={openingRecordId === r.id}
-                      onClick={() => void handlePreviewRecord(r.id, r.fileUrl)}
-                      style={{ color: 'var(--color-primary)', fontWeight: 600, padding: '2px 8px', fontSize: '0.76rem' }}
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: '8px',
+                      }}
                     >
-                      {openingRecordId === r.id ? 'Opening...' : 'Preview'}
-                    </button>
+                      <div>
+                        <strong>📄 {r.title || r.fileName}</strong>
+                        <div style={{ color: 'var(--color-text-muted)', fontSize: '0.72rem' }}>
+                          {r.type}
+                          {r.fileName && r.fileName !== r.title ? ` • ${r.fileName}` : ''}
+                          {' • '}
+                          {r.doctorName} • {r.date}
+                        </div>
+                      </div>
+                      {r.fileUrl && (
+                        <button
+                          type="button"
+                          className="btn btn-ghost"
+                          disabled={openingRecordId === r.id}
+                          onClick={() => void handlePreviewRecord(r.id, r.fileUrl)}
+                          style={{ color: 'var(--color-primary)', fontWeight: 600, padding: '2px 8px', fontSize: '0.76rem' }}
+                        >
+                          {openingRecordId === r.id ? 'Opening...' : 'Preview'}
+                        </button>
+                      )}
+                    </div>
+                    {r.interpretation?.summary && (
+                      <div style={{ marginTop: '4px', color: 'var(--color-text-body)', fontSize: '0.76rem' }}>
+                        {r.interpretation.summary}
+                      </div>
+                    )}
+                    {r.interpretation && r.interpretation.findings.length > 0 && (
+                      <div style={{ marginTop: '2px', color: 'var(--color-text-muted)', fontSize: '0.74rem' }}>
+                        Findings: {r.interpretation.findings.join(' • ')}
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>
@@ -641,7 +701,13 @@ export const DoctorConsultation = () => {
     updateAppointmentStatus,
     getMedicalRecordDownloadUrl,
     medicalRecords,
+    patients = [],
+    syncPatientsFromSupabase,
   } = useApp()
+
+  useEffect(() => {
+    void syncPatientsFromSupabase?.()
+  }, [syncPatientsFromSupabase])
 
   const docAppointments = useMemo(() => {
     if (!currentDoctor) return []
@@ -697,6 +763,7 @@ export const DoctorConsultation = () => {
       docAppointments={docAppointments}
       doctorId={currentDoctor?.id || 'doctor-host'}
       doctorName={currentDoctor?.name || 'Physician'}
+      patientProfile={patients.find((p) => p.id === activeApt.patientId) || null}
       medicalRecords={medicalRecords}
       autoStart={autoStartParam}
       onSelectAppointment={(aptId) => {

@@ -20,6 +20,9 @@ import type {
   DoctorCredentialDocument,
 } from '../types/models'
 import type { Doctor } from '../types/doctor'
+import {
+  resolveSpecialtyOptions,
+} from '../constants/specialties'
 import type {
   DbProfileRow,
   DbSpecialtyRow,
@@ -78,6 +81,11 @@ import {
   mapReviewRow,
   mapSpecialtyRow,
 } from '../lib/supabaseMappers'
+import {
+  formatAuthErrorMessage,
+  normalizeEmail,
+  validateEmailAddress,
+} from '../utils/emailValidation'
 import type {
   AccountPortal,
   ActionResult,
@@ -157,6 +165,7 @@ interface AppContextType {
   refreshMyDoctorApplication: () => Promise<DoctorApplicationItem | null>
   signOut: () => Promise<void>
   refreshAllData: () => Promise<void>
+  syncPatientsFromSupabase: () => Promise<void>
 
   // Database collections
   specialties: SpecialtyItem[]
@@ -278,6 +287,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [authUser, setAuthUser] = useState<AuthUserProfile | null>(null)
   const [authLoading, setAuthLoading] = useState<boolean>(isSupabaseConfigured)
   const resolvedUserIdRef = useRef<string | null>(null)
+  const lastFocusSyncRef = useRef<number>(0)
+  const lastReminderCheckRef = useRef<number>(0)
   const [dataLoading, setDataLoading] = useState<boolean>(false)
   const [dataError, setDataError] = useState<string | null>(null)
 
@@ -477,7 +488,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const doctorsPromise = activeProfile
           ? supabase
             .from('doctors')
-            .select('*, profiles(id, full_name, full_name_bn, email, phone, avatar_url)')
+            .select('*, profiles(id, full_name, full_name_bn, email, phone, avatar_url, age)')
             .order('rating', { ascending: false })
           : supabase.rpc('get_public_doctors')
 
@@ -491,7 +502,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         // 4. Reviews
         const reviewsPromise = supabase
           .from('reviews')
-          .select('*, patients(profiles(full_name)), doctors(profiles(full_name))')
+          .select('*, appointments(custom_id), patients(profiles(full_name)), doctors(profiles(full_name))')
           .order('created_at', { ascending: false })
 
         const [specRes, docRes, schedRes, blkRes, revRes] = await Promise.all([
@@ -503,7 +514,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ])
 
         if (specRes.data) {
-          setSpecialties((specRes.data as DbSpecialtyRow[]).map(mapSpecialtyRow))
+          setSpecialties(
+            resolveSpecialtyOptions((specRes.data as DbSpecialtyRow[]).map(mapSpecialtyRow))
+          )
         }
 
         if (docRes.data) {
@@ -556,7 +569,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           supabase
             .from('patients')
             .select(
-              '*, profiles(id, full_name, full_name_bn, email, phone, avatar_url, account_status, preferred_language, created_at)'
+              '*, profiles(id, full_name, full_name_bn, email, phone, avatar_url, age, account_status, preferred_language, created_at)'
             )
             .order('created_at', { ascending: false }),
           supabase
@@ -577,16 +590,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             .order('created_at', { ascending: false }),
           supabase
             .from('disputes')
-            .select('*, patients(profiles(full_name)), doctors(profiles(full_name))')
+            .select('*, appointments(custom_id), patients(profiles(full_name)), doctors(profiles(full_name))')
             .order('created_at', { ascending: false }),
-          supabase.from('audit_sessions').select('*').order('created_at', { ascending: false }),
+          supabase.from('audit_sessions').select('*, appointments(custom_id)').order('created_at', { ascending: false }),
           // Admins are strictly blocked from private medical records by RLS (returns 0 rows)
           activeProfile.role === 'admin'
             ? Promise.resolve({ data: [] as DbMedicalRecordRow[], error: null })
             : supabase
-              .from('medical_records')
-              .select('*')
-              .order('record_date', { ascending: false }),
+                .from('medical_records')
+                .select('*, appointments(custom_id)')
+                .order('record_date', { ascending: false }),
           activeProfile.role === 'admin'
             ? supabase
               .from('audit_logs')
@@ -602,10 +615,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             : Promise.resolve({ data: [] as DbDoctorApplicationRow[], error: null }),
         ])
 
-        if (patientsRes.data) {
+        if (patientsRes.error) {
+          console.error('Patients query error:', patientsRes.error.message)
+          setDataError((prev) => prev || `Patients query error: ${patientsRes.error.message}`)
+        } else if (patientsRes.data) {
           setPatients((patientsRes.data as DbPatientRow[]).map(mapPatientRow))
         }
-        if (aptsRes.data) {
+        if (aptsRes.error) {
+          console.error('Appointments query error:', aptsRes.error.message)
+        } else if (aptsRes.data) {
           setAppointments((aptsRes.data as DbAppointmentRow[]).map(mapAppointmentRow))
         }
         if (txnsRes.data) {
@@ -620,7 +638,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (auditSessionsRes.data) {
           setAuditSessions((auditSessionsRes.data as DbAuditSessionRow[]).map(mapAuditSessionRow))
         }
-        if (recordsRes.data) {
+        if (recordsRes.error) {
+          console.error('Medical records query error:', recordsRes.error.message)
+        } else if (recordsRes.data) {
           setMedicalRecords((recordsRes.data as DbMedicalRecordRow[]).map(mapMedicalRecordRow))
         }
         if (auditLogsRes.data) {
@@ -644,6 +664,48 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const refreshAllData = useCallback(async () => {
     await loadAllData(authUser)
   }, [authUser, loadAllData])
+
+  const syncPatientsFromSupabase = useCallback(async () => {
+    if (!isSupabaseConfigured || !authUser) return
+    const { data, error } = await supabase
+      .from('patients')
+      .select(
+        '*, profiles(id, full_name, full_name_bn, email, phone, avatar_url, age, account_status, preferred_language, created_at)'
+      )
+      .order('created_at', { ascending: false })
+    if (error) {
+      console.error('Failed to sync patients from Supabase:', error.message)
+      return
+    }
+    if (data) {
+      setPatients((data as DbPatientRow[]).map(mapPatientRow))
+    }
+  }, [authUser])
+
+  const accessToken = session?.access_token ?? null
+
+  const processUpcoming1hMeetingReminders = useCallback(async () => {
+    if (!isSupabaseConfigured || !authUser || !accessToken) return
+    const now = Date.now()
+    if (now - lastReminderCheckRef.current < 30_000) return
+    lastReminderCheckRef.current = now
+
+    try {
+      await supabase.rpc('process_upcoming_1h_meeting_reminders')
+
+      // Refresh notifications inbox so newly inserted 1h dashboard alerts appear immediately
+      const { data: freshNotifs } = await supabase
+        .from('notifications')
+        .select('*')
+        .eq('recipient_id', authUser.id)
+        .order('created_at', { ascending: false })
+      if (freshNotifs) {
+        setNotifications((freshNotifs as DbNotificationRow[]).map(mapNotificationRow))
+      }
+    } catch {
+      // Non-blocking background reminder check
+    }
+  }, [authUser, accessToken])
 
   const refreshMyDoctorApplication = useCallback(async () => {
     const uid = session?.user?.id
@@ -785,6 +847,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       .on('postgres_changes', { event: '*', schema: 'public', table: 'doctor_applications' }, () => {
         void loadAllData(authUser)
       })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'patients' }, () => {
+        void syncPatientsFromSupabase()
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'profiles' }, () => {
+        void loadAllData(authUser)
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'doctors' }, () => {
+        void loadAllData(authUser)
+      })
       .on(
         'postgres_changes',
         {
@@ -802,7 +873,41 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return () => {
       void supabase.removeChannel(syncChannel)
     }
-  }, [authUser, loadAllData])
+  }, [authUser, loadAllData, syncPatientsFromSupabase])
+
+  // Refresh Supabase data when tab regains focus/visibility so external DB edits reflect promptly
+  useEffect(() => {
+    if (!isSupabaseConfigured || !authUser) return
+    const handleForegroundSync = () => {
+      if (document.visibilityState === 'hidden') return
+      const now = Date.now()
+      if (now - lastFocusSyncRef.current < 5000) return
+      lastFocusSyncRef.current = now
+      void loadAllData(authUser)
+      void processUpcoming1hMeetingReminders()
+    }
+    window.addEventListener('focus', handleForegroundSync)
+    document.addEventListener('visibilitychange', handleForegroundSync)
+    return () => {
+      window.removeEventListener('focus', handleForegroundSync)
+      document.removeEventListener('visibilitychange', handleForegroundSync)
+    }
+  }, [authUser, loadAllData, processUpcoming1hMeetingReminders])
+
+  // Check for meetings starting within 1 hour on login and every 60s
+  useEffect(() => {
+    if (!isSupabaseConfigured || !authUser || !accessToken) return
+    const initialTimerId = window.setTimeout(() => {
+      void processUpcoming1hMeetingReminders()
+    }, 0)
+    const intervalId = window.setInterval(() => {
+      void processUpcoming1hMeetingReminders()
+    }, 60_000)
+    return () => {
+      window.clearTimeout(initialTimerId)
+      window.clearInterval(intervalId)
+    }
+  }, [authUser, accessToken, processUpcoming1hMeetingReminders])
 
   // Derived active identities strictly from authenticated Supabase user
   const currentRole: Role = authUser?.role ?? 'patient'
@@ -885,12 +990,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         error: 'Supabase is not configured. Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY to web/.env.',
       }
     }
+    const cleanEmail = normalizeEmail(email)
+    const emailIssue = validateEmailAddress(cleanEmail)
+    if (emailIssue) {
+      return { success: false, error: emailIssue }
+    }
     const { data, error } = await supabase.auth.signInWithPassword({
-      email: email.trim(),
+      email: cleanEmail,
       password,
     })
     if (error || !data.session) {
-      return { success: false, error: error?.message || 'Invalid credentials.' }
+      return {
+        success: false,
+        error: error?.message ? formatAuthErrorMessage(error.message) : 'Invalid credentials.',
+      }
     }
     resolvedUserIdRef.current = data.session.user.id
 
@@ -1003,8 +1116,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     }
 
+    const cleanEmail = normalizeEmail(params.email)
+    const emailIssue = validateEmailAddress(cleanEmail, params.preferredLanguage || 'en')
+    if (emailIssue) {
+      return { success: false, error: emailIssue }
+    }
+
     const { data, error } = await supabase.auth.signUp({
-      email: params.email.trim(),
+      email: cleanEmail,
       password: params.password,
       options: {
         data: {
@@ -1017,7 +1136,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     })
 
     if (error) {
-      return { success: false, error: error.message }
+      return {
+        success: false,
+        error: formatAuthErrorMessage(error.message, params.preferredLanguage || 'en'),
+      }
     }
     if (!data.user) {
       return { success: false, error: 'Unable to create doctor account. Please try again.' }
@@ -1138,8 +1260,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         error: 'Supabase is not configured. Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY to web/.env.',
       }
     }
+    const cleanEmail = normalizeEmail(params.email)
+    const emailIssue = validateEmailAddress(cleanEmail, params.preferredLanguage || 'en')
+    if (emailIssue) {
+      return { success: false, error: emailIssue }
+    }
+
     const { data, error } = await supabase.auth.signUp({
-      email: params.email.trim(),
+      email: cleanEmail,
       password: params.password,
       options: {
         data: {
@@ -1151,7 +1279,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       },
     })
     if (error) {
-      return { success: false, error: error.message }
+      return {
+        success: false,
+        error: formatAuthErrorMessage(error.message, params.preferredLanguage || 'en'),
+      }
+    }
+    if (Array.isArray(data.user?.identities) && data.user.identities.length === 0) {
+      return {
+        success: false,
+        error: 'An account with this email already exists. Please sign in to continue.',
+      }
     }
     if (data.session) {
       const { profile } = await synchronizeAuthSession(data.session)
@@ -1169,8 +1306,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     }
 
+    const cleanEmail = normalizeEmail(params.email)
+    const emailIssue = validateEmailAddress(cleanEmail, params.preferredLanguage || 'en')
+    if (emailIssue) {
+      return { success: false, error: emailIssue }
+    }
+
     const { data, error } = await supabase.auth.signUp({
-      email: params.email.trim(),
+      email: cleanEmail,
       password: params.password,
       options: {
         data: {
@@ -1183,7 +1326,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     })
 
     if (error) {
-      return { success: false, error: error.message }
+      return {
+        success: false,
+        error: formatAuthErrorMessage(error.message, params.preferredLanguage || 'en'),
+      }
     }
 
     if (!data.user) {
@@ -1222,7 +1368,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     const rpcParams: RpcSubmitDoctorApplicationParams = {
       p_user_id: data.user.id,
-      p_email: params.email.trim(),
+      p_email: cleanEmail,
       p_full_name: params.fullName.trim(),
       p_bmdc_reg_number: params.bmdcRegNumber.trim(),
       p_specialty: params.specialty.trim(),
@@ -1767,6 +1913,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (updates.name !== undefined) profileUpdate.full_name = updates.name
       if (updates.nameBn !== undefined) profileUpdate.full_name_bn = updates.nameBn
       if (updates.phone !== undefined) profileUpdate.phone = updates.phone
+      if (updates.age !== undefined && updates.age > 0) profileUpdate.age = updates.age
       if (Object.keys(profileUpdate).length > 0) {
         const { error } = await supabase.from('profiles').update(profileUpdate).eq('id', profileUserId)
         if (error) return { success: false, error: error.message }
@@ -1997,6 +2144,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const pat = patients.find((p) => p.id === patientId)
 
     const patientUpdate: Record<string, unknown> = {}
+    if (updates.name !== undefined) patientUpdate.patient_name = updates.name
     if (updates.age !== undefined) patientUpdate.age = updates.age
     if (updates.gender !== undefined) patientUpdate.gender = updates.gender
     if (updates.bloodGroup !== undefined && updates.bloodGroup !== '') {
@@ -2022,6 +2170,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (updates.name !== undefined) profileUpdate.full_name = updates.name
       if (updates.nameBn !== undefined) profileUpdate.full_name_bn = updates.nameBn
       if (updates.phone !== undefined) profileUpdate.phone = updates.phone
+      if (updates.age !== undefined && updates.age > 0) profileUpdate.age = updates.age
       if (updates.preferredLanguage !== undefined) {
         profileUpdate.preferred_language = updates.preferredLanguage
       }
@@ -2128,6 +2277,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         refreshMyDoctorApplication,
         signOut,
         refreshAllData,
+        syncPatientsFromSupabase,
         specialties,
         doctors,
         doctorApplications,

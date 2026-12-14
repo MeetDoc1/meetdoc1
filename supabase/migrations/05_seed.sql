@@ -6,22 +6,36 @@
 -- ============================================================================
 
 -- ----------------------------------------------------------------------------
--- 1. Seed Medical Specialties (Taxonomy & Directory)
+-- 1. Seed Medical Specialties (20 Canonical Specialties)
 -- ----------------------------------------------------------------------------
 INSERT INTO public.specialties (id, name, name_bn, description, icon, popular, active)
 VALUES
-  ('11111111-0000-0000-0000-000000000001', 'Family Medicine & Primary Care', 'পারিবারিক ও সাধারণ চিকিৎসা', 'Comprehensive outpatient primary health care and chronic disease management.', 'StethoscopeIcon', true, true),
-  ('11111111-0000-0000-0000-000000000002', 'Pediatrics (Child Health)', 'শিশু রোগ ও শিশু স্বাস্থ্য', 'Compassionate pediatric medicine, newborn wellness, vaccination, and growth tracking.', 'HeartPulseIcon', true, true),
-  ('11111111-0000-0000-0000-000000000003', 'Dermatology & Skin Care', 'চর্ম ও ত্বক রোগ', 'Clinical dermatology, acne treatment, eczema, psoriasis, and skin allergy diagnostics.', 'SparklesIcon', true, true),
-  ('11111111-0000-0000-0000-000000000004', 'Mental Health & Therapy', 'মানসিক স্বাস্থ্য ও থেরাপি', 'Psychiatric evaluation, clinical counseling, cognitive therapy, and anxiety management.', 'UserIcon', true, true),
-  ('11111111-0000-0000-0000-000000000005', 'Cardiology & Heart Health', 'হৃদরোগ ও কার্ডিওলজি', 'Cardiovascular evaluation, hypertension control, ECG review, and preventive cardiology.', 'HeartPulseIcon', true, true),
-  ('11111111-0000-0000-0000-000000000006', 'Women’s Health & OB-GYN', 'স্ত্রীরোগ ও প্রসূতিবিদ্যা', 'Maternal health, reproductive wellness, menstrual health, and prenatal consultation.', 'ShieldCheckIcon', false, true),
-  ('11111111-0000-0000-0000-000000000007', 'Urgent Care & Infections', 'জরুরি সেবা ও সংক্রমণ', 'Acute respiratory infections, viral fevers, seasonal illness, and prompt triage.', 'PrescriptionIcon', false, true),
-  ('11111111-0000-0000-0000-000000000008', 'Neurology', 'নিউরোলজি', 'Headache, migraine management, peripheral neuropathy, and neurological consultations.', 'VideoIcon', false, true)
+  ('11111111-0000-0000-0000-000000000001', 'Cardiology', 'হৃদরোগ (কার্ডিওলজি)', 'Cardiovascular evaluation, hypertension control, ECG review, and preventive heart care.', 'HeartPulseIcon', true, true),
+  ('11111111-0000-0000-0000-000000000002', 'Dermatology', 'চর্ম ও ত্বক রোগ (ডার্মাটোলজি)', 'Clinical dermatology, acne, eczema, psoriasis, and skin allergy diagnostics.', 'SparklesIcon', true, true),
+  ('11111111-0000-0000-0000-000000000003', 'Urology', 'ইউরোলজি', 'Urinary tract, kidney stone, bladder, and prostate specialist consultations.', 'StethoscopeIcon', false, true),
+  ('11111111-0000-0000-0000-000000000004', 'Neurology', 'স্নায়ুরোগ (নিউরোলজি)', 'Migraine, headache, neuropathy, seizure, and stroke follow-up consultations.', 'VideoIcon', true, true),
+  ('11111111-0000-0000-0000-000000000005', 'Orthopedics', 'অর্থোপেডিক্স ও হাড়ের রোগ', 'Bone, joint, spine, sports injury, and musculoskeletal specialist care.', 'ShieldCheckIcon', true, true),
+  ('11111111-0000-0000-0000-000000000006', 'Gynecology & Obstetrics', 'স্ত্রীরোগ ও প্রসূতিবিদ্যা', 'Women’s reproductive health, maternal care, PCOS, and prenatal consultation.', 'ShieldCheckIcon', true, true),
+  ('11111111-0000-0000-0000-000000000007', 'Pediatrics', 'শিশু রোগ (পেডিয়াট্রিক্স)', 'Pediatric medicine, newborn wellness, childhood infections, and growth tracking.', 'HeartPulseIcon', true, true),
+  ('11111111-0000-0000-0000-000000000008', 'Ophthalmology', 'চক্ষু রোগ (অফথালমোলজি)', 'Eye care, vision issues, conjunctivitis, cataract screening, and ocular health.', 'VideoIcon', false, true),
+  ('11111111-0000-0000-0000-000000000009', 'ENT (Otolaryngology)', 'নাক, কান ও গলা (ইএনটি)', 'Ear, nose, throat, sinusitis, tonsillitis, and allergy specialist care.', 'StethoscopeIcon', false, true),
+  ('11111111-0000-0000-0000-000000000010', 'Gastroenterology', 'পরিপাকতন্ত্র (গ্যাস্ট্রোএন্টারোলজি)', 'Digestive health, acid reflux, gastritis, liver, and abdominal care.', 'PrescriptionIcon', false, true),
+  ('11111111-0000-0000-0000-000000000011', 'Endocrinology', 'হরমোন ও ডায়াবেটিস (এন্ডোক্রাইনোলজি)', 'Diabetes, thyroid disorders, hormonal balance, and metabolic care.', 'PrescriptionIcon', false, true),
+  ('11111111-0000-0000-0000-000000000012', 'Nephrology', 'কিডনি রোগ (নেফ্রোলজি)', 'Kidney function, chronic kidney disease, electrolyte balance, and hypertension care.', 'StethoscopeIcon', false, true),
+  ('11111111-0000-0000-0000-000000000013', 'Pulmonology', 'বক্ষব্যাধি ও শ্বাসতন্ত্র (পালমোনোলজি)', 'Asthma, chronic cough, bronchitis, respiratory infections, and lung health.', 'HeartPulseIcon', false, true),
+  ('11111111-0000-0000-0000-000000000014', 'Psychiatry', 'মানসিক স্বাস্থ্য (সাইকিয়াট্রি)', 'Psychiatric evaluation, anxiety, depression, insomnia, and behavioral health.', 'UserIcon', true, true),
+  ('11111111-0000-0000-0000-000000000015', 'Oncology', 'ক্যান্সার চিকিৎসা (অনকোলজি)', 'Cancer screening guidance, oncology second opinions, and supportive care.', 'ShieldCheckIcon', false, true),
+  ('11111111-0000-0000-0000-000000000016', 'Dentistry', 'দন্ত চিকিৎসা (ডেন্টিস্ট্রি)', 'Dental pain, oral infections, gum health, and preventive dental guidance.', 'SparklesIcon', false, true),
+  ('11111111-0000-0000-0000-000000000017', 'General Medicine', 'সাধারণ চিকিৎসা (জেনারেল মেডিসিন)', 'Primary care consultations, acute fevers, chronic disease management, and triage.', 'StethoscopeIcon', true, true),
+  ('11111111-0000-0000-0000-000000000018', 'General Surgery', 'সাধারণ সার্জারি', 'Surgical evaluation, post-operative follow-up, hernia, and wound care.', 'StethoscopeIcon', false, true),
+  ('11111111-0000-0000-0000-000000000019', 'Rheumatology', 'বাত ও জয়েন্ট রোগ (রিউমাটোলজি)', 'Autoimmune arthritis, joint inflammation, lupus, and musculoskeletal pain care.', 'ShieldCheckIcon', false, true),
+  ('11111111-0000-0000-0000-000000000020', 'Radiology', 'রেডিওলজি ও ইমেজিং', 'Diagnostic imaging review (X-ray, CT, MRI, ultrasound) and second opinions.', 'VideoIcon', false, true)
 ON CONFLICT (name) DO UPDATE SET
   name_bn = EXCLUDED.name_bn,
   description = EXCLUDED.description,
-  popular = EXCLUDED.popular;
+  icon = EXCLUDED.icon,
+  popular = EXCLUDED.popular,
+  active = true;
 
 -- ----------------------------------------------------------------------------
 -- 2. Seed Clinical Entities with Dynamic Auth User ID Resolution
@@ -113,7 +127,7 @@ BEGIN
   ) VALUES (
     v_doc1_user_id, 'doc-001',
     'MBBS, FCPS (Medicine), MD (Internal Medicine)',
-    '11111111-0000-0000-0000-000000000001', 'Family Medicine & Primary Care', 'পারিবারিক ও সাধারণ চিকিৎসা',
+    '11111111-0000-0000-0000-000000000017', 'General Medicine', 'সাধারণ চিকিৎসা (জেনারেল মেডিসিন)',
     14, 'Dhaka Medical College & Hospital', 'ঢাকা মেডিকেল কলেজ হাসপাতাল', 4.90, 384,
     800, true, true, 'active', 'A-45892', 'male',
     'Senior consultant in general medicine and lifestyle disease prevention with extensive experience in outpatient telehealth and chronic condition management.',
@@ -135,7 +149,7 @@ BEGIN
     ) VALUES (
       v_doc2_user_id, 'doc-002',
       'MBBS, DCH, MRCPCH (UK)',
-      '11111111-0000-0000-0000-000000000002', 'Pediatrics (Child Health)', 'শিশু রোগ ও শিশু স্বাস্থ্য',
+      '11111111-0000-0000-0000-000000000007', 'Pediatrics', 'শিশু রোগ (পেডিয়াট্রিক্স)',
       11, 'Bangabandhu Sheikh Mujib Medical University (BSMMU)', 'বঙ্গবন্ধু শেখ মুজিব মেডিকেল বিশ্ববিদ্যালয় (বিএসএমএমইউ)', 4.95, 520,
       1000, true, true, 'active', 'A-51204', 'female',
       'Compassionate pediatrician specializing in childhood infections, allergy management, neonatal care, and developmental wellness.',
@@ -152,7 +166,7 @@ BEGIN
     ) VALUES (
       v_doc3_user_id, 'doc-003',
       'MBBS, DDV, FCPS (Dermatology)',
-      '11111111-0000-0000-0000-000000000003', 'Dermatology & Skin Care', 'চর্ম ও ত্বক রোগ',
+      '11111111-0000-0000-0000-000000000002', 'Dermatology', 'চর্ম ও ত্বক রোগ (ডার্মাটোলজি)',
       16, 'Apollo Health Center & Laser Institute, Dhaka', 'অ্যাপোলো হেলথ সেন্টার অ্যান্ড লেজার ইনস্টিটিউট, ঢাকা', 4.88, 295,
       900, false, true, 'active', 'A-38719', 'male',
       'Expert dermatologist focusing on acne therapy, eczema, psoriasis, autoimmune skin disorders, and tele-dermatology assessments.',
@@ -170,7 +184,7 @@ BEGIN
     ) VALUES (
       v_doc4_user_id, 'doc-004',
       'MBBS, M.Phil (Psychiatry), MACP',
-      '11111111-0000-0000-0000-000000000004', 'Mental Health & Therapy', 'মানসিক স্বাস্থ্য ও থেরাপি',
+      '11111111-0000-0000-0000-000000000014', 'Psychiatry', 'মানসিক স্বাস্থ্য (সাইকিয়াট্রি)',
       9, 'National Institute of Mental Health (NIMH), Dhaka', 'জাতীয় মানসিক স্বাস্থ্য ইনস্টিটিউট, ঢাকা', 4.92, 410,
       1200, true, true, 'active', 'A-60412', 'female',
       'Empathetic psychiatrist and psychotherapist experienced in adult depressive disorders, cognitive reframing, and stress management.',
@@ -187,7 +201,7 @@ BEGIN
     ) VALUES (
       v_doc5_user_id, 'doc-005',
       'MBBS, MD (Cardiology), FACC',
-      '11111111-0000-0000-0000-000000000005', 'Cardiology & Heart Health', 'হৃদরোগ ও কার্ডিওলজি',
+      '11111111-0000-0000-0000-000000000001', 'Cardiology', 'হৃদরোগ (কার্ডিওলজি)',
       18, 'National Heart Foundation Hospital & Research Institute', 'ন্যাশনাল হার্ট ফাউন্ডেশন হসপিটাল অ্যান্ড রিসার্চ ইনস্টিটিউট', 4.96, 615,
       1500, true, true, 'active', 'A-29401', 'male',
       'Distinguished clinical cardiologist providing telehealth monitoring for ischemic heart disease, post-angioplasty care, and lipid disorders.',

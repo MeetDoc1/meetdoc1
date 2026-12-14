@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 
+import '../../../core/constants/specialties.dart';
 import '../../../state/app_state.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../shared/widgets/status_badge.dart';
 import '../../../utils/appointment_filters.dart';
+import '../../../utils/display_id.dart';
 
 class AdminAppointmentsTab extends StatefulWidget {
   final AppState state;
@@ -16,6 +18,7 @@ class AdminAppointmentsTab extends StatefulWidget {
 
 class _AdminAppointmentsTabState extends State<AdminAppointmentsTab> {
   String _selectedStatus = 'ALL';
+  String _selectedSpecialty = 'all';
   final _searchController = TextEditingController();
   String _query = '';
 
@@ -28,10 +31,12 @@ class _AdminAppointmentsTabState extends State<AdminAppointmentsTab> {
   @override
   Widget build(BuildContext context) {
     final lang = widget.state.language;
+    final specOptions = resolveSpecialtyOptions(widget.state.specialties);
 
     final apts = filterAdminAppointments(
       widget.state.appointments,
       statusFilter: _selectedStatus,
+      specialtyFilter: _selectedSpecialty,
       query: _query,
     );
 
@@ -47,7 +52,7 @@ class _AdminAppointmentsTabState extends State<AdminAppointmentsTab> {
                 controller: _searchController,
                 onChanged: (val) => setState(() => _query = val),
                 decoration: const InputDecoration(
-                  hintText: 'Search by Apt ID, patient, or doctor...',
+                  hintText: 'Search by Apt ID, patient, doctor, or specialty...',
                   prefixIcon: Icon(Icons.search, size: 20),
                   contentPadding: EdgeInsets.symmetric(vertical: 8),
                 ),
@@ -63,6 +68,55 @@ class _AdminAppointmentsTabState extends State<AdminAppointmentsTab> {
                       color: AppColors.lightTextMuted,
                     ),
                   ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: PopupMenuButton<String>(
+                      initialValue: _selectedSpecialty,
+                      tooltip: 'Filter by Specialty',
+                      onSelected: (val) =>
+                          setState(() => _selectedSpecialty = val),
+                      itemBuilder: (ctx) => [
+                        const PopupMenuItem(
+                          value: 'all',
+                          child: Text('All Specialties'),
+                        ),
+                        ...specOptions.map((s) {
+                          final name = s['name']?.toString() ?? '';
+                          return PopupMenuItem(
+                            value: name,
+                            child: Text(name),
+                          );
+                        }),
+                      ],
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 7,
+                        ),
+                        decoration: BoxDecoration(
+                          border: Border.all(color: AppColors.lightBorder),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Flexible(
+                              child: Text(
+                                _selectedSpecialty == 'all'
+                                    ? 'All Specialties'
+                                    : _selectedSpecialty,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontSize: 12.5),
+                              ),
+                            ),
+                            const SizedBox(width: 4),
+                            const Icon(Icons.arrow_drop_down, size: 18),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
                   DropdownButton<String>(
                     value: _selectedStatus,
                     underline: const SizedBox(),
@@ -129,7 +183,7 @@ class _AdminAppointmentsTabState extends State<AdminAppointmentsTab> {
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         Text(
-                          apt.id,
+                          formatDisplayId(apt.customId, rawId: apt.id),
                           style: const TextStyle(
                             fontWeight: FontWeight.bold,
                             fontSize: 13,

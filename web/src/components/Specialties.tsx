@@ -9,20 +9,24 @@ import spec7Img from '../assets/spec-7.svg'
 import spec8Img from '../assets/spec-8.svg'
 import { ArrowRightIcon } from './Icons'
 import { useLanguage } from '../context/useLanguage'
+import { useOptionalApp } from '../context/AppContext'
+import { resolveSpecialtyOptions } from '../constants/specialties'
 
-const SPECIALTY_CONFIG = [
-  { image: spec1Img, filter: 'Urgent Care' },
-  { image: spec2Img, filter: 'Primary Care' },
-  { image: spec3Img, filter: 'Dermatology' },
-  { image: spec4Img, filter: 'Mental Health' },
-  { image: spec5Img, filter: 'Pediatrics' },
-  { image: spec6Img, filter: 'Primary Care' },
-  { image: spec7Img, filter: 'Women’s Health' },
-  { image: spec8Img, filter: 'Cardiology' },
+const SPECIALTY_IMAGES = [
+  spec8Img,
+  spec3Img,
+  spec1Img,
+  spec6Img,
+  spec2Img,
+  spec7Img,
+  spec5Img,
+  spec4Img,
 ]
 
 export const Specialties = () => {
-  const { t } = useLanguage()
+  const { t, language } = useLanguage()
+  const app = useOptionalApp()
+  const specialtyList = resolveSpecialtyOptions(app?.specialties)
 
   return (
     <section id="specialties" className="specialties-section">
@@ -33,24 +37,25 @@ export const Specialties = () => {
         </div>
 
         <div className="specialties-grid">
-          {t.specialties.items.map((spec, idx) => {
-            const config = SPECIALTY_CONFIG[idx] || SPECIALTY_CONFIG[0]
+          {specialtyList.map((spec, idx) => {
+            const image = SPECIALTY_IMAGES[idx % SPECIALTY_IMAGES.length]
+            const title = language === 'bn' ? spec.nameBn : spec.name
             return (
               <Link
-                key={spec.title}
-                to={`/doctors?specialty=${encodeURIComponent(config.filter)}`}
+                key={spec.id || spec.name}
+                to={`/doctors?specialty=${encodeURIComponent(spec.name)}`}
                 className="specialty-card"
               >
                 <div className="specialty-media-frame">
                   <img
-                    src={config.image}
-                    alt={spec.title}
+                    src={image}
+                    alt={title}
                     className="specialty-media-img"
                     loading="lazy"
                   />
                 </div>
                 <div className="specialty-card-bottom">
-                  <h3 className="specialty-card-title">{spec.title}</h3>
+                  <h3 className="specialty-card-title">{title}</h3>
                   <span className="specialty-link" aria-hidden="true">
                     <ArrowRightIcon size={16} />
                   </span>
