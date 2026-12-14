@@ -61,7 +61,7 @@ export function getBkashConfig(env = process.env) {
     bkashConfigured,
     supabaseSettlementConfigured,
     mode: isSandbox ? 'sandbox' : 'live',
-    publicAppUrl: (cleanEnv(env.PUBLIC_APP_URL) || 'https://meetdoc-live.vercel.app').replace(/\/+$/, ''),
+    publicAppUrl: (cleanEnv(env.PUBLIC_APP_URL) || 'https://meetdoc.websy.bd').replace(/\/+$/, ''),
     mobileDeepLinkCallback:
       cleanEnv(env.MOBILE_DEEP_LINK_CALLBACK) || 'com.meetdoc.meetdocmobile://payment-callback',
   }
@@ -88,7 +88,7 @@ export function buildSupabaseServerHeaders(secretKey, extra = {}) {
 export async function grantBkashToken(config, fetchImpl = globalThis.fetch) {
   if (!config.bkashConfigured) {
     throw new Error(
-      'bKash credentials are not configured. Set BKASH_APP_KEY, BKASH_APP_SECRET, BKASH_USERNAME, and BKASH_PASSWORD in Vercel Environment Variables.'
+      'bKash credentials are not configured. Set BKASH_APP_KEY, BKASH_APP_SECRET, BKASH_USERNAME, and BKASH_PASSWORD in Hostnin environment variables.'
     )
   }
 
@@ -148,7 +148,7 @@ export async function fetchAuthoritativeAppointment(config, appointmentId, fetch
     const detail = errBody.message || errBody.error || errBody.hint || ''
     if (res.status === 401) {
       throw new Error(
-        `Supabase rejected SUPABASE_SECRET_KEY (HTTP 401${detail ? `: ${detail}` : ''}). Update SUPABASE_SECRET_KEY in Vercel with your active sb_secret_... key from Supabase Settings -> API Keys and redeploy.`
+        `Supabase rejected SUPABASE_SECRET_KEY (HTTP 401${detail ? `: ${detail}` : ''}). Update SUPABASE_SECRET_KEY on Hostnin with your active sb_secret_... key from Supabase Settings -> API Keys and restart the app.`
       )
     }
     throw new Error(

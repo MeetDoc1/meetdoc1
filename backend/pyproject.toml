@@ -13,9 +13,6 @@ dependencies = [
     "pypdf>=4.0.0",
 ]
 
-[tool.vercel.fastapi.static]
-cdn = false
-
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]

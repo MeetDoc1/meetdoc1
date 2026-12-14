@@ -17,7 +17,7 @@ except ImportError:  # pragma: no cover - optional only when anthropic wheel is 
 _INVALID_CLAUDE_KEY_MSG = (
     "Anthropic/Proxy rejected the configured API key (401 Invalid API key). Check that "
     "ANTHROPIC_API_KEY is a redeemed key (not an unredeemed CDK) and set ANTHROPIC_BASE_URL "
-    "in backend/.env and Vercel Environment Variables if using a proxy."
+    "in backend/.env and Hostnin environment variables if using a proxy."
 )
 
 _DEFAULT_TRIAGE_SYSTEM = (

@@ -62,7 +62,7 @@ DEFAULT_ALLOWED_ORIGINS = [
     "http://127.0.0.1:5173",
     "http://localhost:4173",
     "http://127.0.0.1:4173",
-    "https://meetdoc-live.vercel.app",
+    "https://meetdoc.websy.bd",
 ]
 raw_origins = os.getenv("ALLOWED_ORIGINS", "")
 allowed_origins = (
@@ -74,7 +74,6 @@ allowed_origins = (
 app.add_middleware(
     CORSMiddleware,
     allow_origins=allowed_origins,
-    allow_origin_regex=r"^https://meetdoc[a-z0-9-]*\.vercel\.app$",
     allow_credentials=True,
     allow_methods=["GET", "POST", "OPTIONS"],
     allow_headers=["Content-Type", "Authorization"],

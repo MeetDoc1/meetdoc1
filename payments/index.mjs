@@ -21,7 +21,7 @@ export function createPaymentsApp({ env = process.env, fetchImpl = globalThis.fe
     'http://localhost:5173',
     'http://127.0.0.1:5173',
     'http://localhost:4173',
-    'https://meetdoc-live.vercel.app',
+    'https://meetdoc.websy.bd',
   ]
   const rawAllowed = (env.ALLOWED_ORIGINS || '').trim()
   const allowlist = new Set(
@@ -34,14 +34,13 @@ export function createPaymentsApp({ env = process.env, fetchImpl = globalThis.fe
 
   app.use((req, res, next) => {
     const reqOrigin = (req.headers.origin || '').trim().replace(/\/+$/, '')
-    const isAllowed =
-      allowlist.has(reqOrigin) || /^https:\/\/meetdoc[a-z0-9-]*\.vercel\.app$/i.test(reqOrigin)
+    const isAllowed = allowlist.has(reqOrigin)
 
     res.setHeader('Vary', 'Origin')
     if (isAllowed && reqOrigin) {
       res.setHeader('Access-Control-Allow-Origin', reqOrigin)
     } else if (!reqOrigin) {
-      res.setHeader('Access-Control-Allow-Origin', publicOrigin || 'https://meetdoc-live.vercel.app')
+      res.setHeader('Access-Control-Allow-Origin', publicOrigin || 'https://meetdoc.websy.bd')
     }
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization')
@@ -75,7 +74,7 @@ export function createPaymentsApp({ env = process.env, fetchImpl = globalThis.fe
       if (!config.bkashConfigured) {
         res.status(503).json({
           error:
-            'bKash Tokenized Checkout is not configured yet. Set BKASH_APP_KEY, BKASH_APP_SECRET, BKASH_USERNAME, and BKASH_PASSWORD in Vercel Environment Variables.',
+            'bKash Tokenized Checkout is not configured yet. Set BKASH_APP_KEY, BKASH_APP_SECRET, BKASH_USERNAME, and BKASH_PASSWORD in Hostnin environment variables.',
         })
         return
       }
@@ -251,7 +250,7 @@ export function createPaymentsApp({ env = process.env, fetchImpl = globalThis.fe
     }
   })
 
-  // Mount at both /api/bkash (Vercel services path preservation) and root (standalone local)
+  // Mount at both /api/bkash (unified reverse proxy / Hostnin gateway) and root (standalone local)
   app.use('/api/bkash', router)
   app.use('/', router)
 
