@@ -73,7 +73,7 @@ const upcomingAppointment = {
   doctorNameBn: 'ডা. রফিকুল ইসলাম',
   doctorSpecialty: 'General Medicine',
   doctorSpecialtyBn: 'সাধারণ চিকিৎসা',
-  date: '2026-12-14',
+  date: new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
   time: '10:00',
   durationMinutes: 20,
   consultationFee: 800,
