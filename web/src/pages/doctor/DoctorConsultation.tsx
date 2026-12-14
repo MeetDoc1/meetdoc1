@@ -8,10 +8,8 @@ import {
   TrashIcon,
   SparklesIcon,
 } from '../../components/Icons'
-import {
-  ConsultationVideoRoom,
-  getDefaultVideoEngine,
-} from '../../components/common/ConsultationVideoRoom'
+import { ConsultationVideoRoom } from '../../components/common/ConsultationVideoRoom'
+import { getDefaultVideoEngine } from '../../lib/videoEngineConfig'
 import { useConsultationCall } from '../../hooks/useConsultationCall'
 import { draftSoapNotesWithAi } from '../../lib/aiClient'
 import { useApp } from '../../context/AppContext'

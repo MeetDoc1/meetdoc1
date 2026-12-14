@@ -3,7 +3,7 @@ import sys
 import time
 import uuid
 from collections import defaultdict, deque
-from typing import Any, Deque, Dict, List, Optional
+from typing import Deque, Dict
 
 # Ensure sibling backend modules (disease_specialties, llm, query, retrieval, session)
 # resolve even when a serverless host imports backend.main from the repository root.
@@ -14,11 +14,14 @@ if _BACKEND_DIR not in sys.path:
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, Field
 
 from disease_specialties import (
     SPECIALTIES,
     is_emergency_disease,
+)
+from llm.clinical_copilot import (
+    generate_soap_draft,
+    interpret_medical_document,
 )
 from llm.groq_client import (
     analyze_medical_document,
@@ -32,6 +35,16 @@ from llm.specialist_router import recommend_doctor_specialist
 from llm.triage_orchestrator import LLM_REFUSAL_FALLBACK_MESSAGE
 from query import is_medication_request, process_session_message
 from retrieval.chroma_search import resolve_data_path
+from schemas import (
+    CandidateDisease,
+    ChatRequest,
+    ChatResponse,
+    ChatTurn,
+    DraftSoapRequest,
+    DraftSoapResponse,
+    InterpretRecordRequest,
+    InterpretRecordResponse,
+)
 from session.session_manager import MedicalSession
 from webrtc_ice import get_ice_configuration
 
@@ -105,82 +118,17 @@ def enforce_rate_limit(http_request: Request) -> None:
     bucket.append(now)
 
 
-class ChatRequest(BaseModel):
-    session_id: Optional[str] = Field(default=None, description="Unique session identifier for conversation continuity")
-    message: str = Field(..., min_length=1, max_length=2000, description="Patient medical query or response")
-    is_first_message: bool = Field(
-        default=False, description="Explicit flag indicating start of a new clinical session"
-    )
-
-
-class CandidateDisease(BaseModel):
-    disease: str
-    chunk_count: Optional[int] = None
-    ranking_score: Optional[float] = None
-
-
-class ChatResponse(BaseModel):
-    session_id: str
-    status: str  # FINAL | FOLLOWUP_REQUIRED | FALLBACK | REJECT | UNKNOWN | ERROR
-    reply: str
-    followup_question: Optional[str] = None
-    followup_count: int = 0
-    max_followups: int = 4
-    disease: Optional[str] = None
-    recommended_specialty: str
-    recommended_specialist: Optional[str] = None
-    confidence: Optional[str] = None
-    citation: Optional[str] = None
-    is_emergency: bool = False
-    candidate_diseases: Optional[List[Dict[str, Any]]] = None
-    specialist_reason: Optional[str] = None
-    knowledge_source: Optional[str] = None
-    present_symptoms: List[str] = Field(default_factory=list)
-    ruled_out_symptoms: List[str] = Field(default_factory=list)
-
-
-class ChatTurn(BaseModel):
-    senderRole: str = "patient"
-    senderName: Optional[str] = None
-    text: str
-    time: Optional[str] = None
-
-
-class DraftSoapRequest(BaseModel):
-    patient_name: str = Field(..., min_length=1, max_length=200)
-    chief_complaint: str = Field(default="", max_length=1000)
-    chat_transcript: List[ChatTurn] = Field(default_factory=list)
-    current_notes: str = Field(default="", max_length=4000)
-    shared_records: List[str] = Field(default_factory=list)
-    language: str = Field(default="en")
-
-
-class DraftSoapResponse(BaseModel):
-    status: str
-    soap_notes: str
-    suggested_diagnosis: str
-    patient_advice: str
-    patient_advice_bn: str
-    provider: str
-
-
-class InterpretRecordRequest(BaseModel):
-    title: str = Field(..., min_length=1, max_length=300)
-    record_type: str = Field(default="Lab Report", max_length=100)
-    file_name: Optional[str] = Field(default=None, max_length=300)
-    file_base64: Optional[str] = None
-    mime_type: Optional[str] = None
-    text_excerpt: Optional[str] = Field(default=None, max_length=8000)
-
-
-class InterpretRecordResponse(BaseModel):
-    status: str
-    summary: str
-    summary_bn: str
-    findings: List[str]
-    findings_bn: List[str]
-    disclaimer: str
-    provider: str
+# Schema exports remain re-exported above for backward compatibility with callers & tests.
+__all__ = [
+    "CandidateDisease",
+    "ChatRequest",
+    "ChatResponse",
+    "ChatTurn",
+    "DraftSoapRequest",
+    "DraftSoapResponse",
+    "InterpretRecordRequest",
+    "InterpretRecordResponse",
+]
 
 
 EMERGENCY_KEYWORDS = [
@@ -487,39 +435,16 @@ def ask_medical_question(request: ChatRequest, http_request: Request):
 def draft_soap_notes(request: DraftSoapRequest, http_request: Request):
     """Generate structured SOAP clinical notes & bilingual patient advice from consultation context."""
     enforce_rate_limit(http_request)
-
-    transcript_lines = [
-        f"[{t.time or '--'}] {(t.senderName or t.senderRole).strip()}: {t.text.strip()}"
-        for t in request.chat_transcript[-25:]
-        if t.text.strip()
-    ]
-    transcript_block = "\n".join(transcript_lines) or "No live chat messages recorded yet."
-    records_block = ", ".join(request.shared_records[:10]) or "None"
-
-    system_prompt = (
-        "You are a clinical documentation copilot assisting a licensed BMDC physician on MeetDoc. "
-        "Synthesize concise, accurate SOAP notes solely from the provided consultation details. "
-        "Do not invent test values or vitals not present in the input. Respond with valid JSON only."
-    )
-    user_prompt = f"""
-Patient: {request.patient_name}
-Chief Complaint: {request.chief_complaint or "Not specified"}
-Shared Lab Documents: {records_block}
-Existing Draft Notes: {request.current_notes or "None"}
-
-Consultation Transcript:
-{transcript_block}
-
-Return ONLY a JSON object with exact keys:
-{{
-  "soap_notes": "Subjective: ...\\nObjective: ...\\nAssessment: ...\\nPlan: ...",
-  "suggested_diagnosis": "Concise tentative clinical assessment for physician verification",
-  "patient_advice": "2-3 concise sentences of supportive patient instructions in English",
-  "patient_advice_bn": "2-3 concise sentences of supportive patient instructions in natural Bengali (বাংলা)"
-}}
-"""
     try:
-        parsed = ask_ai_json(user_prompt, system=system_prompt, max_tokens=900, tier="smart")
+        result = generate_soap_draft(
+            patient_name=request.patient_name,
+            chief_complaint=request.chief_complaint,
+            chat_transcript=request.chat_transcript,
+            current_notes=request.current_notes,
+            shared_records=request.shared_records,
+            llm_json_fn=ask_ai_json,
+            provider_fn=resolve_llm_provider,
+        )
     except ValueError as ve:
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(ve))
     except Exception as exc:
@@ -527,15 +452,7 @@ Return ONLY a JSON object with exact keys:
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail=f"Unable to generate SOAP draft right now: {exc}",
         )
-
-    return DraftSoapResponse(
-        status="OK",
-        soap_notes=str(parsed.get("soap_notes") or request.current_notes or ""),
-        suggested_diagnosis=str(parsed.get("suggested_diagnosis") or ""),
-        patient_advice=str(parsed.get("patient_advice") or ""),
-        patient_advice_bn=str(parsed.get("patient_advice_bn") or ""),
-        provider=resolve_llm_provider(),
-    )
+    return DraftSoapResponse(**result)
 
 
 @app.post("/interpret-record", response_model=InterpretRecordResponse)
@@ -550,33 +467,16 @@ def interpret_medical_record(request: InterpretRecordRequest, http_request: Requ
             detail="Provide either file_base64 or text_excerpt to analyze this record.",
         )
 
-    system_prompt = (
-        "You are a bilingual (English + Bengali) clinical report explainer on MeetDoc. "
-        "Translate lab findings into clear, reassuring, accurate summaries for patients without prescribing medications "
-        "or giving a definitive diagnosis. Always respond with valid JSON only."
-    )
-    user_prompt = f"""
-Document Title: {request.title}
-Document Type: {request.record_type}
-File Name: {request.file_name or "Document"}
-Additional Context / Text Excerpt: {request.text_excerpt or "Inspect attached medical document carefully."}
-
-Return ONLY a JSON object with exact keys:
-{{
-  "summary": "Clear 2-3 sentence summary of key observations in English",
-  "summary_bn": "Clear 2-3 sentence summary in natural Bengali (বাংলা)",
-  "findings": ["Bullet point 1 in English", "Bullet point 2 in English"],
-  "findings_bn": ["Bullet point 1 in Bengali", "Bullet point 2 in Bengali"],
-  "disclaimer": "Informational AI explanation only. Please review these findings with your MeetDoc physician."
-}}
-"""
     try:
-        parsed = analyze_medical_document(
-            user_prompt,
+        result = interpret_medical_document(
+            title=request.title,
+            record_type=request.record_type,
+            file_name=request.file_name,
             file_base64=request.file_base64,
             mime_type=request.mime_type,
-            system=system_prompt,
-            max_tokens=1000,
+            text_excerpt=request.text_excerpt,
+            doc_analyze_fn=analyze_medical_document,
+            provider_fn=resolve_llm_provider,
         )
     except ValueError as ve:
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(ve))
@@ -585,20 +485,7 @@ Return ONLY a JSON object with exact keys:
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail=f"Unable to analyze medical document right now: {exc}",
         )
-
-    findings = [str(x) for x in (parsed.get("findings") or []) if str(x).strip()]
-    findings_bn = [str(x) for x in (parsed.get("findings_bn") or []) if str(x).strip()]
-    return InterpretRecordResponse(
-        status="OK",
-        summary=str(parsed.get("summary") or "Document reviewed."),
-        summary_bn=str(parsed.get("summary_bn") or parsed.get("summary") or "নথি পর্যালোচনা করা হয়েছে।"),
-        findings=findings,
-        findings_bn=findings_bn or findings,
-        disclaimer=str(
-            parsed.get("disclaimer") or "Informational AI summary only. Discuss all results with a licensed physician."
-        ),
-        provider=resolve_llm_provider(),
-    )
+    return InterpretRecordResponse(**result)
 
 
 if __name__ == "__main__":

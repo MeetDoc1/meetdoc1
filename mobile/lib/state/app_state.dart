@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../data/supabase_mappers.dart';
 import '../models/models.dart';
 import '../utils/appointment_filters.dart';
 import '../utils/email_validation.dart';
@@ -28,16 +29,6 @@ class ActionResult {
 }
 
 class AppState extends ChangeNotifier {
-  static const List<String> _weekdaysOrdered = [
-    'Monday',
-    'Tuesday',
-    'Wednesday',
-    'Thursday',
-    'Friday',
-    'Saturday',
-    'Sunday',
-  ];
-
   String _currentRole = 'patient';
   String _language = 'en';
   ThemeMode _themeMode = ThemeMode.light;
@@ -434,51 +425,6 @@ class AppState extends ChangeNotifier {
 
   String t(String key) => key;
 
-  DoctorApplicationItem _mapDoctorApplication(Map<String, dynamic> r) {
-    String? fmt(dynamic raw) {
-      final s = raw?.toString().replaceAll('T', ' ');
-      if (s == null || s.isEmpty) return null;
-      return s.length >= 16 ? s.substring(0, 16) : s;
-    }
-
-    final docsRaw = (r['documents'] as List?) ?? const [];
-    final docs = docsRaw
-        .whereType<Map>()
-        .map(
-          (m) => DoctorCredentialDocument.fromJson(
-            Map<String, dynamic>.from(m),
-          ),
-        )
-        .toList();
-
-    return DoctorApplicationItem(
-      id: r['id'].toString(),
-      userId: r['user_id'].toString(),
-      fullName: r['full_name']?.toString() ?? '',
-      fullNameBn:
-          r['full_name_bn']?.toString() ?? r['full_name']?.toString() ?? '',
-      email: r['email']?.toString() ?? '',
-      phone: r['phone']?.toString() ?? '',
-      bmdcRegNumber: r['bmdc_reg_number']?.toString() ?? '',
-      nidNumber: r['nid_number']?.toString(),
-      degrees: r['degrees']?.toString() ?? 'MBBS',
-      specialty: normalizeSpecialtyName(r['specialty']?.toString()),
-      affiliation: r['affiliation']?.toString() ?? 'Independent Practice',
-      gender: r['gender']?.toString() ?? 'male',
-      consultationFee: (r['consultation_fee'] as num?)?.toInt() ?? 800,
-      documents: docs,
-      status: r['status']?.toString() ?? 'PENDING',
-      rejectionReason: r['rejection_reason']?.toString(),
-      infoRequestMessage: r['info_request_message']?.toString(),
-      infoRequestedAt: fmt(r['info_requested_at']),
-      applicantResponse: r['applicant_response']?.toString(),
-      resubmittedAt: fmt(r['resubmitted_at']),
-      adminNotes: r['admin_notes']?.toString(),
-      reviewedAt: fmt(r['reviewed_at']),
-      createdAt: fmt(r['created_at']) ?? '',
-    );
-  }
-
   // --- Auth Actions ---
   Future<ActionResult> signIn(String email, String password) async {
     if (!SupabaseConfig.isConfigured) {
@@ -526,7 +472,7 @@ class AppState extends ChangeNotifier {
                 .eq('user_id', res.user!.id)
                 .maybeSingle();
             if (appRow != null) {
-              final mapped = _mapDoctorApplication(
+              final mapped = SupabaseMappers.mapDoctorApplication(
                 Map<String, dynamic>.from(appRow),
               );
               if (mapped.status == 'INFO_REQUESTED') {
@@ -920,58 +866,13 @@ class AppState extends ChangeNotifier {
       );
 
       final docRows = await client.rpc('get_public_doctors');
-      _doctors = (docRows as List).map((row) {
-        final r = Map<String, dynamic>.from(row as Map);
-        return Doctor(
-          id: r['id'].toString(),
-          userId: r['user_id']?.toString(),
-          customId: r['custom_id']?.toString(),
-          avatarUrl: r['avatar_url']?.toString(),
-          name: r['full_name']?.toString() ?? 'Doctor',
-          nameBn:
-              r['full_name_bn']?.toString() ??
-              r['full_name']?.toString() ??
-              'ডাক্তার',
-          degrees: r['degrees']?.toString() ?? '',
-          specialtyId: r['specialty_id']?.toString(),
-          specialty: normalizeSpecialtyName(r['specialty']?.toString()),
-          specialtyBn: normalizeSpecialtyNameBn(
-            r['specialty']?.toString(),
-            r['specialty_bn']?.toString(),
-          ),
-          experienceYears: (r['experience_years'] as num?)?.toInt() ?? 0,
-          affiliation: r['affiliation']?.toString() ?? '',
-          affiliationBn:
-              r['affiliation_bn']?.toString() ??
-              r['affiliation']?.toString() ??
-              '',
-          rating: (r['rating'] as num?)?.toDouble() ?? 5.0,
-          reviewCount: (r['review_count'] as num?)?.toInt() ?? 0,
-          languages:
-              (r['languages'] as List?)?.map((e) => e.toString()).toList() ??
-              const ['English', 'Bengali'],
-          languagesBn:
-              (r['languages_bn'] as List?)?.map((e) => e.toString()).toList() ??
-              const ['ইংরেজি', 'বাংলা'],
-          consultationFee: (r['consultation_fee'] as num?)?.toInt() ?? 800,
-          currency: r['currency']?.toString() ?? '৳',
-          nextAvailable: (r['is_online'] == true)
-              ? 'Available (Next 7 Days)'
-              : 'By Schedule',
-          nextAvailableBn: (r['is_online'] == true)
-              ? 'স্লট উপলব্ধ'
-              : 'শিডিউল অনুযায়ী',
-          isOnline: r['is_online'] == true,
-          gender: r['gender']?.toString() ?? 'male',
-          isVerified: r['is_verified'] == true,
-          status: r['status']?.toString() ?? 'active',
-          bmdcRegNumber: r['bmdc_reg_number']?.toString() ?? '',
-          email: '',
-          phone: '',
-          about: r['about']?.toString() ?? '',
-          aboutBn: r['about_bn']?.toString() ?? r['about']?.toString() ?? '',
-        );
-      }).toList();
+      _doctors = (docRows as List)
+          .map(
+            (row) => SupabaseMappers.mapPublicDoctor(
+              Map<String, dynamic>.from(row as Map),
+            ),
+          )
+          .toList();
 
       await _loadSchedulesAndBlackouts();
     } catch (e) {
@@ -982,61 +883,19 @@ class AppState extends ChangeNotifier {
   Future<void> _loadSchedulesAndBlackouts() async {
     final client = SupabaseConfig.client;
     final schedRows = await client.from('doctor_schedules').select('*');
-    _doctorSchedules.clear();
-
-    for (final raw in (schedRows as List)) {
-      final row = Map<String, dynamic>.from(raw as Map);
-      final docId = row['doctor_id'].toString();
-      _doctorSchedules.putIfAbsent(
-        docId,
-        () => _weekdaysOrdered
-            .map(
-              (day) => DoctorScheduleDay(
-                day: day,
-                isAvailable: false,
-                intervals: [],
-              ),
-            )
-            .toList(),
-      );
-
-      final dayOfWeek = row['day_of_week'].toString();
-      final intervalsRaw = (row['intervals'] as List?) ?? [];
-      final intervals = intervalsRaw
-          .whereType<Map>()
-          .map((m) => TimeInterval.fromJson(Map<String, dynamic>.from(m)))
-          .toList();
-
-      final list = _doctorSchedules[docId]!;
-      final idx = list.indexWhere((d) => d.day == dayOfWeek);
-      final mapped = DoctorScheduleDay(
-        day: dayOfWeek,
-        isAvailable: row['is_available'] == true,
-        intervals: intervals,
-        slotDurationMinutes:
-            (row['slot_duration_minutes'] as num?)?.toInt() ?? 20,
-      );
-      if (idx >= 0) {
-        list[idx] = mapped;
-      } else {
-        list.add(mapped);
-      }
-    }
+    SupabaseMappers.populateSchedules(_doctorSchedules, schedRows as List);
 
     final blkRows = await client
         .from('blackout_dates')
         .select('*')
         .order('date');
-    _blackoutDates = (blkRows as List).map((raw) {
-      final row = Map<String, dynamic>.from(raw as Map);
-      return BlackoutDate(
-        id: row['id'].toString(),
-        doctorId: row['doctor_id'].toString(),
-        date: row['date'].toString(),
-        reason: row['reason']?.toString() ?? '',
-        reasonBn: row['reason_bn']?.toString(),
-      );
-    }).toList();
+    _blackoutDates = (blkRows as List)
+        .map(
+          (raw) => SupabaseMappers.mapBlackoutDate(
+            Map<String, dynamic>.from(raw as Map),
+          ),
+        )
+        .toList();
   }
 
   Future<void> refreshAllData() async {
@@ -1066,64 +925,13 @@ class AppState extends ChangeNotifier {
               '*, profiles(id, full_name, full_name_bn, email, phone, avatar_url, age)',
             )
             .order('rating', ascending: false);
-        _doctors = (docRows as List).map((raw) {
-          final r = Map<String, dynamic>.from(raw as Map);
-          final prof = r['profiles'] is Map
-              ? Map<String, dynamic>.from(r['profiles'] as Map)
-              : null;
-          return Doctor(
-            id: r['id'].toString(),
-            userId: r['user_id']?.toString(),
-            customId: r['custom_id']?.toString(),
-            avatarUrl: prof?['avatar_url']?.toString(),
-            name: prof?['full_name']?.toString() ?? 'Doctor',
-            nameBn:
-                prof?['full_name_bn']?.toString() ??
-                prof?['full_name']?.toString() ??
-                'ডাক্তার',
-            degrees: r['degrees']?.toString() ?? '',
-            specialtyId: r['specialty_id']?.toString(),
-            specialty: normalizeSpecialtyName(r['specialty']?.toString()),
-            specialtyBn: normalizeSpecialtyNameBn(
-              r['specialty']?.toString(),
-              r['specialty_bn']?.toString(),
-            ),
-            experienceYears: (r['experience_years'] as num?)?.toInt() ?? 0,
-            affiliation: r['affiliation']?.toString() ?? '',
-            affiliationBn:
-                r['affiliation_bn']?.toString() ??
-                r['affiliation']?.toString() ??
-                '',
-            rating: (r['rating'] as num?)?.toDouble() ?? 5.0,
-            reviewCount: (r['review_count'] as num?)?.toInt() ?? 0,
-            languages:
-                (r['languages'] as List?)?.map((e) => e.toString()).toList() ??
-                const ['English', 'Bengali'],
-            languagesBn:
-                (r['languages_bn'] as List?)
-                    ?.map((e) => e.toString())
-                    .toList() ??
-                const ['ইংরেজি', 'বাংলা'],
-            consultationFee: (r['consultation_fee'] as num?)?.toInt() ?? 800,
-            currency: r['currency']?.toString() ?? '৳',
-            nextAvailable: (r['is_online'] == true)
-                ? 'Available (Next 7 Days)'
-                : 'By Schedule',
-            nextAvailableBn: (r['is_online'] == true)
-                ? 'স্লট উপলব্ধ'
-                : 'শিডিউল অনুযায়ী',
-            isOnline: r['is_online'] == true,
-            gender: r['gender']?.toString() ?? 'male',
-            isVerified: r['is_verified'] == true,
-            status: r['status']?.toString() ?? 'active',
-            bmdcRegNumber: r['bmdc_reg_number']?.toString() ?? '',
-            email: prof?['email']?.toString() ?? '',
-            phone: prof?['phone']?.toString() ?? '',
-            about: r['about']?.toString() ?? '',
-            aboutBn: r['about_bn']?.toString() ?? r['about']?.toString() ?? '',
-            age: (prof?['age'] as num?)?.toInt(),
-          );
-        }).toList();
+        _doctors = (docRows as List)
+            .map(
+              (raw) => SupabaseMappers.mapDoctor(
+                Map<String, dynamic>.from(raw as Map),
+              ),
+            )
+            .toList();
       } else {
         await loadPublicDirectory();
       }
@@ -1138,32 +946,13 @@ class AppState extends ChangeNotifier {
             '*, appointments(custom_id), patients(profiles(full_name)), doctors(profiles(full_name))',
           )
           .order('created_at', ascending: false);
-      _reviews = (revRows as List).map((raw) {
-        final r = Map<String, dynamic>.from(raw as Map);
-        final apt = r['appointments'] as Map?;
-        final pat = r['patients'] as Map?;
-        final patProf = pat?['profiles'] as Map?;
-        final doc = r['doctors'] as Map?;
-        final docProf = doc?['profiles'] as Map?;
-        return ReviewItem(
-          id: r['id'].toString(),
-          customId: r['custom_id']?.toString(),
-          appointmentId: r['appointment_id'].toString(),
-          appointmentCustomId: apt?['custom_id']?.toString(),
-          patientId: r['patient_id'].toString(),
-          patientName: patProf?['full_name']?.toString() ?? 'Verified Patient',
-          doctorId: r['doctor_id'].toString(),
-          doctorName: docProf?['full_name']?.toString() ?? 'Doctor',
-          rating: (r['rating'] as num?)?.toDouble() ?? 5.0,
-          comment: r['comment']?.toString() ?? '',
-          commentBn: r['comment_bn']?.toString(),
-          date: (r['created_at']?.toString() ?? '')
-              .padRight(10)
-              .substring(0, 10),
-          status: r['status']?.toString() ?? 'visible',
-          response: r['doctor_response']?.toString(),
-        );
-      }).toList();
+      _reviews = (revRows as List)
+          .map(
+            (raw) => SupabaseMappers.mapReview(
+              Map<String, dynamic>.from(raw as Map),
+            ),
+          )
+          .toList();
 
       if (!isAuthenticated) {
         _isLoading = false;
@@ -1179,7 +968,11 @@ class AppState extends ChangeNotifier {
           )
           .order('created_at', ascending: false);
       _patients = (patRows as List)
-          .map((raw) => _parsePatientRow(Map<String, dynamic>.from(raw as Map)))
+          .map(
+            (raw) => SupabaseMappers.mapPatient(
+              Map<String, dynamic>.from(raw as Map),
+            ),
+          )
           .toList();
 
       // 6. Reconcile past-due appointments (COMPLETED / NO_SHOW) before fetching
@@ -1196,6 +989,7 @@ class AppState extends ChangeNotifier {
             '*, patients(id, custom_id, profiles(full_name, full_name_bn, phone)), doctors(id, custom_id, specialty, specialty_bn, profiles(full_name, full_name_bn))',
           )
           .order('appointment_date', ascending: false);
+
       _appointments = (aptRows as List).map((raw) {
         final row = Map<String, dynamic>.from(raw as Map);
         final pat = row['patients'] as Map?;
@@ -1274,6 +1068,15 @@ class AppState extends ChangeNotifier {
               .substring(0, 16),
         );
       }).toList();
+=======
+      _appointments = (aptRows as List)
+          .map(
+            (raw) => SupabaseMappers.mapAppointment(
+              Map<String, dynamic>.from(raw as Map),
+            ),
+          )
+          .toList();
+
 
       // 7. Payments & Refunds
       final txnRows = await client
@@ -1282,34 +1085,13 @@ class AppState extends ChangeNotifier {
             '*, appointments(custom_id), patients(profiles(full_name)), doctors(profiles(full_name))',
           )
           .order('created_at', ascending: false);
-      _transactions = (txnRows as List).map((raw) {
-        final r = Map<String, dynamic>.from(raw as Map);
-        final apt = r['appointments'] as Map?;
-        final pat = r['patients'] as Map?;
-        final patProf = pat?['profiles'] as Map?;
-        final doc = r['doctors'] as Map?;
-        final docProf = doc?['profiles'] as Map?;
-        return Transaction(
-          id: r['id'].toString(),
-          customId: r['custom_id']?.toString(),
-          appointmentId: r['appointment_id'].toString(),
-          appointmentCustomId: apt?['custom_id']?.toString(),
-          patientId: r['patient_id'].toString(),
-          patientName: patProf?['full_name']?.toString() ?? 'Patient',
-          doctorId: r['doctor_id'].toString(),
-          doctorName: docProf?['full_name']?.toString() ?? 'Doctor',
-          totalAmount: (r['amount'] as num?)?.toInt() ?? 0,
-          doctorShare: (r['doctor_share'] as num?)?.toInt() ?? 0,
-          platformFee: (r['platform_fee'] as num?)?.toInt() ?? 0,
-          paymentMethod: r['payment_method']?.toString() ?? 'bKash',
-          status: r['status']?.toString() ?? 'PENDING',
-          date: (r['created_at']?.toString() ?? '')
-              .replaceAll('T', ' ')
-              .padRight(16)
-              .substring(0, 16),
-          refundReason: r['refund_reason']?.toString(),
-        );
-      }).toList();
+      _transactions = (txnRows as List)
+          .map(
+            (raw) => SupabaseMappers.mapTransaction(
+              Map<String, dynamic>.from(raw as Map),
+            ),
+          )
+          .toList();
 
       // 8. Notifications
       final notifRows = await client
@@ -1317,25 +1099,14 @@ class AppState extends ChangeNotifier {
           .select('*')
           .eq('recipient_id', _authUserId!)
           .order('created_at', ascending: false);
-      _notifications = (notifRows as List).map((raw) {
-        final r = Map<String, dynamic>.from(raw as Map);
-        return NotificationItem(
-          id: r['id'].toString(),
-          recipientRole: r['recipient_role']?.toString() ?? _currentRole,
-          recipientId: r['recipient_id'].toString(),
-          title: r['title']?.toString() ?? '',
-          titleBn: r['title_bn']?.toString() ?? '',
-          message: r['message']?.toString() ?? '',
-          messageBn: r['message_bn']?.toString() ?? '',
-          timestamp: (r['created_at']?.toString() ?? '')
-              .replaceAll('T', ' ')
-              .padRight(16)
-              .substring(0, 16),
-          read: r['read'] == true,
-          category: r['category']?.toString() ?? 'system',
-          link: r['link']?.toString(),
-        );
-      }).toList();
+      _notifications = (notifRows as List)
+          .map(
+            (raw) => SupabaseMappers.mapNotification(
+              Map<String, dynamic>.from(raw as Map),
+              fallbackRole: _currentRole,
+            ),
+          )
+          .toList();
 
       // 9. Disputes
       final dispRows = await client
@@ -1344,55 +1115,26 @@ class AppState extends ChangeNotifier {
             '*, appointments(custom_id), patients(profiles(full_name)), doctors(profiles(full_name))',
           )
           .order('created_at', ascending: false);
-      _disputes = (dispRows as List).map((raw) {
-        final r = Map<String, dynamic>.from(raw as Map);
-        final apt = r['appointments'] as Map?;
-        final pat = r['patients'] as Map?;
-        final patProf = pat?['profiles'] as Map?;
-        final doc = r['doctors'] as Map?;
-        final docProf = doc?['profiles'] as Map?;
-        return DisputeItem(
-          id: r['id'].toString(),
-          customId: r['custom_id']?.toString(),
-          appointmentId: r['appointment_id'].toString(),
-          appointmentCustomId: apt?['custom_id']?.toString(),
-          patientId: r['patient_id'].toString(),
-          patientName: patProf?['full_name']?.toString() ?? 'Patient',
-          doctorId: r['doctor_id'].toString(),
-          doctorName: docProf?['full_name']?.toString() ?? 'Doctor',
-          reason: r['reason']?.toString() ?? '',
-          status: r['status']?.toString() ?? 'OPEN',
-          createdAt: (r['created_at']?.toString() ?? '')
-              .replaceAll('T', ' ')
-              .padRight(16)
-              .substring(0, 16),
-          resolutionNotes: r['resolution_notes']?.toString(),
-          refundGranted: r['refund_granted'] == true,
-        );
-      }).toList();
+      _disputes = (dispRows as List)
+          .map(
+            (raw) => SupabaseMappers.mapDispute(
+              Map<String, dynamic>.from(raw as Map),
+            ),
+          )
+          .toList();
 
       // 10. Audit Sessions
       final sesRows = await client
           .from('audit_sessions')
           .select('*, appointments(custom_id)')
           .order('created_at', ascending: false);
-      _auditSessions = (sesRows as List).map((raw) {
-        final r = Map<String, dynamic>.from(raw as Map);
-        final apt = r['appointments'] as Map?;
-        return AuditSession(
-          id: r['id'].toString(),
-          customId: r['custom_id']?.toString(),
-          appointmentId: r['appointment_id'].toString(),
-          appointmentCustomId: apt?['custom_id']?.toString(),
-          doctorName: r['doctor_name']?.toString() ?? '',
-          patientName: r['patient_name']?.toString() ?? '',
-          startTime: r['start_time']?.toString() ?? '',
-          durationMinutes: (r['duration_minutes'] as num?)?.toInt() ?? 20,
-          status: r['status']?.toString() ?? 'PENDING',
-          verifiedStatus: r['verified_status']?.toString() ?? 'VERIFIED',
-          encryption: r['encryption']?.toString() ?? 'E2EE (Simulated)',
-        );
-      }).toList();
+      _auditSessions = (sesRows as List)
+          .map(
+            (raw) => SupabaseMappers.mapAuditSession(
+              Map<String, dynamic>.from(raw as Map),
+            ),
+          )
+          .toList();
 
       // 11. Medical Records (Admins explicitly blocked by RLS)
       if (_currentRole != 'admin') {
@@ -1400,60 +1142,13 @@ class AppState extends ChangeNotifier {
             .from('medical_records')
             .select('*, appointments(custom_id)')
             .order('record_date', ascending: false);
-        _medicalRecords = (recRows as List).map((raw) {
-          final r = Map<String, dynamic>.from(raw as Map);
-          final apt = r['appointments'] as Map?;
-          final interp = r['interpretation'] is Map
-              ? Map<String, dynamic>.from(r['interpretation'] as Map)
-              : null;
-          return MedicalRecordItem(
-            id: r['id'].toString(),
-            customId: r['custom_id']?.toString(),
-            patientId: r['patient_id'].toString(),
-            doctorId: r['doctor_id']?.toString(),
-            appointmentId: r['appointment_id']?.toString(),
-            appointmentCustomId: apt?['custom_id']?.toString(),
-            title: r['title']?.toString() ?? '',
-            titleBn: r['title_bn']?.toString() ?? r['title']?.toString() ?? '',
-            type: r['type']?.toString() ?? 'Prescription',
-            doctorName: r['doctor_name']?.toString() ?? 'MeetDoc Clinician',
-            date: r['record_date']?.toString() ?? '',
-            fileName: r['file_name']?.toString() ?? '',
-            fileSize: r['file_size']?.toString() ?? '—',
-            fileUrl: r['file_url']?.toString(),
-            interpretation: interp != null
-                ? RecordInterpretation(
-                    summary: interp['summary']?.toString() ?? '',
-                    summaryBn:
-                        interp['summaryBn']?.toString() ??
-                        interp['summary']?.toString() ??
-                        '',
-                    findings:
-                        (interp['findings'] as List?)
-                            ?.map((e) => e.toString())
-                            .toList() ??
-                        [],
-                    findingsBn:
-                        (interp['findingsBn'] as List?)
-                            ?.map((e) => e.toString())
-                            .toList() ??
-                        (interp['findings'] as List?)
-                            ?.map((e) => e.toString())
-                            .toList() ??
-                        [],
-                    medicines: ((interp['medicines'] as List?) ?? [])
-                        .whereType<Map>()
-                        .map(
-                          (m) => m.map(
-                            (k, v) =>
-                                MapEntry(k.toString(), v?.toString() ?? ''),
-                          ),
-                        )
-                        .toList(),
-                  )
-                : null,
-          );
-        }).toList();
+        _medicalRecords = (recRows as List)
+            .map(
+              (raw) => SupabaseMappers.mapMedicalRecord(
+                Map<String, dynamic>.from(raw as Map),
+              ),
+            )
+            .toList();
       } else {
         _medicalRecords = [];
       }
@@ -1465,22 +1160,13 @@ class AppState extends ChangeNotifier {
             .select('*')
             .order('created_at', ascending: false)
             .limit(100);
-        _auditLogs = (logRows as List).map((raw) {
-          final r = Map<String, dynamic>.from(raw as Map);
-          return AuditLogItem(
-            id: r['id'].toString(),
-            customId: r['custom_id']?.toString(),
-            action: r['action']?.toString() ?? '',
-            actorName: r['actor_name']?.toString() ?? '',
-            actorRole: r['actor_role']?.toString() ?? '',
-            target: r['target']?.toString() ?? '',
-            status: r['status']?.toString() ?? 'SUCCESS',
-            timestamp: (r['created_at']?.toString() ?? '')
-                .replaceAll('T', ' ')
-                .padRight(16)
-                .substring(0, 16),
-          );
-        }).toList();
+        _auditLogs = (logRows as List)
+            .map(
+              (raw) => SupabaseMappers.mapAuditLog(
+                Map<String, dynamic>.from(raw as Map),
+              ),
+            )
+            .toList();
 
         try {
           final appRows = await client
@@ -1489,7 +1175,7 @@ class AppState extends ChangeNotifier {
               .order('created_at', ascending: false);
           _doctorApplications = (appRows as List)
               .map(
-                (raw) => _mapDoctorApplication(
+                (raw) => SupabaseMappers.mapDoctorApplication(
                   Map<String, dynamic>.from(raw as Map),
                 ),
               )
@@ -1531,57 +1217,6 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  PatientProfile _parsePatientRow(Map<String, dynamic> r) {
-    final prof = r['profiles'] is Map
-        ? Map<String, dynamic>.from(r['profiles'] as Map)
-        : null;
-    final ec = r['emergency_contact'] is Map
-        ? Map<String, dynamic>.from(r['emergency_contact'] as Map)
-        : <String, dynamic>{};
-    return PatientProfile(
-      id: r['id'].toString(),
-      userId: r['user_id']?.toString(),
-      customId: r['custom_id']?.toString(),
-      avatarUrl: prof?['avatar_url']?.toString(),
-      name: prof?['full_name']?.toString() ??
-          r['patient_name']?.toString() ??
-          'Patient',
-      nameBn:
-          prof?['full_name_bn']?.toString() ??
-          prof?['full_name']?.toString() ??
-          r['patient_name']?.toString() ??
-          'রোগী',
-      email: prof?['email']?.toString() ?? '',
-      phone: prof?['phone']?.toString() ?? '',
-      age: ((r['age'] as num?)?.toInt() ?? 0) > 0
-          ? (r['age'] as num).toInt()
-          : ((prof?['age'] as num?)?.toInt() ?? 0),
-      gender: r['gender']?.toString() ?? 'other',
-      bloodGroup: r['blood_group']?.toString() ?? '',
-      address: r['address']?.toString() ?? '',
-      preferredLanguage: prof?['preferred_language']?.toString() ?? 'en',
-      emergencyContact: EmergencyContact(
-        name: ec['name']?.toString() ?? '',
-        relationship: ec['relationship']?.toString() ?? '',
-        phone: ec['phone']?.toString() ?? '',
-      ),
-      allergies:
-          (r['allergies'] as List?)?.map((e) => e.toString()).toList() ?? [],
-      chronicConditions:
-          (r['chronic_conditions'] as List?)
-              ?.map((e) => e.toString())
-              .toList() ??
-          [],
-      status: prof?['account_status']?.toString() ?? 'active',
-      joinedDate:
-          (prof?['created_at']?.toString() ??
-                  r['created_at']?.toString() ??
-                  '')
-              .padRight(10)
-              .substring(0, 10),
-    );
-  }
-
   /// Silently fetches latest patient rows (including allergies & chronic
   /// conditions) from Supabase without toggling full-screen loading spinners.
   Future<void> syncPatientsFromSupabase() async {
@@ -1598,7 +1233,11 @@ class AppState extends ChangeNotifier {
           )
           .order('created_at', ascending: false);
       _patients = (patRows as List)
-          .map((raw) => _parsePatientRow(Map<String, dynamic>.from(raw as Map)))
+          .map(
+            (raw) => SupabaseMappers.mapPatient(
+              Map<String, dynamic>.from(raw as Map),
+            ),
+          )
           .toList();
       notifyListeners();
     } catch (e) {
@@ -1609,15 +1248,7 @@ class AppState extends ChangeNotifier {
   // --- Availability Helpers (Privacy-Safe RPC) ---
   List<DoctorScheduleDay> getScheduleForDoctor(String doctorId) {
     return _doctorSchedules[doctorId] ??
-        _weekdaysOrdered
-            .map(
-              (day) => DoctorScheduleDay(
-                day: day,
-                isAvailable: false,
-                intervals: [],
-              ),
-            )
-            .toList();
+        SupabaseMappers.buildEmptyWeekSchedule();
   }
 
   bool isDateBlackedOut(String doctorId, String date) {
@@ -1658,7 +1289,7 @@ class AppState extends ChangeNotifier {
     final parsedDate = DateTime.tryParse(date);
     if (parsedDate == null) return [];
 
-    final dayName = _weekdaysOrdered[parsedDate.weekday - 1];
+    final dayName = SupabaseMappers.weekdaysOrdered[parsedDate.weekday - 1];
     final schedules = getScheduleForDoctor(doctorId);
     final daySched = schedules.firstWhere(
       (s) => s.day == dayName,
