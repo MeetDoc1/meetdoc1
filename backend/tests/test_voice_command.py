@@ -69,7 +69,11 @@ def test_voice_command_routes_natural_specialty_and_normalizes(client, monkeypat
 
     res = client.post(
         "/voice-command",
-        json={"transcript": "My father has blood pressure issues, find a heart doctor", "role": "patient", "language": "en"},
+        json={
+            "transcript": "My father has blood pressure issues, find a heart doctor",
+            "role": "patient",
+            "language": "en",
+        },
     )
     assert res.status_code == 200
     body = res.json()

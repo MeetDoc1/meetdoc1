@@ -514,9 +514,7 @@ def transcribe_audio_endpoint(request: TranscribeAudioRequest, http_request: Req
     except ValueError as ve:
         msg = str(ve)
         status_code = (
-            status.HTTP_503_SERVICE_UNAVAILABLE
-            if "not configured" in msg.lower()
-            else status.HTTP_400_BAD_REQUEST
+            status.HTTP_503_SERVICE_UNAVAILABLE if "not configured" in msg.lower() else status.HTTP_400_BAD_REQUEST
         )
         raise HTTPException(status_code=status_code, detail=msg)
     except Exception as exc:
