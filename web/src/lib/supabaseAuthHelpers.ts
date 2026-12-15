@@ -3,7 +3,9 @@
 const OAUTH_INTENT_KEY = 'meetdoc_oauth_intent'
 const LEGACY_OAUTH_ROLE_KEY = 'meetdoc_oauth_role'
 
-export async function checkGoogleOAuthProviderEnabled(): Promise<{ enabled: boolean; error?: string }> {
+export async function checkGoogleOAuthProviderEnabled(
+  timeoutMs = 2500
+): Promise<{ enabled: boolean; error?: string }> {
   const rawUrl = (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.trim().replace(/\/+$/, '') || ''
   const rawKey = (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined)?.trim() || ''
 
@@ -11,9 +13,13 @@ export async function checkGoogleOAuthProviderEnabled(): Promise<{ enabled: bool
     return { enabled: true }
   }
 
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null
+  const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null
+
   try {
     const res = await fetch(`${rawUrl}/auth/v1/settings`, {
       headers: { apikey: rawKey },
+      ...(controller ? { signal: controller.signal } : {}),
     })
     if (res.ok) {
       const settings = (await res.json()) as { external?: { google?: boolean } }
@@ -26,7 +32,9 @@ export async function checkGoogleOAuthProviderEnabled(): Promise<{ enabled: bool
       }
     }
   } catch {
-    // Allow standard OAuth redirect flow if settings probe is unreachable
+    // Allow standard OAuth redirect flow if settings probe is unreachable or slow
+  } finally {
+    if (timer) clearTimeout(timer)
   }
 
   return { enabled: true }
