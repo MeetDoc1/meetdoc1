@@ -29,7 +29,9 @@
 	<key>NSCameraUsageDescription</key>
 	<string>MeetDoc needs camera access for video consultations with your doctor.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>MeetDoc needs microphone access for audio during video consultations.</string>
+	<string>MeetDoc needs microphone access for video consultations, voice commands, and symptom dictation.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>MeetDoc uses on-device speech recognition so you can navigate the app and dictate symptoms hands-free.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

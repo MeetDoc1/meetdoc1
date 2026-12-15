@@ -23,8 +23,17 @@ export const PatientFindDoctors = () => {
   const specialtyOptions = useMemo(() => resolveSpecialtyOptions(specialties), [specialties])
   const [searchParams, setSearchParams] = useSearchParams()
 
-  // State filters (synchronize with ?specialty= query param if present)
-  const [searchTerm, setSearchTerm] = useState('')
+  // State filters (synchronize with ?specialty= and ?q= query params if present)
+  const searchTerm = searchParams.get('q') || ''
+  const setSearchTerm = (val: string) => {
+    const newParams = new URLSearchParams(searchParams)
+    if (val) {
+      newParams.set('q', val)
+    } else {
+      newParams.delete('q')
+    }
+    setSearchParams(newParams, { replace: true })
+  }
   const selectedSpecialty = searchParams.get('specialty') || 'all'
   const [selectedFeeMax, setSelectedFeeMax] = useState<number>(2000)
   const [selectedMinRating, setSelectedMinRating] = useState<number>(4.0)

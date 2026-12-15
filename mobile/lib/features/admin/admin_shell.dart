@@ -1,12 +1,19 @@
 import 'package:flutter/material.dart';
 import '../../state/app_state_provider.dart';
 import '../../core/localization/app_translations.dart';
+import '../../core/voice/voice_command_models.dart';
+import '../../core/voice/voice_navigation_bus.dart';
 import '../../shared/widgets/brand_logo.dart';
 import 'screens/admin_dashboard_tab.dart';
 import 'screens/admin_doctors_tab.dart';
 import 'screens/admin_appointments_tab.dart';
 import 'screens/admin_transactions_tab.dart';
 import 'screens/admin_more_tab.dart';
+import 'screens/admin_patients_screen.dart';
+import 'screens/admin_reviews_screen.dart';
+import 'screens/admin_audit_screen.dart';
+import 'screens/admin_call_records_screen.dart';
+import 'screens/admin_reports_screen.dart';
 
 class AdminShell extends StatefulWidget {
   const AdminShell({super.key});
@@ -17,6 +24,67 @@ class AdminShell extends StatefulWidget {
 
 class _AdminShellState extends State<AdminShell> {
   int _currentIndex = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    VoiceNavigationBus.instance.registerHandler(_handleVoiceCommand);
+  }
+
+  @override
+  void dispose() {
+    VoiceNavigationBus.instance.unregisterHandler(_handleVoiceCommand);
+    super.dispose();
+  }
+
+  void _handleVoiceCommand(VoiceCommandResult result) {
+    if (!mounted || result.action != 'navigate') return;
+    final state = AppStateProvider.of(context);
+    switch (result.target) {
+      case 'dashboard':
+        setState(() => _currentIndex = 0);
+        break;
+      case 'admin_doctors':
+        setState(() => _currentIndex = 1);
+        break;
+      case 'admin_appointments':
+        setState(() => _currentIndex = 2);
+        break;
+      case 'admin_transactions':
+        setState(() => _currentIndex = 3);
+        break;
+      case 'admin_patients':
+        Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => AdminPatientsScreen(state: state)),
+        );
+        break;
+      case 'admin_reviews':
+        Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => AdminReviewsScreen(state: state)),
+        );
+        break;
+      case 'admin_audit':
+        Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => AdminAuditScreen(state: state)),
+        );
+        break;
+      case 'admin_records':
+        Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => AdminCallRecordsScreen(state: state)),
+        );
+        break;
+      case 'admin_reports':
+        Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => AdminReportsScreen(state: state)),
+        );
+        break;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {

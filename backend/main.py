@@ -33,6 +33,7 @@ from llm.groq_client import (
 )
 from llm.specialist_router import recommend_doctor_specialist
 from llm.triage_orchestrator import LLM_REFUSAL_FALLBACK_MESSAGE
+from llm.voice_command_router import resolve_voice_command, transcribe_voice_audio
 from query import is_medication_request, process_session_message
 from retrieval.chroma_search import resolve_data_path
 from schemas import (
@@ -44,6 +45,11 @@ from schemas import (
     DraftSoapResponse,
     InterpretRecordRequest,
     InterpretRecordResponse,
+    TranscribeAudioRequest,
+    TranscribeAudioResponse,
+    VoiceCommandParams,
+    VoiceCommandRequest,
+    VoiceCommandResponse,
 )
 from session.session_manager import MedicalSession
 from webrtc_ice import get_ice_configuration
@@ -127,6 +133,11 @@ __all__ = [
     "DraftSoapResponse",
     "InterpretRecordRequest",
     "InterpretRecordResponse",
+    "TranscribeAudioRequest",
+    "TranscribeAudioResponse",
+    "VoiceCommandParams",
+    "VoiceCommandRequest",
+    "VoiceCommandResponse",
 ]
 
 
@@ -189,6 +200,7 @@ def health_check():
         },
         "groq_configured": groq_ready,
         "anthropic_configured": anthropic_ready,
+        "whisper_ready": groq_ready,
         "llm_provider": active_provider,
         "llm_endpoint_type": endpoint_type,
         "ai_ready": groq_ready or anthropic_ready,
@@ -485,6 +497,72 @@ def interpret_medical_record(request: InterpretRecordRequest, http_request: Requ
             detail=f"Unable to analyze medical document right now: {exc}",
         )
     return InterpretRecordResponse(**result)
+
+
+@app.post("/transcribe", response_model=TranscribeAudioResponse)
+@app.post("/api/transcribe", response_model=TranscribeAudioResponse)
+def transcribe_audio_endpoint(request: TranscribeAudioRequest, http_request: Request):
+    """Wispr-Flow-style Groq Whisper speech-to-text endpoint for English, Bangla, and Banglish."""
+    enforce_rate_limit(http_request)
+    try:
+        result = transcribe_voice_audio(
+            audio_base64=request.audio_base64,
+            mime_type=request.mime_type,
+            language=request.language,
+            mode=request.mode,
+        )
+    except ValueError as ve:
+        msg = str(ve)
+        status_code = (
+            status.HTTP_503_SERVICE_UNAVAILABLE
+            if "not configured" in msg.lower()
+            else status.HTTP_400_BAD_REQUEST
+        )
+        raise HTTPException(status_code=status_code, detail=msg)
+    except Exception as exc:
+        err_text = str(exc)
+        if "429" in err_text or "rate limit" in err_text.lower():
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Whisper free-tier rate limit reached. Falling back to device speech recognition.",
+            )
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Unable to transcribe voice audio right now: {exc}",
+        )
+    return TranscribeAudioResponse(**result)
+
+
+@app.post("/voice-command", response_model=VoiceCommandResponse)
+@app.post("/api/voice-command", response_model=VoiceCommandResponse)
+def parse_voice_command_endpoint(request: VoiceCommandRequest, http_request: Request):
+    """Role-aware bilingual AI fallback router converting natural-language voice transcripts into safe app actions."""
+    enforce_rate_limit(http_request)
+    clean_transcript = request.transcript.strip()
+    if not clean_transcript:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Voice transcript cannot be empty.",
+        )
+
+    llm_fn = ask_ai_json if (is_anthropic_configured() or is_groq_configured()) else None
+    result = resolve_voice_command(
+        transcript=clean_transcript,
+        role=request.role,
+        language=request.language,
+        current_route=request.current_route,
+        llm_json_fn=llm_fn,
+    )
+    return VoiceCommandResponse(
+        action=result["action"],
+        target=result.get("target"),
+        params=VoiceCommandParams(**(result.get("params") or {})),
+        confidence=result.get("confidence", "medium"),
+        reply_en=result["reply_en"],
+        reply_bn=result["reply_bn"],
+        requires_confirmation=bool(result.get("requires_confirmation", False)),
+        source=result.get("source", "ai"),
+    )
 
 
 if __name__ == "__main__":

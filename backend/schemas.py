@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 
 from pydantic import BaseModel, Field
 
@@ -83,3 +83,45 @@ class InterpretRecordResponse(BaseModel):
     findings_bn: List[str]
     disclaimer: str
     provider: str
+
+
+class TranscribeAudioRequest(BaseModel):
+    audio_base64: str = Field(..., min_length=1, description="Base64-encoded audio clip (webm, m4a, wav, mp3, ogg)")
+    mime_type: str = Field(default="audio/webm", max_length=100)
+    language: Literal["en", "bn"] = Field(default="en")
+    mode: Literal["command", "dictation"] = Field(default="command")
+
+
+class TranscribeAudioResponse(BaseModel):
+    status: str
+    transcript: str
+    provider: str
+    model: str
+    language: str
+    mode: str
+
+
+class VoiceCommandParams(BaseModel):
+    specialty: Optional[str] = None
+    query: Optional[str] = None
+    prompt: Optional[str] = None
+    language: Optional[Literal["en", "bn"]] = None
+    theme: Optional[Literal["light", "dark"]] = None
+
+
+class VoiceCommandRequest(BaseModel):
+    transcript: str = Field(..., min_length=1, max_length=500, description="Spoken command transcript")
+    role: Literal["public", "patient", "doctor", "admin"] = Field(default="patient")
+    language: Literal["en", "bn"] = Field(default="en")
+    current_route: Optional[str] = Field(default=None, max_length=200)
+
+
+class VoiceCommandResponse(BaseModel):
+    action: str
+    target: Optional[str] = None
+    params: VoiceCommandParams = Field(default_factory=VoiceCommandParams)
+    confidence: str = "medium"
+    reply_en: str
+    reply_bn: str
+    requires_confirmation: bool = False
+    source: str = "ai"
