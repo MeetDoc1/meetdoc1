@@ -27,6 +27,7 @@ export const LoginPage = () => {
     authUser,
     accountPortal,
     myDoctorApplication,
+    dataError,
     signIn,
     signInWithGoogle,
   } = useApp()
@@ -102,7 +103,14 @@ export const LoginPage = () => {
     }
 
     setIsLoading(true)
-    const result = await signIn(cleanEmail, password)
+    let result: Awaited<ReturnType<typeof signIn>>
+    try {
+      result = await signIn(cleanEmail, password)
+    } catch (err) {
+      setIsLoading(false)
+      setErrorMessage(err instanceof Error ? err.message : 'Unable to sign in right now. Please try again.')
+      return
+    }
     setIsLoading(false)
 
     if (result.needsDoctorOnboarding || result.infoRequestedApplication) {
@@ -127,12 +135,19 @@ export const LoginPage = () => {
   const handleGoogleContinue = async () => {
     setErrorMessage(null)
     setIsGoogleLoading(true)
-    const result = await signInWithGoogle(redirectParam)
-    if (!result.success) {
+    try {
+      const result = await signInWithGoogle(redirectParam)
+      if (!result.success) {
+        setIsGoogleLoading(false)
+        setErrorMessage(result.error || 'Google sign-in failed. Please try again.')
+      }
+    } catch (err) {
       setIsGoogleLoading(false)
-      setErrorMessage(result.error || 'Google sign-in failed. Please try again.')
+      setErrorMessage(err instanceof Error ? err.message : 'Google sign-in failed. Please try again.')
     }
   }
+
+  const displayedError = errorMessage || (session && !authUser ? dataError : null)
 
   return (
     <div className="auth-page-wrapper">
@@ -169,9 +184,9 @@ export const LoginPage = () => {
               </p>
             </div>
 
-            {errorMessage && (
+            {displayedError && (
               <div className="auth-error-banner animate-fadeIn" role="alert">
-                {errorMessage}
+                {displayedError}
               </div>
             )}
 

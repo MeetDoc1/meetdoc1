@@ -1,10 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { LoginPage } from '../pages/LoginPage'
 import { RegisterPage } from '../pages/RegisterPage'
 import { Navbar } from '../components/Navbar'
 import { ProtectedRoute } from '../components/ProtectedRoute'
+import { checkGoogleOAuthProviderEnabled } from '../lib/supabaseAuthHelpers'
 import type { AccountPortal } from '../context/AppContext'
 import type { AuthUserProfile } from '../types/models'
 
@@ -20,12 +21,14 @@ let mockAuthState: {
   isAuthenticated: boolean
   authUser: AuthUserProfile | null
   accountPortal: AccountPortal
+  dataError?: string | null
 } = {
   authLoading: false,
   session: null,
   isAuthenticated: false,
   authUser: null,
   accountPortal: null,
+  dataError: null,
 }
 
 vi.mock('react-router-dom', async () => {
@@ -90,6 +93,7 @@ const buildAppValue = () => ({
   isAuthenticated: mockAuthState.isAuthenticated,
   authUser: mockAuthState.authUser,
   accountPortal: mockAuthState.accountPortal,
+  dataError: mockAuthState.dataError ?? null,
   myDoctorApplication: null,
   signIn: mockSignIn,
   signUpPatient: mockSignUpPatient,
@@ -283,5 +287,62 @@ describe('Google OAuth & Strict Role-Only Panel Routing', () => {
 
     fireEvent.click(registerBtn)
     expect(screen.getByRole('link', { name: /^Login$/i })).toBeInTheDocument()
+  })
+
+  it('recovers LoginPage loading state if signIn throws and surfaces profile session dataError', async () => {
+    mockSignIn.mockRejectedValueOnce(new Error('TypeError: Failed to fetch'))
+    mockAuthState = {
+      authLoading: false,
+      session: { user: { id: 'pat-1', email: 'pat@example.com' } },
+      isAuthenticated: false,
+      authUser: null,
+      accountPortal: null,
+      dataError: 'Unable to load user profile: TypeError: Failed to fetch',
+    }
+
+    render(
+      <MemoryRouter initialEntries={['/login']}>
+        <LoginPage />
+      </MemoryRouter>
+    )
+
+    expect(
+      screen.getByText('Unable to load user profile: TypeError: Failed to fetch')
+    ).toBeInTheDocument()
+
+    fireEvent.change(screen.getByLabelText(/Email address/i), {
+      target: { value: 'pat@example.com' },
+    })
+    fireEvent.change(screen.getByPlaceholderText(/^Password$/i), {
+      target: { value: 'Secret123!' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: /^Sign In$/i }))
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /^Sign In$/i })).toBeEnabled()
+    })
+    expect(screen.getByText('TypeError: Failed to fetch')).toBeInTheDocument()
+  })
+
+  it('aborts slow Supabase settings probes quickly instead of hanging Google sign-in', async () => {
+    vi.stubEnv('VITE_SUPABASE_URL', 'https://example.supabase.co')
+    vi.stubEnv('VITE_SUPABASE_ANON_KEY', 'sb_publishable_test_key')
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(
+      (_url, init) =>
+        new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => {
+            reject(new DOMException('Aborted', 'AbortError'))
+          })
+        })
+    )
+
+    try {
+      const res = await checkGoogleOAuthProviderEnabled(20)
+      expect(res.enabled).toBe(true)
+      expect(fetchSpy).toHaveBeenCalledTimes(1)
+    } finally {
+      fetchSpy.mockRestore()
+      vi.unstubAllEnvs()
+    }
   })
 })
