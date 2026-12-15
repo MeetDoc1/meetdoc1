@@ -64,6 +64,7 @@ import {
   describePresentParticipants,
   getClinicDateIso as getClinicScreenshotDateIso,
 } from '../utils/callScreenshot'
+import { isTransientFetchError, runQueryWithRetry } from '../utils/supabaseQueryRetry'
 import { initiatePayment } from '../lib/paymentGateway'
 import { dispatchDoctorDecisionEmailNotification } from '../lib/notificationsClient'
 import {
@@ -514,13 +515,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
         // 2. Doctors:
         //    - Unauthenticated: use safe RPC get_public_doctors() (no email/phone PII)
-        //    - Authenticated: query doctors joined with profiles (RLS filters appropriately)
+        //    - Authenticated: query doctors joined with profiles, retrying transient network drops
+        //      and falling back to get_public_doctors() if the joined query drops transiently.
         const doctorsPromise = activeProfile
-          ? supabase
-            .from('doctors')
-            .select('*, profiles(id, full_name, full_name_bn, email, phone, avatar_url, age)')
-            .order('rating', { ascending: false })
-          : supabase.rpc('get_public_doctors')
+          ? runQueryWithRetry(
+              () =>
+                supabase
+                  .from('doctors')
+                  .select('*, profiles(id, full_name, full_name_bn, email, phone, avatar_url, age)')
+                  .order('rating', { ascending: false }),
+              2
+            )
+          : runQueryWithRetry(() => supabase.rpc('get_public_doctors'), 2)
 
         // 3. Doctor schedules & blackout dates
         const schedulesPromise = supabase.from('doctor_schedules').select('*')
@@ -556,7 +562,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             setDoctors((docRes.data as DbPublicDoctorRow[]).map(mapPublicDoctor))
           }
         } else if (docRes.error) {
-          setDataError(`Doctors query error: ${docRes.error.message}`)
+          if (activeProfile && isTransientFetchError(docRes.error.message)) {
+            const fallbackRes = await runQueryWithRetry(
+              () => supabase.rpc('get_public_doctors'),
+              1
+            )
+            if (fallbackRes.data) {
+              setDoctors((fallbackRes.data as DbPublicDoctorRow[]).map(mapPublicDoctor))
+            } else {
+              setDataError(`Doctors query error: ${docRes.error.message}`)
+            }
+          } else {
+            setDataError(`Doctors query error: ${docRes.error.message}`)
+          }
         }
 
         if (schedRes.data) {
@@ -604,19 +622,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           doctorAppsRes,
           callScreenshotsRes,
         ] = await Promise.all([
-          supabase
-            .from('patients')
-            .select(
-              '*, profiles(id, full_name, full_name_bn, email, phone, avatar_url, age, account_status, preferred_language, created_at)'
-            )
-            .order('created_at', { ascending: false }),
-          supabase
-            .from('appointments')
-            .select(
-              '*, patients(id, custom_id, profiles(full_name, full_name_bn, phone)), doctors(id, custom_id, specialty, specialty_bn, profiles(full_name, full_name_bn))'
-            )
-            .order('appointment_date', { ascending: false })
-            .order('start_time', { ascending: true }),
+          runQueryWithRetry(
+            () =>
+              supabase
+                .from('patients')
+                .select(
+                  '*, profiles(id, full_name, full_name_bn, email, phone, avatar_url, age, account_status, preferred_language, created_at)'
+                )
+                .order('created_at', { ascending: false }),
+            1
+          ),
+          runQueryWithRetry(
+            () =>
+              supabase
+                .from('appointments')
+                .select(
+                  '*, patients(id, custom_id, profiles(full_name, full_name_bn, phone)), doctors(id, custom_id, specialty, specialty_bn, profiles(full_name, full_name_bn))'
+                )
+                .order('appointment_date', { ascending: false })
+                .order('start_time', { ascending: true }),
+            1
+          ),
           supabase
             .from('payments_and_refunds')
             .select('*, appointments(custom_id), patients(profiles(full_name)), doctors(profiles(full_name))')

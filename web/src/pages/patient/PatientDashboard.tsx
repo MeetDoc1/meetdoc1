@@ -508,8 +508,13 @@ export const PatientDashboard = () => {
                         if (enterConsultationCall) {
                           const res = await enterConsultationCall(upcomingApt.id, 'patient')
                           if (!res.success) {
-                            setPaymentActionError(res.error || 'Unable to join video consultation.')
-                            return
+                            const allowEarlyJoin =
+                              upcomingApt.status === 'IN_PROGRESS' &&
+                              /not arrived yet/i.test(res.error || '')
+                            if (!allowEarlyJoin) {
+                              setPaymentActionError(res.error || 'Unable to join video consultation.')
+                              return
+                            }
                           }
                         }
                         setActiveCallingApt(upcomingApt)

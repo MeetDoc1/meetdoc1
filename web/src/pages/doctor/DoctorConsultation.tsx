@@ -14,7 +14,11 @@ import { useConsultationCall } from '../../hooks/useConsultationCall'
 import { draftSoapNotesWithAi } from '../../lib/aiClient'
 import { useApp } from '../../context/AppContext'
 import { formatDisplayId } from '../../utils/displayId'
-import { canDoctorEnterCall } from '../../utils/callEligibility'
+import {
+  canDoctorConsultNow,
+  canDoctorEnterCall,
+  startDoctorConsultationSession,
+} from '../../utils/callEligibility'
 import type { Appointment, MedicalRecordItem, PatientProfile } from '../../types/models'
 
 const DEFAULT_NOTES =
@@ -82,7 +86,10 @@ const DoctorConsultationWorkspace = ({
     return () => window.clearInterval(id)
   }, [])
 
-  const canEnterVideo = canDoctorEnterCall(activeApt, nowMs)
+  const canEnterScheduledVideo = canDoctorEnterCall(activeApt, nowMs)
+  const canImmediateOverride =
+    canDoctorConsultNow(activeApt) && (activeApt.status === 'IN_PROGRESS' || autoStart)
+  const canEnterVideo = canEnterScheduledVideo || canImmediateOverride
   const [isCallOpen, setIsCallOpen] = useState<boolean>(
     canEnterVideo && (activeApt.status === 'IN_PROGRESS' || autoStart)
   )
@@ -124,8 +131,8 @@ const DoctorConsultationWorkspace = ({
     [medicalRecords, activeApt.patientId]
   )
 
-  const handleStartVideoCall = async () => {
-    if (!canDoctorEnterCall(activeApt, Date.now())) {
+  const handleStartVideoCall = async (immediate = false) => {
+    if (!immediate && !canEnterVideo) {
       setSaveFeedback(
         activeApt.callClosed
           ? 'Video consultation ended after both participants exited and cannot be re-entered.'
@@ -140,13 +147,12 @@ const DoctorConsultationWorkspace = ({
       await call.startOrRejoinCall()
     }
 
-    const res = enterConsultationCall
-      ? await enterConsultationCall(activeApt.id, 'doctor')
-      : activeApt.status !== 'IN_PROGRESS' &&
-          activeApt.status !== 'COMPLETED' &&
-          activeApt.status !== 'CANCELLED'
-        ? await updateAppointmentStatus(activeApt.id, 'IN_PROGRESS')
-        : { success: true }
+    const res = await startDoctorConsultationSession({
+      apt: activeApt,
+      immediate: immediate || canImmediateOverride,
+      enterConsultationCall,
+      updateAppointmentStatus,
+    })
     if (!res.success && res.error) {
       setSaveFeedback(`Video room notice: ${res.error}`)
     } else {
@@ -155,29 +161,26 @@ const DoctorConsultationWorkspace = ({
     setStartingCall(false)
   }
 
-  // If opened directly with ?autostart=1 after appointment time arrives, sync IN_PROGRESS & attendance
+  // If opened directly with ?autostart=1 or already IN_PROGRESS, sync attendance/status cleanly
   useEffect(() => {
     if (!canEnterVideo || !isCallOpen || autoStartedRef.current) return
     autoStartedRef.current = true
     enteredCallRef.current = true
-    if (enterConsultationCall) {
-      void enterConsultationCall(activeApt.id, 'doctor').then((res) => {
-        if (!res.success && res.error) {
-          setSaveFeedback(`Video room status notice: ${res.error}`)
-        }
-      })
-    } else if (activeApt.status === 'UPCOMING' || activeApt.status === 'RESCHEDULED') {
-      void updateAppointmentStatus(activeApt.id, 'IN_PROGRESS').then((res) => {
-        if (!res.success && res.error) {
-          setSaveFeedback(`Video room active, status sync notice: ${res.error}`)
-        }
-      })
-    }
+    void startDoctorConsultationSession({
+      apt: activeApt,
+      immediate: canImmediateOverride,
+      enterConsultationCall,
+      updateAppointmentStatus,
+    }).then((res) => {
+      if (!res.success && res.error) {
+        setSaveFeedback(`Video room status notice: ${res.error}`)
+      }
+    })
   }, [
     canEnterVideo,
+    canImmediateOverride,
     isCallOpen,
-    activeApt.id,
-    activeApt.status,
+    activeApt,
     enterConsultationCall,
     updateAppointmentStatus,
   ])
@@ -357,30 +360,44 @@ const DoctorConsultationWorkspace = ({
           )}
 
           {!isCompleted && !isCallOpen && (
-            <button
-              type="button"
-              className={`btn ${canEnterVideo ? 'btn-primary' : 'btn-secondary'} btn-sm`}
-              onClick={() => void handleStartVideoCall()}
-              disabled={!canEnterVideo || startingCall}
-              title={
-                canEnterVideo
-                  ? 'Start video consultation'
-                  : activeApt.callClosed
-                    ? 'Video call ended after both participants exited'
-                    : `Available once appointment time (${activeApt.time}) arrives`
-              }
-            >
-              <VideoIcon size={15} />
-              <span>
-                {startingCall
-                  ? 'Starting...'
-                  : activeApt.callClosed
-                    ? 'Call Ended'
-                    : !canEnterVideo
-                      ? `Starts at ${activeApt.time}`
-                      : 'Start Video Call'}
-              </span>
-            </button>
+            <>
+              <button
+                type="button"
+                className={`btn ${canEnterVideo ? 'btn-primary' : 'btn-secondary'} btn-sm`}
+                onClick={() => void handleStartVideoCall(false)}
+                disabled={!canEnterVideo || startingCall}
+                title={
+                  canEnterVideo
+                    ? 'Start video consultation'
+                    : activeApt.callClosed
+                      ? 'Video call ended after both participants exited'
+                      : `Available once appointment time (${activeApt.time}) arrives`
+                }
+              >
+                <VideoIcon size={15} />
+                <span>
+                  {startingCall
+                    ? 'Starting...'
+                    : activeApt.callClosed
+                      ? 'Call Ended'
+                      : !canEnterVideo
+                        ? `Starts at ${activeApt.time}`
+                        : 'Start Video Call'}
+                </span>
+              </button>
+              {!canEnterVideo && canDoctorConsultNow(activeApt) && (
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={() => void handleStartVideoCall(true)}
+                  disabled={startingCall}
+                  title="Start consultation immediately regardless of scheduled slot time"
+                >
+                  <VideoIcon size={15} />
+                  <span>{startingCall ? 'Starting...' : 'Consult Now'}</span>
+                </button>
+              )}
+            </>
           )}
 
           <button
