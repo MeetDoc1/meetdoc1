@@ -16,7 +16,9 @@ import { useApp } from '../../context/AppContext'
 import type { Appointment } from '../../types/models'
 import { formatDisplayId } from '../../utils/displayId'
 import {
+  canDoctorConsultNow,
   canDoctorEnterCall,
+  startDoctorConsultationSession,
   withEffectiveAppointmentStatus,
 } from '../../utils/callEligibility'
 
@@ -91,28 +93,23 @@ export const DoctorDashboard = () => {
   const doctorName = language === 'bn' ? currentDoctor.nameBn : currentDoctor.name
   const doctorSpecialty = language === 'bn' ? currentDoctor.specialtyBn : currentDoctor.specialty
 
-  const handleConsultNow = async (apt: Appointment) => {
+  const handleConsultNow = async (apt: Appointment, immediate = false) => {
     setConsultError(null)
-    if (!canDoctorEnterCall(apt, nowMs)) {
-      setConsultError(
-        apt.callClosed
-          ? 'Video consultation has ended after both participants exited.'
-          : `Consultation call can only be started once the appointment time (${apt.time}) arrives.`
-      )
-      return
-    }
     setStartingAptId(apt.id)
     try {
-      const res = enterConsultationCall
-        ? await enterConsultationCall(apt.id, 'doctor')
-        : apt.status === 'UPCOMING' || apt.status === 'RESCHEDULED'
-          ? await updateAppointmentStatus(apt.id, 'IN_PROGRESS')
-          : { success: true }
+      const res = await startDoctorConsultationSession({
+        apt,
+        nowMs,
+        immediate,
+        enterConsultationCall,
+        updateAppointmentStatus,
+      })
       if (!res.success) {
         setConsultError(res.error || 'Unable to start consultation.')
         return
       }
-      navigate(`/doctor/consultations?appointmentId=${apt.id}&autostart=1`)
+      const query = immediate ? '&autostart=1&immediate=1' : '&autostart=1'
+      navigate(`/doctor/consultations?appointmentId=${apt.id}${query}`)
     } finally {
       setStartingAptId(null)
     }
@@ -174,35 +171,56 @@ export const DoctorDashboard = () => {
           </Link>
           {nextApt ? (() => {
             const canStartNext = canDoctorEnterCall(nextApt, nowMs)
+            const canConsultImmediate = canDoctorConsultNow(nextApt)
             return (
-              <button
-                type="button"
-                className={`btn ${canStartNext ? 'btn-primary' : 'btn-secondary'} btn-sm`}
-                disabled={!canStartNext || startingAptId === nextApt.id}
-                onClick={() => void handleConsultNow(nextApt)}
-                title={
-                  canStartNext
-                    ? 'Enter video consultation room'
-                    : nextApt.callClosed
-                      ? 'Call ended after both participants exited'
-                      : `Available once appointment time (${nextApt.time}) arrives`
-                }
-              >
-                <VideoIcon size={15} />
-                <span>
-                  {startingAptId === nextApt.id
-                    ? 'Starting...'
-                    : nextApt.callClosed
-                      ? 'Call Ended'
-                      : !canStartNext
-                        ? `Starts at ${nextApt.time}`
+              <>
+                <button
+                  type="button"
+                  className={`btn ${canStartNext ? 'btn-primary' : 'btn-secondary'} btn-sm`}
+                  disabled={!canStartNext || startingAptId === nextApt.id}
+                  onClick={() => void handleConsultNow(nextApt, false)}
+                  title={
+                    canStartNext
+                      ? 'Enter video consultation room'
+                      : nextApt.callClosed
+                        ? 'Call ended after both participants exited'
+                        : `Available once appointment time (${nextApt.time}) arrives`
+                  }
+                >
+                  <VideoIcon size={15} />
+                  <span>
+                    {startingAptId === nextApt.id
+                      ? 'Starting...'
+                      : nextApt.callClosed
+                        ? 'Call Ended'
+                        : !canStartNext
+                          ? `Starts at ${nextApt.time}`
+                          : language === 'bn'
+                            ? 'কল শুরু করুন'
+                            : nextApt.status === 'IN_PROGRESS'
+                              ? 'Resume Call'
+                              : 'Start Video Call'}
+                  </span>
+                </button>
+                {!canStartNext && canConsultImmediate && (
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    disabled={startingAptId === nextApt.id}
+                    onClick={() => void handleConsultNow(nextApt, true)}
+                    title="Start consultation immediately regardless of scheduled slot time"
+                  >
+                    <VideoIcon size={15} />
+                    <span>
+                      {startingAptId === nextApt.id
+                        ? 'Starting...'
                         : language === 'bn'
-                          ? 'কল শুরু করুন'
-                          : nextApt.status === 'IN_PROGRESS'
-                            ? 'Resume Call'
-                            : 'Start Video Call'}
-                </span>
-              </button>
+                          ? 'এখনই কনসাল্ট'
+                          : 'Consult Now'}
+                    </span>
+                  </button>
+                )}
+              </>
             )
           })() : (
             <Link to="/doctor/consultations" className="btn btn-primary btn-sm">
@@ -331,22 +349,28 @@ export const DoctorDashboard = () => {
                 <button
                   type="button"
                   className="btn btn-primary btn-sm"
-                  disabled={startingAptId === nextApt.id}
-                  onClick={() => void handleConsultNow(nextApt)}
+                  disabled={Boolean(nextApt.callClosed) || startingAptId === nextApt.id}
+                  onClick={() => void handleConsultNow(nextApt, true)}
                   style={{ flex: 1, justifyContent: 'center' }}
-                  title="Start video consultation immediately without waiting for scheduled time"
+                  title={
+                    nextApt.callClosed
+                      ? 'Video consultation ended after both participants exited'
+                      : 'Start video consultation immediately without waiting for scheduled time'
+                  }
                 >
                   <VideoIcon size={15} />
                   <span>
                     {startingAptId === nextApt.id
                       ? 'Starting...'
-                      : nextApt.status === 'IN_PROGRESS'
-                        ? language === 'bn'
-                          ? 'সরাসরি কলে ফিরুন'
-                          : 'Resume Live Call'
-                        : language === 'bn'
-                          ? 'এখনই কনসাল্ট করুন'
-                          : 'Consult Now'}
+                      : nextApt.callClosed
+                        ? 'Call Ended'
+                        : nextApt.status === 'IN_PROGRESS'
+                          ? language === 'bn'
+                            ? 'সরাসরি কলে ফিরুন'
+                            : 'Resume Live Call'
+                          : language === 'bn'
+                            ? 'এখনই কনসাল্ট করুন'
+                            : 'Consult Now'}
                   </span>
                 </button>
                 <button
@@ -494,34 +518,52 @@ export const DoctorDashboard = () => {
                         </button>
                         {(() => {
                           const canStartApt = canDoctorEnterCall(apt, nowMs)
+                          const canConsultImmediate = canDoctorConsultNow(apt)
                           return (
-                            <button
-                              type="button"
-                              className={`btn ${canStartApt ? 'btn-primary' : 'btn-secondary'} btn-sm`}
-                              disabled={!canStartApt || startingAptId === apt.id}
-                              onClick={() => void handleConsultNow(apt)}
-                              title={
-                                canStartApt
-                                  ? 'Enter video consultation room'
+                            <>
+                              <button
+                                type="button"
+                                className={`btn ${canStartApt ? 'btn-primary' : 'btn-secondary'} btn-sm`}
+                                disabled={!canStartApt || startingAptId === apt.id}
+                                onClick={() => void handleConsultNow(apt, false)}
+                                title={
+                                  canStartApt
+                                    ? 'Enter video consultation room'
+                                    : apt.callClosed
+                                      ? 'Call ended after both participants exited'
+                                      : `Available once appointment time (${apt.time}) arrives`
+                                }
+                              >
+                                {startingAptId === apt.id
+                                  ? 'Starting...'
                                   : apt.callClosed
-                                    ? 'Call ended after both participants exited'
-                                    : `Available once appointment time (${apt.time}) arrives`
-                              }
-                            >
-                              {startingAptId === apt.id
-                                ? 'Starting...'
-                                : apt.callClosed
-                                  ? 'Call Ended'
-                                  : !canStartApt
-                                    ? `Starts at ${apt.time}`
-                                    : apt.status === 'IN_PROGRESS'
-                                      ? language === 'bn'
-                                        ? 'রুম চালু'
-                                        : 'Resume'
-                                      : language === 'bn'
-                                        ? 'কল শুরু করুন'
-                                        : 'Start Call'}
-                            </button>
+                                    ? 'Call Ended'
+                                    : !canStartApt
+                                      ? `Starts at ${apt.time}`
+                                      : apt.status === 'IN_PROGRESS'
+                                        ? language === 'bn'
+                                          ? 'রুম চালু'
+                                          : 'Resume'
+                                        : language === 'bn'
+                                          ? 'কল শুরু করুন'
+                                          : 'Start Call'}
+                              </button>
+                              {!canStartApt && canConsultImmediate && (
+                                <button
+                                  type="button"
+                                  className="btn btn-primary btn-sm"
+                                  disabled={startingAptId === apt.id}
+                                  onClick={() => void handleConsultNow(apt, true)}
+                                  title="Start consultation immediately regardless of scheduled slot time"
+                                >
+                                  {startingAptId === apt.id
+                                    ? 'Starting...'
+                                    : language === 'bn'
+                                      ? 'এখনই কনসাল্ট'
+                                      : 'Consult Now'}
+                                </button>
+                              )}
+                            </>
                           )
                         })()}
                       </div>
