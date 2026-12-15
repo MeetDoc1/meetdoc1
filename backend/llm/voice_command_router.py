@@ -584,9 +584,7 @@ def resolve_voice_command(
             "source": "local",
         }
 
-    allowed_catalog = "\n".join(
-        f"- {t}: {TARGET_DESCRIPTIONS.get(t, t)}" for t in sorted(allowed_targets)
-    )
+    allowed_catalog = "\n".join(f"- {t}: {TARGET_DESCRIPTIONS.get(t, t)}" for t in sorted(allowed_targets))
 
     system_prompt = (
         "You are MeetDoc's friendly bilingual voice assistant and intent router. "
@@ -605,7 +603,7 @@ def resolve_voice_command(
         f"Current route: {current_route or '/'}\n"
         f"Allowed navigation targets and what each page does:\n{allowed_catalog}\n"
         f"Canonical specialties: {CANONICAL_SPECIALTY_LIST}\n"
-        f"User spoken transcript: \"{clean_text}\"\n\n"
+        f'User spoken transcript: "{clean_text}"\n\n'
         "Return JSON with exact keys:\n"
         "{\n"
         '  "action": "navigate" | "find_doctors" | "ask_ai" | "set_language" | "set_theme" | "refresh" | "reply" | "open_help" | "emergency_alert" | "unknown",\n'
