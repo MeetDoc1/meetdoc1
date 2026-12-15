@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../../models/models.dart';
 import '../../../state/app_state.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/voice/voice_controller.dart';
 import '../services/ai_service.dart';
 
 class ChatMessageItem {
@@ -44,12 +45,18 @@ class AiAssistantTab extends StatefulWidget {
   final AppState state;
   final void Function(int index, [String? specialty]) onTabChange;
   final AiService? aiService;
+  final String? initialPrompt;
+  final VoidCallback? onPromptConsumed;
+  final VoiceController? voiceController;
 
   const AiAssistantTab({
     super.key,
     required this.state,
     required this.onTabChange,
     this.aiService,
+    this.initialPrompt,
+    this.onPromptConsumed,
+    this.voiceController,
   });
 
   @override
@@ -60,6 +67,10 @@ class _AiAssistantTabState extends State<AiAssistantTab> {
   final _inputController = TextEditingController();
   final _scrollController = ScrollController();
   late final AiService _aiService;
+  late final VoiceController _voiceController;
+  late final bool _ownsVoiceController;
+  bool _autoSpeak = false;
+  String? _lastConsumedPrompt;
 
   late String _sessionId;
   final List<ChatMessageItem> _messages = [];
@@ -96,6 +107,8 @@ class _AiAssistantTabState extends State<AiAssistantTab> {
   void initState() {
     super.initState();
     _aiService = widget.aiService ?? AiService();
+    _ownsVoiceController = widget.voiceController == null;
+    _voiceController = widget.voiceController ?? VoiceController(aiService: _aiService);
     _sessionId = 'mobile-${DateTime.now().millisecondsSinceEpoch}';
     final lang = widget.state.language;
     _messages.add(
@@ -108,12 +121,36 @@ class _AiAssistantTabState extends State<AiAssistantTab> {
         time: '10:00 AM',
       ),
     );
+    _consumeInitialPromptIfNeeded();
+  }
+
+  @override
+  void didUpdateWidget(covariant AiAssistantTab oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.initialPrompt != oldWidget.initialPrompt) {
+      _consumeInitialPromptIfNeeded();
+    }
+  }
+
+  void _consumeInitialPromptIfNeeded() {
+    final prompt = widget.initialPrompt?.trim();
+    if (prompt == null || prompt.isEmpty || prompt == _lastConsumedPrompt) return;
+    _lastConsumedPrompt = prompt;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      widget.onPromptConsumed?.call();
+      _inputController.text = prompt;
+      _handleSend();
+    });
   }
 
   @override
   void dispose() {
     _inputController.dispose();
     _scrollController.dispose();
+    if (_ownsVoiceController) {
+      _voiceController.dispose();
+    }
     super.dispose();
   }
 
@@ -339,6 +376,9 @@ class _AiAssistantTabState extends State<AiAssistantTab> {
             knowledgeSource: response.knowledgeSource,
           ),
         );
+        if (_autoSpeak && finalText.isNotEmpty) {
+          _voiceController.speak(finalText.replaceAll('*', ''), lang);
+        }
       });
       _scrollToBottom();
     } catch (e) {
@@ -421,6 +461,25 @@ class _AiAssistantTabState extends State<AiAssistantTab> {
                   style: const TextStyle(fontSize: 10, color: Color(0xFF92400E), fontWeight: FontWeight.w600),
                 ),
               ),
+              IconButton(
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(),
+                icon: Icon(
+                  _autoSpeak ? Icons.volume_up_rounded : Icons.volume_off_rounded,
+                  size: 18,
+                  color: const Color(0xFFB45309),
+                ),
+                tooltip: _autoSpeak
+                    ? (lang == 'bn' ? 'ভয়েস পড়া বন্ধ করুন' : 'Auto-Speak ON')
+                    : (lang == 'bn' ? 'ভয়েস পড়া চালু করুন' : 'Auto-Speak OFF'),
+                onPressed: () {
+                  setState(() => _autoSpeak = !_autoSpeak);
+                  if (!_autoSpeak) {
+                    _voiceController.stopSpeaking();
+                  }
+                },
+              ),
+              const SizedBox(width: 8),
               IconButton(
                 padding: EdgeInsets.zero,
                 constraints: const BoxConstraints(),
@@ -575,14 +634,53 @@ class _AiAssistantTabState extends State<AiAssistantTab> {
                   controller: _inputController,
                   enabled: !_isTyping,
                   decoration: InputDecoration(
-                    hintText: lang == 'bn' ? 'আপনার উপসর্গ বিস্তারিত লিখুন...' : 'Describe your symptoms...',
+                    hintText: lang == 'bn'
+                        ? 'আপনার উপসর্গ লিখুন বা মাইকে বলুন...'
+                        : 'Describe your symptoms or tap mic...',
                     contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                     border: OutlineInputBorder(borderRadius: BorderRadius.circular(24)),
                   ),
                   onSubmitted: (_) => _handleSend(),
                 ),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 4),
+              AnimatedBuilder(
+                animation: _voiceController,
+                builder: (context, _) {
+                  final listening = _voiceController.isListening;
+                  return IconButton(
+                    key: const Key('cura_ai_dictation_mic'),
+                    tooltip: listening
+                        ? (lang == 'bn' ? 'রেকর্ডিং বন্ধ করুন' : 'Stop dictation')
+                        : (lang == 'bn' ? 'ভয়েসে উপসর্গ বলুন' : 'Dictate symptoms'),
+                    icon: Icon(
+                      listening ? Icons.mic_off_rounded : Icons.mic_rounded,
+                      color: listening
+                          ? Colors.red.shade600
+                          : (_isTyping ? Colors.grey : AppColors.primary),
+                    ),
+                    onPressed: _isTyping
+                        ? null
+                        : () {
+                            if (listening) {
+                              _voiceController.stopListening();
+                            } else {
+                              _voiceController.startListening(
+                                language: lang,
+                                onFinalTranscript: (spoken) {
+                                  final existing = _inputController.text.trim();
+                                  _inputController.text =
+                                      existing.isEmpty ? spoken : '$existing $spoken';
+                                  _inputController.selection = TextSelection.fromPosition(
+                                    TextPosition(offset: _inputController.text.length),
+                                  );
+                                },
+                              );
+                            }
+                          },
+                  );
+                },
+              ),
               IconButton(
                 icon: Icon(
                   Icons.send_rounded,
@@ -791,15 +889,43 @@ class _AiAssistantTabState extends State<AiAssistantTab> {
               ),
             ],
             const SizedBox(height: 4),
-            Align(
-              alignment: Alignment.bottomRight,
-              child: Text(
-                msg.time,
-                style: TextStyle(
-                  fontSize: 9,
-                  color: msg.isAi ? AppColors.lightTextMuted : Colors.white70,
+            Row(
+              mainAxisAlignment:
+                  msg.isAi ? MainAxisAlignment.spaceBetween : MainAxisAlignment.end,
+              children: [
+                if (msg.isAi)
+                  InkWell(
+                    onTap: () => _voiceController.speak(
+                      msg.text.replaceAll('*', ''),
+                      lang,
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 2, horizontal: 2),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(Icons.volume_up_rounded, size: 13, color: AppColors.primary),
+                          const SizedBox(width: 3),
+                          Text(
+                            lang == 'bn' ? 'শুনুন' : 'Listen',
+                            style: const TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.primary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                Text(
+                  msg.time,
+                  style: TextStyle(
+                    fontSize: 9,
+                    color: msg.isAi ? AppColors.lightTextMuted : Colors.white70,
+                  ),
                 ),
-              ),
+              ],
             ),
           ],
         ),
