@@ -8,6 +8,7 @@ import {
 } from '../../components/Icons'
 import { useLanguage } from '../../context/useLanguage'
 import { useApp } from '../../context/AppContext'
+import { MedicineReminderSettingsCard } from '../../components/patient/MedicineReminderSettingsCard'
 
 import type { PatientProfile as PatientProfileModel } from '../../types/models'
 
@@ -492,6 +493,10 @@ const PatientProfileForm = ({ currentPatient }: { currentPatient: PatientProfile
           </button>
         </div>
       </form>
+
+      <div style={{ marginTop: '1.5rem' }}>
+        <MedicineReminderSettingsCard />
+      </div>
     </div>
   )
 }
