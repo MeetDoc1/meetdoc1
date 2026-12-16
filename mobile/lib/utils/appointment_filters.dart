@@ -62,47 +62,87 @@ String effectiveAppointmentStatus(
   return 'NO_SHOW';
 }
 
-/// Filters active/upcoming appointments for [patientId].
+int _compareClinicDateTime(Appointment a, Appointment b) {
+  final dtA = parseClinicDateTimeUtc(a.date, a.time);
+  final dtB = parseClinicDateTimeUtc(b.date, b.time);
+  if (dtA != null && dtB != null) {
+    return dtA.compareTo(dtB);
+  }
+  return '${a.date}T${a.time}'.compareTo('${b.date}T${b.time}');
+}
+
+/// Orders active/upcoming consultations with the soonest scheduled meeting at the top (ascending).
+/// Dart's `List.sort` is stable, so ties on date & time preserve their original order.
+int compareUpcomingAppointments(Appointment a, Appointment b) =>
+    _compareClinicDateTime(a, b);
+
+/// Orders historical consultations with the most recent first (descending).
+int compareRecentAppointments(Appointment a, Appointment b) =>
+    _compareClinicDateTime(b, a);
+
+/// Filters active/upcoming appointments for [patientId], sorted most-upcoming first.
 List<Appointment> filterPatientUpcomingAppointments(
   Iterable<Appointment> appointments,
   String patientId, {
   DateTime? clinicNowUtc,
-}) => appointments
-    .where(
-      (a) =>
-          a.patientId == patientId &&
-          isActiveAppointmentStatus(
-            effectiveAppointmentStatus(a, clinicNowUtc),
-          ),
-    )
-    .toList();
+}) {
+  final list = appointments
+      .where(
+        (a) =>
+            a.patientId == patientId &&
+            isActiveAppointmentStatus(
+              effectiveAppointmentStatus(a, clinicNowUtc),
+            ),
+      )
+      .toList();
+  list.sort(compareUpcomingAppointments);
+  return list;
+}
 
-/// Filters appointments for [doctorId] by [statusFilter] ('ALL' or exact status).
+/// Filters appointments for [doctorId] by [statusFilter] ('ALL' or exact status),
+/// placing live/soonest upcoming appointments at the top.
 List<Appointment> filterDoctorAppointments(
   Iterable<Appointment> appointments,
   String doctorId, {
   String statusFilter = 'ALL',
   DateTime? clinicNowUtc,
-}) => appointments.where((a) {
-  if (a.doctorId != doctorId) return false;
-  if (statusFilter == 'ALL') return true;
-  return effectiveAppointmentStatus(a, clinicNowUtc) == statusFilter;
-}).toList();
+}) {
+  final list = appointments.where((a) {
+    if (a.doctorId != doctorId) return false;
+    if (statusFilter == 'ALL') return true;
+    return effectiveAppointmentStatus(a, clinicNowUtc) == statusFilter;
+  }).toList();
+  list.sort((a, b) {
+    final effA = effectiveAppointmentStatus(a, clinicNowUtc);
+    final effB = effectiveAppointmentStatus(b, clinicNowUtc);
+    final activeA = isActiveAppointmentStatus(effA);
+    final activeB = isActiveAppointmentStatus(effB);
+    if (activeA != activeB) return activeA ? -1 : 1;
+    return activeA
+        ? compareUpcomingAppointments(a, b)
+        : compareRecentAppointments(a, b);
+  });
+  return list;
+}
 
-/// Filters active/upcoming appointments for [doctorId].
+/// Filters active/upcoming appointments for [doctorId], sorted most-upcoming first.
 List<Appointment> filterDoctorUpcomingAppointments(
   Iterable<Appointment> appointments,
   String doctorId, {
   DateTime? clinicNowUtc,
-}) => appointments
-    .where(
-      (a) =>
-          a.doctorId == doctorId &&
-          isActiveAppointmentStatus(
-            effectiveAppointmentStatus(a, clinicNowUtc),
-          ),
-    )
-    .toList();
+}) {
+  final list = appointments
+      .where(
+        (a) =>
+            a.doctorId == doctorId &&
+            isActiveAppointmentStatus(
+              effectiveAppointmentStatus(a, clinicNowUtc),
+            ),
+      )
+      .toList();
+  list.sort(compareUpcomingAppointments);
+  return list;
+}
 
 /// Filters appointments for Admin oversight by [statusFilter], [specialtyFilter], and search [query].
 List<Appointment> filterAdminAppointments(
@@ -172,65 +212,32 @@ DateTime? parseClinicDateTimeUtc(String date, String time) {
   return DateTime.utc(year, month, day, hour, minute, second);
 }
 
-/// Patient call eligibility in Asia/Dhaka wall-clock time:
+/// Patient call eligibility:
 /// - Active statuses only (`UPCOMING`, `RESCHEDULED`, `IN_PROGRESS`).
 /// - Must be paid (`paymentStatus != 'PENDING'`) and not `callClosed`.
-/// - Cannot enter before scheduled start time (no 10-minute early join).
-/// - If `IN_PROGRESS` (doctor entered), remains joinable past end time until both exit.
-/// - If slot end time passed and doctor has not entered (`status != 'IN_PROGRESS'`), blocked.
+/// - Open at any time (no scheduled start/end time gating).
 bool canPatientJoinCallAt(Appointment appointment, DateTime clinicNowUtc) {
   if (!isActiveAppointmentStatus(appointment.status)) return false;
   if (appointment.paymentStatus == 'PENDING') return false;
   if (appointment.callClosed) return false;
-  final aptStartUtc = parseClinicDateTimeUtc(
-    appointment.date,
-    appointment.time,
-  );
-  if (aptStartUtc == null) return false;
-
-  if (clinicNowUtc.isBefore(aptStartUtc)) return false;
-  if (appointment.status == 'IN_PROGRESS') return true;
-
-  final duration = appointment.durationMinutes > 0
-      ? appointment.durationMinutes
-      : 20;
-  final aptEndUtc = aptStartUtc.add(Duration(minutes: duration));
-  return !clinicNowUtc.isAfter(aptEndUtc);
+  return true;
 }
 
-/// Returns true when the patient's join window has permanently elapsed or closed.
+/// Returns true when the patient's call is closed or no longer active.
 bool isPatientJoinWindowExpired(
   Appointment appointment,
   DateTime clinicNowUtc,
 ) {
   if (!isActiveAppointmentStatus(appointment.status)) return true;
-  if (appointment.callClosed) return true;
-  if (appointment.status == 'IN_PROGRESS') return false;
-  final aptStartUtc = parseClinicDateTimeUtc(
-    appointment.date,
-    appointment.time,
-  );
-  if (aptStartUtc == null) return true;
-
-  final duration = appointment.durationMinutes > 0
-      ? appointment.durationMinutes
-      : 20;
-  final aptEndUtc = aptStartUtc.add(Duration(minutes: duration));
-  return clinicNowUtc.isAfter(aptEndUtc);
+  return appointment.callClosed;
 }
 
-/// Doctor call eligibility in Asia/Dhaka wall-clock time:
+/// Doctor call eligibility:
 /// - Active statuses only (`UPCOMING`, `RESCHEDULED`, `IN_PROGRESS`).
 /// - Must not be `callClosed` (both participants exited).
-/// - Only clickable once scheduled appointment start time has arrived.
+/// - Open at any time so "Consult Now" works regardless of scheduled time.
 bool canDoctorJoinCallAt(Appointment appointment, DateTime clinicNowUtc) {
   if (!isActiveAppointmentStatus(appointment.status)) return false;
   if (appointment.callClosed) return false;
-  final aptStartUtc = parseClinicDateTimeUtc(
-    appointment.date,
-    appointment.time,
-  );
-  if (aptStartUtc == null) return false;
-
-  return !clinicNowUtc.isBefore(aptStartUtc);
+  return true;
 }

@@ -1431,8 +1431,8 @@ class AppState extends ChangeNotifier {
   }
 
   /// Transitions an active appointment to IN_PROGRESS on the server before entry.
-  /// Doctor can enter only once the scheduled appointment start time has arrived
-  /// and while the call has not been closed after both participants exited.
+  /// Doctor can enter at any time while the appointment is active and the call
+  /// has not been closed after both participants exited.
   Future<ActionResult> startConsultation(
     Appointment appointment, {
     bool forceImmediate = false,
@@ -1446,7 +1446,7 @@ class AppState extends ChangeNotifier {
     if (!canDoctorJoinCall(appointment)) {
       return ActionResult(
         success: false,
-        error: 'Consultation can only be started once the appointment time (${appointment.time}) arrives.',
+        error: 'Cannot start consultation for status ${appointment.status}.',
       );
     }
     if (appointment.status == 'IN_PROGRESS') {

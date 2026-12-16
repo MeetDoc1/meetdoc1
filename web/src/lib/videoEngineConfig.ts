@@ -2,7 +2,7 @@
 
 export function getDefaultVideoEngine(): 'webrtc' | 'jitsi' {
   const raw = (import.meta.env.VITE_DEFAULT_VIDEO_ENGINE as string | undefined)?.trim().toLowerCase()
-  return raw === 'jitsi' ? 'jitsi' : 'webrtc'
+  return raw === 'webrtc' ? 'webrtc' : 'jitsi'
 }
 
 export function normalizeJitsiRoomName(meetingRoomId: string): string {
@@ -12,7 +12,7 @@ export function normalizeJitsiRoomName(meetingRoomId: string): string {
 
 export function getJitsiDomain(): string {
   const rawDomain = (import.meta.env.VITE_JITSI_DOMAIN as string | undefined)?.trim()
-  return rawDomain ? rawDomain.replace(/^https?:\/\//i, '').replace(/\/+$/, '') : 'meet.jit.si'
+  return rawDomain ? rawDomain.replace(/^https?:\/\//i, '').replace(/\/+$/, '') : 'meet.ffmuc.net'
 }
 
 export function isJitsiIframeBlocked(domain: string): boolean {
@@ -24,5 +24,16 @@ export function getJitsiRoomUrl(meetingRoomId: string, displayName: string): str
   const domain = getJitsiDomain()
   const safeRoom = encodeURIComponent(normalizeJitsiRoomName(meetingRoomId))
   const safeName = encodeURIComponent(displayName || 'MeetDoc User')
-  return `https://${domain}/${safeRoom}#config.prejoinPageEnabled=false&config.disableDeepLinking=true&userInfo.displayName="${safeName}"`
+  // Disable 2-party direct P2P so media routes through the Jitsi Videobridge (JVB)
+  // across different networks (e.g. WiFi <-> mobile data carrier NAT).
+  const hashParams = [
+    'config.prejoinPageEnabled=false',
+    'config.disableDeepLinking=true',
+    'config.p2p.enabled=false',
+    'config.p2p.useStunTurn=true',
+    'config.useStunTurn=true',
+    'config.enableIceRestart=true',
+    `userInfo.displayName="${safeName}"`,
+  ].join('&')
+  return `https://${domain}/${safeRoom}#${hashParams}`
 }

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../models/models.dart';
 import '../../../state/app_state.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/localization/app_translations.dart';
@@ -18,9 +19,28 @@ class DoctorAppointmentsTab extends StatefulWidget {
   State<DoctorAppointmentsTab> createState() => _DoctorAppointmentsTabState();
 }
 
-class _DoctorAppointmentsTabState extends State<DoctorAppointmentsTab> {
+class _DoctorAppointmentsTabState extends State<DoctorAppointmentsTab>
+    with SingleTickerProviderStateMixin {
+  late TabController _tabController;
   final Set<String> _selectedAppointmentIds = {};
   String _selectedStatusFilter = 'ALL';
+
+  @override
+  void initState() {
+    super.initState();
+    _tabController = TabController(length: 5, vsync: this);
+    _tabController.addListener(() {
+      if (!_tabController.indexIsChanging && mounted) {
+        setState(() {});
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _tabController.dispose();
+    super.dispose();
+  }
 
   void _showDelayPushModal() {
     if (_selectedAppointmentIds.isEmpty) return;
@@ -296,18 +316,102 @@ class _DoctorAppointmentsTabState extends State<DoctorAppointmentsTab> {
     final doctorId = widget.state.currentDoctor.id;
 
     final clinicNow = widget.state.clinicNow;
-    final docAppointments = filterDoctorAppointments(
+    final allDocAppointments = filterDoctorAppointments(
       widget.state.appointments,
       doctorId,
-      statusFilter: _selectedStatusFilter,
+      statusFilter: 'ALL',
       clinicNowUtc: clinicNow,
     );
 
+    final upcomingList = allDocAppointments
+        .where(
+          (a) => isActiveAppointmentStatus(
+            effectiveAppointmentStatus(a, clinicNow),
+          ),
+        )
+        .toList();
+    final completedList = allDocAppointments
+        .where((a) => effectiveAppointmentStatus(a, clinicNow) == 'COMPLETED')
+        .toList();
+    final cancelledList = allDocAppointments
+        .where((a) => effectiveAppointmentStatus(a, clinicNow) == 'CANCELLED')
+        .toList();
+    final noShowList = allDocAppointments
+        .where((a) => effectiveAppointmentStatus(a, clinicNow) == 'NO_SHOW')
+        .toList();
+
+    List<Appointment> baseTabList;
+    switch (_tabController.index) {
+      case 0:
+        baseTabList = upcomingList;
+        break;
+      case 1:
+        baseTabList = completedList;
+        break;
+      case 2:
+        baseTabList = cancelledList;
+        break;
+      case 3:
+        baseTabList = noShowList;
+        break;
+      default:
+        baseTabList = allDocAppointments;
+    }
+
+    final docAppointments = _selectedStatusFilter == 'ALL'
+        ? baseTabList
+        : allDocAppointments
+            .where(
+              (a) =>
+                  effectiveAppointmentStatus(a, clinicNow) ==
+                  _selectedStatusFilter,
+            )
+            .toList();
+
     return Column(
       children: [
+        // Category Tabs: Upcoming, Completed, Cancelled, No-Show, All
+        Container(
+          color: Theme.of(context).cardTheme.color,
+          child: TabBar(
+            controller: _tabController,
+            labelColor: AppColors.primary,
+            unselectedLabelColor: AppColors.lightTextMuted,
+            indicatorColor: AppColors.primary,
+            isScrollable: true,
+            tabAlignment: TabAlignment.start,
+            onTap: (_) {
+              if (_selectedStatusFilter != 'ALL') {
+                setState(() => _selectedStatusFilter = 'ALL');
+              }
+            },
+            tabs: [
+              Tab(
+                text:
+                    '${AppTranslations.get('status_UPCOMING', lang)} (${upcomingList.length})',
+              ),
+              Tab(
+                text:
+                    '${AppTranslations.get('status_COMPLETED', lang)} (${completedList.length})',
+              ),
+              Tab(
+                text:
+                    '${AppTranslations.get('status_CANCELLED', lang)} (${cancelledList.length})',
+              ),
+              Tab(
+                text:
+                    '${AppTranslations.get('status_NO_SHOW', lang)} (${noShowList.length})',
+              ),
+              Tab(
+                text:
+                    '${AppTranslations.get('all', lang)} (${allDocAppointments.length})',
+              ),
+            ],
+          ),
+        ),
         // Top Filter Bar & Bulk Actions Bar
         Container(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
           color: Theme.of(context).cardTheme.color,
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -337,7 +441,21 @@ class _DoctorAppointmentsTabState extends State<DoctorAppointmentsTab> {
                   DropdownMenuItem(value: 'NO_SHOW', child: Text('No-Show')),
                 ],
                 onChanged: (val) {
-                  if (val != null) setState(() => _selectedStatusFilter = val);
+                  if (val == null) return;
+                  setState(() {
+                    _selectedStatusFilter = val;
+                    if (val == 'UPCOMING' ||
+                        val == 'RESCHEDULED' ||
+                        val == 'IN_PROGRESS') {
+                      _tabController.animateTo(0);
+                    } else if (val == 'COMPLETED') {
+                      _tabController.animateTo(1);
+                    } else if (val == 'CANCELLED') {
+                      _tabController.animateTo(2);
+                    } else if (val == 'NO_SHOW') {
+                      _tabController.animateTo(3);
+                    }
+                  });
                 },
               ),
               if (_selectedAppointmentIds.isNotEmpty)
@@ -525,18 +643,20 @@ class _DoctorAppointmentsTabState extends State<DoctorAppointmentsTab> {
                                                   : 'Call Ended')
                                             : canStart
                                             ? (lang == 'bn'
-                                                  ? 'কল শুরু'
-                                                  : 'Start Call')
-                                            : 'Starts ${apt.time}',
+                                                  ? 'এখনই কনসাল্ট'
+                                                  : 'Consult Now')
+                                            : (lang == 'bn'
+                                                  ? 'অনুপলব্ধ'
+                                                  : 'Unavailable'),
                                         style: const TextStyle(fontSize: 11),
                                       ),
                                     ),
                                     IconButton(
                                       tooltip: canStart
-                                          ? 'Start / Join Consultation'
+                                          ? 'Consult Now / Join Consultation'
                                           : apt.callClosed
                                           ? 'Call ended after both exited'
-                                          : 'Starts at ${apt.time}',
+                                          : 'Consultation unavailable',
                                       icon: Icon(
                                         Icons.video_call_rounded,
                                         color: canStart
