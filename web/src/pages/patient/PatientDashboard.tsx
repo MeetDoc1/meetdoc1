@@ -27,7 +27,6 @@ import {
 } from '../../utils/paymentHold'
 import {
   canPatientEnterCall,
-  getAppointmentEndMs,
   withEffectiveAppointmentStatus,
 } from '../../utils/callEligibility'
 import type { Appointment } from '../../types/models'
@@ -149,13 +148,6 @@ export const PatientDashboard = () => {
     )
   const upcomingDue = upcomingApt ? getAppointmentPaymentDue(upcomingApt, transactions, nowMs) : null
   const isOverviewJoinEligible = upcomingApt ? canPatientEnterCall(upcomingApt, nowMs) : false
-  const upcomingEndMs = upcomingApt ? getAppointmentEndMs(upcomingApt) : null
-  const overviewWindowPassedWithoutDoctor = Boolean(
-    upcomingApt &&
-      upcomingApt.status !== 'IN_PROGRESS' &&
-      upcomingEndMs !== null &&
-      nowMs > upcomingEndMs
-  )
   const recentCompleted = patientApts.filter((a) => a.status === 'COMPLETED').slice(0, 3)
   const patientNotifs = notifications.slice(0, 4)
 
@@ -508,10 +500,10 @@ export const PatientDashboard = () => {
                         if (enterConsultationCall) {
                           const res = await enterConsultationCall(upcomingApt.id, 'patient')
                           if (!res.success) {
-                            const allowEarlyJoin =
-                              upcomingApt.status === 'IN_PROGRESS' &&
-                              /not arrived yet/i.test(res.error || '')
-                            if (!allowEarlyJoin) {
+                            const isLegacyTimeGuard = /not arrived yet|has passed/i.test(
+                              res.error || ''
+                            )
+                            if (!isLegacyTimeGuard) {
                               setPaymentActionError(res.error || 'Unable to join video consultation.')
                               return
                             }
@@ -545,13 +537,9 @@ export const PatientDashboard = () => {
                           ? language === 'bn'
                             ? 'কল শেষ হয়েছে'
                             : 'Call Ended'
-                          : overviewWindowPassedWithoutDoctor
-                          ? language === 'bn'
-                            ? 'ডাক্তার যোগ দেননি'
-                            : 'Doctor Not Joined'
                           : language === 'bn'
-                          ? `শুরু ${upcomingApt.time}`
-                          : `Starts at ${upcomingApt.time}`}
+                          ? 'পেমেন্ট বাকি'
+                          : 'Payment Required'}
                       </span>
                     </button>
                   )}

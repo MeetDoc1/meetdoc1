@@ -270,11 +270,11 @@ class DoctorDashboardTab extends StatelessWidget {
                                             : 'Call Ended')
                                       : canStart
                                       ? (lang == 'bn'
-                                            ? 'পরামর্শ শুরু করুন'
-                                            : 'Open Consultation Room')
+                                            ? 'এখনই পরামর্শ শুরু করুন'
+                                            : 'Consult Now')
                                       : (lang == 'bn'
-                                            ? 'শুরু হবে ${nextPatient.time}'
-                                            : 'Starts at ${nextPatient.time}'),
+                                            ? 'উপলব্ধ নয়'
+                                            : 'Unavailable'),
                                 ),
                                 onPressed: canStart
                                     ? () => launchDoctorConsultation(

@@ -201,6 +201,8 @@ describe('Video Consultation Room (WebRTC + Jitsi Fallback & Portal Integration)
     fireEvent.click(screen.getByRole('button', { name: /Jitsi Room/i }))
     const jitsiFrame = await screen.findByTitle(/Jitsi Consultation Room/i)
     expect(jitsiFrame).toHaveAttribute('src', expect.stringContaining('https://meet.jit.si/meetdoc-room-hd-99'))
+    expect(jitsiFrame).toHaveAttribute('src', expect.stringContaining('config.p2p.enabled=false'))
+    expect(jitsiFrame).toHaveAttribute('src', expect.stringContaining('config.useStunTurn=true'))
 
     fireEvent.click(screen.getByRole('button', { name: /Use WebRTC/i }))
     expect(screen.queryByTitle(/Jitsi Consultation Room/i)).not.toBeInTheDocument()
@@ -385,7 +387,7 @@ describe('Video Consultation Room (WebRTC + Jitsi Fallback & Portal Integration)
     // Unpaid button disabled; live IN_PROGRESS paid button active
     const joinLiveBtn = screen.getByRole('button', { name: /Doctor Live • Join Call/i })
     expect(joinLiveBtn).toBeEnabled()
-    expect(screen.getByRole('button', { name: /Starts at 10:00/i })).toBeDisabled()
+    expect(screen.getByRole('button', { name: /Payment Due/i })).toBeDisabled()
 
     // Clicking opens ConsultationVideoRoom modal without simulated placeholders
     fireEvent.click(joinLiveBtn)
@@ -430,7 +432,7 @@ describe('Video Consultation Room (WebRTC + Jitsi Fallback & Portal Integration)
     expect(await screen.findAllByRole('dialog', { name: /Video Consultation with Dr\. Nadia Islam/i })).toHaveLength(2)
   })
 
-  it('gates doctor & patient calls before scheduled start, locks patient if missed without doctor, keeps IN_PROGRESS alive, and blocks re-entry when callClosed', async () => {
+  it('allows doctor & patient calls at any time while active and paid, and blocks re-entry when callClosed', async () => {
     const enterConsultationCallMock = vi.fn().mockResolvedValue({ success: true })
     const farFutureApt = makeApt({
       id: 'apt-future-1',
@@ -441,18 +443,19 @@ describe('Video Consultation Room (WebRTC + Jitsi Fallback & Portal Integration)
       meetingRoomId: 'room-future-1',
     })
 
-    // 1. Canonical helper checks (Asia/Dhaka UTC+6)
+    // 1. Canonical helper checks (open at any time while active, paid for patient, and not callClosed)
     const arrivedApt = makeApt({ id: 'apt-arr', date: '2026-12-14', time: '16:40', status: 'UPCOMING' })
     const beforeMs = new Date('2026-12-14T16:35:00+06:00').getTime()
     const exactStartMs = new Date('2026-12-14T16:40:00+06:00').getTime()
     const afterEndMs = new Date('2026-12-14T17:05:00+06:00').getTime()
 
-    expect(canPatientEnterCall(arrivedApt, beforeMs)).toBe(false)
-    expect(canDoctorEnterCall(arrivedApt, beforeMs)).toBe(false)
+    expect(canPatientEnterCall(arrivedApt, beforeMs)).toBe(true)
+    expect(canDoctorEnterCall(arrivedApt, beforeMs)).toBe(true)
     expect(canPatientEnterCall(arrivedApt, exactStartMs)).toBe(true)
     expect(canDoctorEnterCall(arrivedApt, exactStartMs)).toBe(true)
-    expect(canPatientEnterCall(arrivedApt, afterEndMs)).toBe(false)
+    expect(canPatientEnterCall(arrivedApt, afterEndMs)).toBe(true)
     expect(canDoctorEnterCall(arrivedApt, afterEndMs)).toBe(true)
+    expect(canPatientEnterCall({ ...arrivedApt, paymentStatus: 'PENDING' }, exactStartMs)).toBe(false)
 
     const inProgressApt = { ...arrivedApt, status: 'IN_PROGRESS' as const }
     expect(canPatientEnterCall(inProgressApt, afterEndMs)).toBe(true)
@@ -462,7 +465,7 @@ describe('Video Consultation Room (WebRTC + Jitsi Fallback & Portal Integration)
     expect(canPatientEnterCall(closedApt, afterEndMs)).toBe(false)
     expect(canDoctorEnterCall(closedApt, afterEndMs)).toBe(false)
 
-    // 2. DoctorDashboard & DoctorAppointments disable call button before scheduled time
+    // 2. DoctorDashboard keeps Consult Now enabled even for far-future appointments
     mockedUseApp.mockReturnValue({
       currentDoctor: {
         id: 'doc-1',
@@ -490,12 +493,13 @@ describe('Video Consultation Room (WebRTC + Jitsi Fallback & Portal Integration)
       </MemoryRouter>
     )
 
-    const futureDashBtns = screen.getAllByRole('button', { name: /Starts at 23:30/i })
-    expect(futureDashBtns.length).toBeGreaterThanOrEqual(2)
-    futureDashBtns.forEach((btn) => expect(btn).toBeDisabled())
+    expect(screen.queryByRole('button', { name: /Starts at/i })).not.toBeInTheDocument()
+    const futureDashBtns = screen.getAllByRole('button', { name: /Consult Now/i })
+    expect(futureDashBtns.length).toBeGreaterThanOrEqual(3)
+    futureDashBtns.forEach((btn) => expect(btn).toBeEnabled())
     unmount()
 
-    // 3. Once appointment time arrives, DoctorAppointments starts call via enterConsultationCall
+    // 3. DoctorAppointments starts call via enterConsultationCall
     const dhakaNow = new Date(Date.now() + 6 * 60 * 60 * 1000 - 5 * 60 * 1000)
     const dhakaDate = dhakaNow.toISOString().slice(0, 10)
     const dhakaTime = dhakaNow.toISOString().slice(11, 16)
@@ -534,7 +538,7 @@ describe('Video Consultation Room (WebRTC + Jitsi Fallback & Portal Integration)
       </MemoryRouter>
     )
 
-    const startCallBtn = screen.getByRole('button', { name: /Start Call/i })
+    const startCallBtn = screen.getByRole('button', { name: /Consult Now/i })
     expect(startCallBtn).toBeEnabled()
     fireEvent.click(startCallBtn)
 
@@ -742,8 +746,11 @@ describe('Video Consultation Room (WebRTC + Jitsi Fallback & Portal Integration)
     expect(screen.queryByText(/Meeting ID: meetdoc-rahim-9231/i)).toBeNull()
   })
 
-  it('restores Consult Now override before scheduled slot time and lets patients join early live calls', async () => {
+  it('restores Consult Now override before scheduled slot time and lets paid patients join anytime', async () => {
     const updateStatusMock = vi.fn().mockResolvedValue({ success: true })
+    const enterConsultationCallMock = vi
+      .fn()
+      .mockResolvedValue({ success: false, error: 'Appointment time has not arrived yet.' })
     const futureApt = makeApt({
       id: 'apt-consult-now-1',
       customId: 'APT-9240',
@@ -756,11 +763,10 @@ describe('Video Consultation Room (WebRTC + Jitsi Fallback & Portal Integration)
     expect(canDoctorConsultNow(futureApt)).toBe(true)
     expect(canDoctorConsultNow({ status: 'IN_PROGRESS', callClosed: true })).toBe(false)
 
-    // Before doctor starts, patient cannot join UPCOMING appointment early
     const beforeMs = new Date('2099-12-31T17:00:00+06:00').getTime()
-    expect(canPatientEnterCall(futureApt, beforeMs)).toBe(false)
-    // Once doctor launches Consult Now (IN_PROGRESS), paid patient can join live
+    expect(canPatientEnterCall(futureApt, beforeMs)).toBe(true)
     expect(canPatientEnterCall({ ...futureApt, status: 'IN_PROGRESS' }, beforeMs)).toBe(true)
+    expect(canPatientEnterCall({ ...futureApt, paymentStatus: 'PENDING' }, beforeMs)).toBe(false)
 
     mockedUseApp.mockReturnValue({
       currentDoctor: {
@@ -778,7 +784,7 @@ describe('Video Consultation Room (WebRTC + Jitsi Fallback & Portal Integration)
       patients: [],
       medicalRecords: [],
       updateAppointmentStatus: updateStatusMock,
-      enterConsultationCall: vi.fn().mockResolvedValue({ success: true }),
+      enterConsultationCall: enterConsultationCallMock,
     } as unknown as ReturnType<typeof useApp>)
 
     const { unmount } = render(
@@ -790,7 +796,7 @@ describe('Video Consultation Room (WebRTC + Jitsi Fallback & Portal Integration)
     )
 
     const consultNowBtns = screen.getAllByRole('button', { name: /Consult Now/i })
-    expect(consultNowBtns.length).toBeGreaterThanOrEqual(2)
+    expect(consultNowBtns.length).toBeGreaterThanOrEqual(3)
     expect(consultNowBtns[0]).toBeEnabled()
     fireEvent.click(consultNowBtns[0])
 

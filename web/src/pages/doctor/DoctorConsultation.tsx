@@ -16,7 +16,6 @@ import { useApp } from '../../context/AppContext'
 import { formatDisplayId } from '../../utils/displayId'
 import {
   canDoctorConsultNow,
-  canDoctorEnterCall,
   startDoctorConsultationSession,
 } from '../../utils/callEligibility'
 import type { Appointment, MedicalRecordItem, PatientProfile } from '../../types/models'
@@ -80,16 +79,7 @@ const DoctorConsultationWorkspace = ({
   uploadCallScreenshot,
   getMedicalRecordDownloadUrl,
 }: WorkspaceProps) => {
-  const [nowMs, setNowMs] = useState<number>(() => Date.now())
-  useEffect(() => {
-    const id = window.setInterval(() => setNowMs(Date.now()), 1000)
-    return () => window.clearInterval(id)
-  }, [])
-
-  const canEnterScheduledVideo = canDoctorEnterCall(activeApt, nowMs)
-  const canImmediateOverride =
-    canDoctorConsultNow(activeApt) && (activeApt.status === 'IN_PROGRESS' || autoStart)
-  const canEnterVideo = canEnterScheduledVideo || canImmediateOverride
+  const canEnterVideo = canDoctorConsultNow(activeApt)
   const [isCallOpen, setIsCallOpen] = useState<boolean>(
     canEnterVideo && (activeApt.status === 'IN_PROGRESS' || autoStart)
   )
@@ -131,12 +121,12 @@ const DoctorConsultationWorkspace = ({
     [medicalRecords, activeApt.patientId]
   )
 
-  const handleStartVideoCall = async (immediate = false) => {
-    if (!immediate && !canEnterVideo) {
+  const handleStartVideoCall = async () => {
+    if (!canEnterVideo) {
       setSaveFeedback(
         activeApt.callClosed
           ? 'Video consultation ended after both participants exited and cannot be re-entered.'
-          : `Consultation call can only be started once the appointment time (${activeApt.time}) arrives.`
+          : 'Consultation is no longer active.'
       )
       return
     }
@@ -149,7 +139,7 @@ const DoctorConsultationWorkspace = ({
 
     const res = await startDoctorConsultationSession({
       apt: activeApt,
-      immediate: immediate || canImmediateOverride,
+      immediate: true,
       enterConsultationCall,
       updateAppointmentStatus,
     })
@@ -168,7 +158,7 @@ const DoctorConsultationWorkspace = ({
     enteredCallRef.current = true
     void startDoctorConsultationSession({
       apt: activeApt,
-      immediate: canImmediateOverride,
+      immediate: true,
       enterConsultationCall,
       updateAppointmentStatus,
     }).then((res) => {
@@ -178,7 +168,6 @@ const DoctorConsultationWorkspace = ({
     })
   }, [
     canEnterVideo,
-    canImmediateOverride,
     isCallOpen,
     activeApt,
     enterConsultationCall,
@@ -360,44 +349,28 @@ const DoctorConsultationWorkspace = ({
           )}
 
           {!isCompleted && !isCallOpen && (
-            <>
-              <button
-                type="button"
-                className={`btn ${canEnterVideo ? 'btn-primary' : 'btn-secondary'} btn-sm`}
-                onClick={() => void handleStartVideoCall(false)}
-                disabled={!canEnterVideo || startingCall}
-                title={
-                  canEnterVideo
-                    ? 'Start video consultation'
-                    : activeApt.callClosed
-                      ? 'Video call ended after both participants exited'
-                      : `Available once appointment time (${activeApt.time}) arrives`
-                }
-              >
-                <VideoIcon size={15} />
-                <span>
-                  {startingCall
-                    ? 'Starting...'
-                    : activeApt.callClosed
-                      ? 'Call Ended'
-                      : !canEnterVideo
-                        ? `Starts at ${activeApt.time}`
-                        : 'Start Video Call'}
-                </span>
-              </button>
-              {!canEnterVideo && canDoctorConsultNow(activeApt) && (
-                <button
-                  type="button"
-                  className="btn btn-primary btn-sm"
-                  onClick={() => void handleStartVideoCall(true)}
-                  disabled={startingCall}
-                  title="Start consultation immediately regardless of scheduled slot time"
-                >
-                  <VideoIcon size={15} />
-                  <span>{startingCall ? 'Starting...' : 'Consult Now'}</span>
-                </button>
-              )}
-            </>
+            <button
+              type="button"
+              className={`btn ${canEnterVideo ? 'btn-primary' : 'btn-secondary'} btn-sm`}
+              onClick={() => void handleStartVideoCall()}
+              disabled={!canEnterVideo || startingCall}
+              title={
+                canEnterVideo
+                  ? 'Start video consultation immediately regardless of scheduled slot time'
+                  : activeApt.callClosed
+                    ? 'Video call ended after both participants exited'
+                    : 'Consultation is no longer active'
+              }
+            >
+              <VideoIcon size={15} />
+              <span>
+                {startingCall
+                  ? 'Starting...'
+                  : activeApt.callClosed
+                    ? 'Call Ended'
+                    : 'Start Video Call'}
+              </span>
+            </button>
           )}
 
           <button
@@ -496,18 +469,12 @@ const DoctorConsultationWorkspace = ({
             <div className="dashboard-card" style={{ padding: '2rem', textAlign: 'center' }}>
               <VideoIcon size={32} className="text-teal" />
               <h3 style={{ margin: '10px 0 6px', fontSize: '1.05rem' }}>
-                {activeApt.callClosed
-                  ? 'Video Call Ended'
-                  : !canEnterVideo
-                    ? `Consultation Unlocks at ${activeApt.time}`
-                    : 'Video Room Ready'}
+                {activeApt.callClosed ? 'Video Call Ended' : 'Video Room Ready'}
               </h3>
               <p style={{ margin: '0 0 12px', fontSize: '0.84rem', color: 'var(--color-text-muted)' }}>
                 {activeApt.callClosed
                   ? 'Both doctor and patient have exited this consultation. Re-entry is disabled.'
-                  : !canEnterVideo
-                    ? `The Jitsi video call can only be opened when the prescribed appointment time (${activeApt.date} at ${activeApt.time}) arrives.`
-                    : 'Click "Start Video Call" above to launch the live Jitsi room.'}
+                  : 'Click "Start Video Call" above to launch the live Jitsi room.'}
               </p>
             </div>
           )}
