@@ -47,6 +47,7 @@ import { AdminCallRecords } from './pages/admin/AdminCallRecords'
 import { AdminReports } from './pages/admin/AdminReports'
 
 import { ScrollToTop } from './components/ScrollToTop'
+import { VoiceCommandWidget } from './components/VoiceCommandWidget'
 import './App.css'
 import './dashboard.css'
 
@@ -138,6 +139,7 @@ function App() {
               {/* Fallback route */}
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
+            <VoiceCommandWidget />
           </BrowserRouter>
         </AppProvider>
       </LanguageProvider>

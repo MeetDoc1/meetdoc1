@@ -9,6 +9,7 @@ import {
   ShieldCheckIcon,
 } from '../Icons'
 import { BkashBirdMark, BkashLogo } from './BkashLogo'
+import { BkashSandboxHelper } from './BkashSandboxHelper'
 import type { BkashPaymentPurpose } from '../../lib/paymentGateway'
 
 export type BkashPopupSessionState =
@@ -158,27 +159,21 @@ export const BkashPopupCheckoutModal = ({
                     ? 'বিকাশ পপ-আপ উইন্ডো খোলা হয়েছে'
                     : 'bKash Checkout Popup Open'}
                 </h3>
-                <p style={{ margin: '6px 0 0', fontSize: '0.86rem', color: 'var(--color-text-muted)', lineHeight: 1.5 }}>
+                <p style={{ margin: '6px 0 0', fontSize: '0.84rem', color: 'var(--color-text-muted)', lineHeight: 1.45 }}>
                   {session.popupBlocked ? (
                     <>
-                      Your browser blocked the automatic popup window. Click the button below to complete{' '}
-                      <strong>৳{session.amount}</strong> with bKash.
+                      Popup blocked — tap below to pay <strong>৳{session.amount}</strong>.
                     </>
                   ) : (
                     <>
-                      Complete your <strong>৳{session.amount}</strong> payment for{' '}
-                      <strong>{session.doctorName}</strong> in the bKash popup window. If cancelled or closed, this slot stays held for{' '}
-                      <strong>30 minutes</strong>.
+                      Complete <strong>৳{session.amount}</strong> for <strong>{session.doctorName}</strong> in the popup.
                     </>
                   )}
                 </p>
               </div>
 
-              <div className="bkash-status-banner" style={{ width: '100%', textAlign: 'left', fontSize: '0.78rem' }}>
-                <div>
-                  <strong>Sandbox Test Wallet:</strong> <code>01929918378</code> · OTP{' '}
-                  <code>123456</code> · PIN <code>12121</code>
-                </div>
+              <div style={{ width: '100%' }}>
+                <BkashSandboxHelper language={language} />
               </div>
 
               <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', width: '100%' }}>
@@ -192,7 +187,7 @@ export const BkashPopupCheckoutModal = ({
                   <span>
                     {session.popupBlocked
                       ? `Open bKash Popup (৳${session.amount})`
-                      : 'Focus bKash Popup Window'}
+                      : 'Focus Popup'}
                   </span>
                 </button>
 
@@ -203,7 +198,7 @@ export const BkashPopupCheckoutModal = ({
                   onClick={() => void handleManualSync()}
                   style={{ minHeight: '40px', fontSize: '0.82rem' }}
                 >
-                  <span>{checking ? 'Checking Supabase...' : 'Refresh Payment Status'}</span>
+                  <span>{checking ? 'Checking...' : 'Refresh Status'}</span>
                 </button>
               </div>
             </div>
@@ -225,13 +220,12 @@ export const BkashPopupCheckoutModal = ({
               >
                 <CheckCircleIcon size={28} />
               </div>
-              <h3 style={{ margin: 0, fontSize: '1.2rem', fontWeight: 800, color: 'var(--color-text-title)' }}>
-                {language === 'bn' ? 'বিকাশ পেমেন্ট সফল হয়েছে' : 'bKash Payment Confirmed'}
+              <h3 style={{ margin: 0, fontSize: '1.16rem', fontWeight: 800, color: 'var(--color-text-title)' }}>
+                {language === 'bn' ? 'পেমেন্ট সফল হয়েছে' : 'Payment Confirmed'}
               </h3>
-              <p style={{ margin: 0, fontSize: '0.86rem', color: 'var(--color-text-body)', lineHeight: 1.5 }}>
-                Your <strong>৳{session.amount}</strong> payment for{' '}
-                <strong>{session.doctorName}</strong>
-                {session.trxID ? ` (TrxID: ${session.trxID})` : ''} has been verified and confirmed.
+              <p style={{ margin: 0, fontSize: '0.85rem', color: 'var(--color-text-body)', lineHeight: 1.45 }}>
+                <strong>৳{session.amount}</strong> • <strong>{session.doctorName}</strong>
+                {session.trxID ? ` • TrxID ${session.trxID}` : ''}
               </p>
               <div style={{ display: 'flex', gap: '8px', width: '100%', marginTop: '6px' }}>
                 <Link
@@ -266,22 +260,22 @@ export const BkashPopupCheckoutModal = ({
               >
                 {session.phase === 'cancelled' ? <ClockIcon size={28} /> : <AlertCircleIcon size={28} />}
               </div>
-              <h3 style={{ margin: 0, fontSize: '1.16rem', fontWeight: 800, color: 'var(--color-text-title)' }}>
+              <h3 style={{ margin: 0, fontSize: '1.14rem', fontWeight: 800, color: 'var(--color-text-title)' }}>
                 {session.phase === 'cancelled'
-                  ? 'bKash Payment Cancelled — Held for 30 Minutes'
-                  : 'Payment Incomplete — Held for 30 Minutes'}
+                  ? 'Payment Cancelled'
+                  : 'Payment Incomplete'}
               </h3>
-              <p style={{ margin: 0, fontSize: '0.85rem', color: 'var(--color-text-body)', lineHeight: 1.55 }}>
+              <p style={{ margin: 0, fontSize: '0.83rem', color: 'var(--color-text-body)', lineHeight: 1.45 }}>
                 {session.message}
               </p>
               <div
                 style={{
                   width: '100%',
-                  padding: '10px 12px',
-                  borderRadius: '11px',
+                  padding: '9px 12px',
+                  borderRadius: '10px',
                   background: 'var(--color-primary-light)',
                   border: '1px solid var(--color-primary-border)',
-                  fontSize: '0.78rem',
+                  fontSize: '0.76rem',
                   color: 'var(--color-text-body)',
                   display: 'flex',
                   alignItems: 'center',
@@ -289,10 +283,9 @@ export const BkashPopupCheckoutModal = ({
                   textAlign: 'left',
                 }}
               >
-                <ShieldCheckIcon size={16} style={{ flexShrink: 0, color: 'var(--color-primary)' }} />
+                <ShieldCheckIcon size={15} style={{ flexShrink: 0, color: 'var(--color-primary)' }} />
                 <span>
-                  This appointment remains visible in <strong>Patient Overview</strong> &{' '}
-                  <strong>My Appointments</strong> for <strong>30 minutes</strong> so you can retry payment anytime.
+                  Held for <strong>30 min</strong> in <strong>Overview</strong> & <strong>My Appointments</strong>.
                 </span>
               </div>
 

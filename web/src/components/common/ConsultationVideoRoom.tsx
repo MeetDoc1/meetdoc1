@@ -108,7 +108,7 @@ export const ConsultationVideoRoom = ({
   const localVideoRef = useRef<HTMLVideoElement | null>(null)
   const remoteVideoRef = useRef<HTMLVideoElement | null>(null)
   const chatEndRef = useRef<HTMLDivElement | null>(null)
-  const sessionMountedAtRef = useRef<number>(Date.now())
+  const sessionMountedAtRef = useRef<number>(0)
   const captureStateRef = useRef({
     engine,
     doctorPresent,
@@ -122,19 +122,24 @@ export const ConsultationVideoRoom = ({
     onCaptureScreenshot,
     callState: call.callState,
   })
-  captureStateRef.current = {
-    engine,
-    doctorPresent,
-    patientPresent,
-    callStartedAt,
-    localRole,
-    localName,
-    remoteDisplayName,
-    meetingRoomId,
-    appointmentRef,
-    onCaptureScreenshot,
-    callState: call.callState,
-  }
+  useEffect(() => {
+    if (!sessionMountedAtRef.current) {
+      sessionMountedAtRef.current = Date.now()
+    }
+    captureStateRef.current = {
+      engine,
+      doctorPresent,
+      patientPresent,
+      callStartedAt,
+      localRole,
+      localName,
+      remoteDisplayName,
+      meetingRoomId,
+      appointmentRef,
+      onCaptureScreenshot,
+      callState: call.callState,
+    }
+  })
 
   useEffect(() => {
     const el = localVideoRef.current

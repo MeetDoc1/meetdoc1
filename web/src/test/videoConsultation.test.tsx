@@ -13,10 +13,12 @@ import { PatientAppointments } from '../pages/patient/PatientAppointments'
 import { PatientDashboard } from '../pages/patient/PatientDashboard'
 import { AdminCallRecords } from '../pages/admin/AdminCallRecords'
 import {
+  canDoctorConsultNow,
   canDoctorEnterCall,
   canPatientEnterCall,
   resolveEffectiveAppointmentStatus,
 } from '../utils/callEligibility'
+import { isTransientFetchError, runQueryWithRetry } from '../utils/supabaseQueryRetry'
 import {
   describePresentParticipants,
   formatElapsedSeconds,
@@ -738,5 +740,112 @@ describe('Video Consultation Room (WebRTC + Jitsi Fallback & Portal Integration)
     fireEvent.change(screen.getByLabelText(/Filter by date/i), { target: { value: '2026-12-13' } })
     expect(screen.getByText(/Meeting ID: meetdoc-other-5500/i)).toBeInTheDocument()
     expect(screen.queryByText(/Meeting ID: meetdoc-rahim-9231/i)).toBeNull()
+  })
+
+  it('restores Consult Now override before scheduled slot time and lets patients join early live calls', async () => {
+    const updateStatusMock = vi.fn().mockResolvedValue({ success: true })
+    const futureApt = makeApt({
+      id: 'apt-consult-now-1',
+      customId: 'APT-9240',
+      date: '2099-12-31',
+      time: '23:30',
+      status: 'UPCOMING',
+      meetingRoomId: 'meetdoc-apt-9240',
+    })
+
+    expect(canDoctorConsultNow(futureApt)).toBe(true)
+    expect(canDoctorConsultNow({ status: 'IN_PROGRESS', callClosed: true })).toBe(false)
+
+    // Before doctor starts, patient cannot join UPCOMING appointment early
+    const beforeMs = new Date('2099-12-31T17:00:00+06:00').getTime()
+    expect(canPatientEnterCall(futureApt, beforeMs)).toBe(false)
+    // Once doctor launches Consult Now (IN_PROGRESS), paid patient can join live
+    expect(canPatientEnterCall({ ...futureApt, status: 'IN_PROGRESS' }, beforeMs)).toBe(true)
+
+    mockedUseApp.mockReturnValue({
+      currentDoctor: {
+        id: 'doc-1',
+        name: 'Dr. Nadia Islam',
+        nameBn: 'ডা. নাদিয়া ইসলাম',
+        specialty: 'Cardiology',
+        specialtyBn: 'কার্ডিওলজি',
+        availableSlots: ['10:00 AM', '11:30 PM'],
+      },
+      appointments: [futureApt],
+      blackoutDates: [],
+      schedule: [],
+      transactions: [],
+      patients: [],
+      medicalRecords: [],
+      updateAppointmentStatus: updateStatusMock,
+      enterConsultationCall: vi.fn().mockResolvedValue({ success: true }),
+    } as unknown as ReturnType<typeof useApp>)
+
+    const { unmount } = render(
+      <MemoryRouter>
+        <LanguageProvider>
+          <DoctorDashboard />
+        </LanguageProvider>
+      </MemoryRouter>
+    )
+
+    const consultNowBtns = screen.getAllByRole('button', { name: /Consult Now/i })
+    expect(consultNowBtns.length).toBeGreaterThanOrEqual(2)
+    expect(consultNowBtns[0]).toBeEnabled()
+    fireEvent.click(consultNowBtns[0])
+
+    await waitFor(() => {
+      expect(updateStatusMock).toHaveBeenCalledWith('apt-consult-now-1', 'IN_PROGRESS')
+    })
+    unmount()
+
+    render(
+      <MemoryRouter>
+        <LanguageProvider>
+          <DoctorAppointments />
+        </LanguageProvider>
+      </MemoryRouter>
+    )
+
+    const aptConsultBtn = screen.getByRole('button', { name: /Consult Now/i })
+    expect(aptConsultBtn).toBeEnabled()
+    fireEvent.click(aptConsultBtn)
+
+    await waitFor(() => {
+      expect(updateStatusMock).toHaveBeenCalledTimes(2)
+    })
+  })
+
+  it('retries transient TypeError Failed to fetch errors while failing fast on auth errors', async () => {
+    expect(isTransientFetchError('TypeError: Failed to fetch')).toBe(true)
+    expect(isTransientFetchError('permission denied for table doctors')).toBe(false)
+
+    let attempts = 0
+    const recovered = await runQueryWithRetry(
+      async () => {
+        attempts += 1
+        if (attempts < 3) {
+          return { data: null, error: { message: 'TypeError: Failed to fetch' } }
+        }
+        return { data: [{ id: 'doc-1' }], error: null }
+      },
+      2,
+      1
+    )
+    expect(attempts).toBe(3)
+    expect(recovered.error).toBeNull()
+    expect(recovered.data).toEqual([{ id: 'doc-1' }])
+
+    let authAttempts = 0
+    const denied = await runQueryWithRetry(
+      async () => {
+        authAttempts += 1
+        return { data: null, error: { message: 'JWT expired' } }
+      },
+      2,
+      1
+    )
+    expect(authAttempts).toBe(1)
+    expect(denied.error?.message).toBe('JWT expired')
   })
 })

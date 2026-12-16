@@ -22,7 +22,16 @@ export const DoctorsPage = () => {
   const [searchParams, setSearchParams] = useSearchParams()
 
   const selectedSpecialty = searchParams.get('specialty') || 'all'
-  const [searchTerm, setSearchTerm] = useState('')
+  const searchTerm = searchParams.get('q') || ''
+  const setSearchTerm = (val: string) => {
+    const newParams = new URLSearchParams(searchParams)
+    if (val) {
+      newParams.set('q', val)
+    } else {
+      newParams.delete('q')
+    }
+    setSearchParams(newParams, { replace: true })
+  }
   const [selectedAvailability, setSelectedAvailability] = useState<'all' | 'today' | 'online'>('all')
   const [selectedGender, setSelectedGender] = useState<'all' | 'female' | 'male'>('all')
   const [bookingDoctor, setBookingDoctor] = useState<Doctor | null>(null)

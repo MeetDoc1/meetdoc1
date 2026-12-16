@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../../state/app_state_provider.dart';
 import '../../core/localization/app_translations.dart';
+import '../../core/voice/voice_command_models.dart';
+import '../../core/voice/voice_navigation_bus.dart';
 import '../../shared/widgets/brand_logo.dart';
 import 'screens/patient_home_tab.dart';
 import 'screens/doctor_directory_tab.dart';
@@ -21,6 +23,73 @@ class PatientShell extends StatefulWidget {
 class _PatientShellState extends State<PatientShell> {
   int _currentIndex = 0;
   String? _preselectedSpecialty;
+  String? _preselectedQuery;
+  String? _pendingAiPrompt;
+
+  @override
+  void initState() {
+    super.initState();
+    VoiceNavigationBus.instance.registerHandler(_handleVoiceCommand);
+  }
+
+  @override
+  void dispose() {
+    VoiceNavigationBus.instance.unregisterHandler(_handleVoiceCommand);
+    super.dispose();
+  }
+
+  void _handleVoiceCommand(VoiceCommandResult result) {
+    if (!mounted) return;
+    final state = AppStateProvider.of(context);
+
+    if (result.action == 'find_doctors') {
+      setState(() {
+        _currentIndex = 1;
+        _preselectedSpecialty = result.params.specialty;
+        _preselectedQuery = result.params.query;
+      });
+      return;
+    }
+
+    if (result.action == 'ask_ai') {
+      setState(() {
+        _currentIndex = 3;
+        _pendingAiPrompt = result.params.prompt;
+      });
+      return;
+    }
+
+    if (result.action == 'navigate') {
+      switch (result.target) {
+        case 'dashboard':
+          setState(() => _currentIndex = 0);
+          break;
+        case 'find_doctors':
+          setState(() => _currentIndex = 1);
+          break;
+        case 'appointments':
+          setState(() => _currentIndex = 2);
+          break;
+        case 'ai_assistant':
+          setState(() => _currentIndex = 3);
+          break;
+        case 'medical_records':
+          setState(() => _currentIndex = 4);
+          break;
+        case 'profile':
+          setState(() => _currentIndex = 5);
+          break;
+        case 'notifications':
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => PatientNotificationsScreen(state: state),
+            ),
+          );
+          break;
+      }
+    }
+  }
 
   void _handleTabChange(int index, [String? specialty]) {
     setState(() {
@@ -41,10 +110,17 @@ class _PatientShellState extends State<PatientShell> {
       DoctorDirectoryTab(
         state: state,
         initialSpecialty: _preselectedSpecialty,
+        initialQuery: _preselectedQuery,
         onSpecialtyCleared: () => setState(() => _preselectedSpecialty = null),
+        onQueryCleared: () => setState(() => _preselectedQuery = null),
       ),
       PatientAppointmentsTab(state: state),
-      AiAssistantTab(state: state, onTabChange: _handleTabChange),
+      AiAssistantTab(
+        state: state,
+        onTabChange: _handleTabChange,
+        initialPrompt: _pendingAiPrompt,
+        onPromptConsumed: () => setState(() => _pendingAiPrompt = null),
+      ),
       MedicalRecordsTab(state: state),
       PatientProfileTab(state: state),
     ];

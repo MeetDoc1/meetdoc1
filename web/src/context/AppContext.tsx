@@ -64,6 +64,7 @@ import {
   describePresentParticipants,
   getClinicDateIso as getClinicScreenshotDateIso,
 } from '../utils/callScreenshot'
+import { isTransientFetchError, runQueryWithRetry } from '../utils/supabaseQueryRetry'
 import { initiatePayment } from '../lib/paymentGateway'
 import { dispatchDoctorDecisionEmailNotification } from '../lib/notificationsClient'
 import {
@@ -315,6 +316,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [authUser, setAuthUser] = useState<AuthUserProfile | null>(null)
   const [authLoading, setAuthLoading] = useState<boolean>(isSupabaseConfigured)
   const resolvedUserIdRef = useRef<string | null>(null)
+  const signInAttemptInFlightRef = useRef<boolean>(false)
   const lastFocusSyncRef = useRef<number>(0)
   const lastReminderCheckRef = useRef<number>(0)
   const [dataLoading, setDataLoading] = useState<boolean>(false)
@@ -362,7 +364,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
 
       const [appRes, notifRes] = await Promise.all([
-        supabase.from('doctor_applications').select('*').eq('user_id', userId).maybeSingle(),
+        runQueryWithRetry(
+          () => supabase.from('doctor_applications').select('*').eq('user_id', userId).maybeSingle(),
+          1
+        ),
         supabase
           .from('notifications')
           .select('*')
@@ -403,7 +408,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const pendingOAuthIntent = consumeOAuthRegistrationIntent()
 
       const [profRes, appState] = await Promise.all([
-        supabase.from('profiles').select('*').eq('id', activeSession.user.id).maybeSingle(),
+        runQueryWithRetry(
+          () => supabase.from('profiles').select('*').eq('id', activeSession.user.id).maybeSingle(),
+          2
+        ),
         loadApplicantStateForUser(activeSession.user.id),
       ])
 
@@ -427,47 +435,33 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         | string
         | undefined
 
+      const persistSignupIntent = async (intent: 'patient' | 'doctor') => {
+        currentSignupIntent = intent
+        try {
+          const { data: updated } = await supabase.auth.updateUser({
+            data: { signup_intent: intent },
+          })
+          if (updated.user) {
+            activeSession = { ...activeSession, user: updated.user }
+          }
+        } catch {
+          // Best-effort metadata sync; never block sign-in if updateUser fails transiently
+        }
+      }
+
       // Permanently bind Google registration role in Supabase Auth user_metadata
       if (mapped.role !== 'doctor' && mapped.role !== 'admin') {
         if (Boolean(appState) || currentSignupIntent === 'doctor') {
           if (currentSignupIntent !== 'doctor') {
-            currentSignupIntent = 'doctor'
-            const { data: updated } = await supabase.auth.updateUser({
-              data: { signup_intent: 'doctor' },
-            })
-            if (updated.user) {
-              activeSession = { ...activeSession, user: updated.user }
-            }
+            await persistSignupIntent('doctor')
           }
         } else if (pendingOAuthIntent === 'doctor' && currentSignupIntent !== 'patient') {
           const { count: existingPatientApts } = await supabase
             .from('appointments')
             .select('id', { count: 'exact', head: true })
-          if ((existingPatientApts ?? 0) === 0) {
-            currentSignupIntent = 'doctor'
-            const { data: updated } = await supabase.auth.updateUser({
-              data: { signup_intent: 'doctor' },
-            })
-            if (updated.user) {
-              activeSession = { ...activeSession, user: updated.user }
-            }
-          } else {
-            currentSignupIntent = 'patient'
-            const { data: updated } = await supabase.auth.updateUser({
-              data: { signup_intent: 'patient' },
-            })
-            if (updated.user) {
-              activeSession = { ...activeSession, user: updated.user }
-            }
-          }
+          await persistSignupIntent((existingPatientApts ?? 0) === 0 ? 'doctor' : 'patient')
         } else if (currentSignupIntent !== 'patient') {
-          currentSignupIntent = 'patient'
-          const { data: updated } = await supabase.auth.updateUser({
-            data: { signup_intent: 'patient' },
-          })
-          if (updated.user) {
-            activeSession = { ...activeSession, user: updated.user }
-          }
+          await persistSignupIntent('patient')
         }
       }
 
@@ -514,13 +508,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
         // 2. Doctors:
         //    - Unauthenticated: use safe RPC get_public_doctors() (no email/phone PII)
-        //    - Authenticated: query doctors joined with profiles (RLS filters appropriately)
+        //    - Authenticated: query doctors joined with profiles, retrying transient network drops
+        //      and falling back to get_public_doctors() if the joined query drops transiently.
         const doctorsPromise = activeProfile
-          ? supabase
-            .from('doctors')
-            .select('*, profiles(id, full_name, full_name_bn, email, phone, avatar_url, age)')
-            .order('rating', { ascending: false })
-          : supabase.rpc('get_public_doctors')
+          ? runQueryWithRetry(
+              () =>
+                supabase
+                  .from('doctors')
+                  .select('*, profiles(id, full_name, full_name_bn, email, phone, avatar_url, age)')
+                  .order('rating', { ascending: false }),
+              2
+            )
+          : runQueryWithRetry(() => supabase.rpc('get_public_doctors'), 2)
 
         // 3. Doctor schedules & blackout dates
         const schedulesPromise = supabase.from('doctor_schedules').select('*')
@@ -556,7 +555,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             setDoctors((docRes.data as DbPublicDoctorRow[]).map(mapPublicDoctor))
           }
         } else if (docRes.error) {
-          setDataError(`Doctors query error: ${docRes.error.message}`)
+          if (activeProfile && isTransientFetchError(docRes.error.message)) {
+            const fallbackRes = await runQueryWithRetry(
+              () => supabase.rpc('get_public_doctors'),
+              1
+            )
+            if (fallbackRes.data) {
+              setDoctors((fallbackRes.data as DbPublicDoctorRow[]).map(mapPublicDoctor))
+            } else {
+              setDataError(`Doctors query error: ${docRes.error.message}`)
+            }
+          } else {
+            setDataError(`Doctors query error: ${docRes.error.message}`)
+          }
         }
 
         if (schedRes.data) {
@@ -604,19 +615,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           doctorAppsRes,
           callScreenshotsRes,
         ] = await Promise.all([
-          supabase
-            .from('patients')
-            .select(
-              '*, profiles(id, full_name, full_name_bn, email, phone, avatar_url, age, account_status, preferred_language, created_at)'
-            )
-            .order('created_at', { ascending: false }),
-          supabase
-            .from('appointments')
-            .select(
-              '*, patients(id, custom_id, profiles(full_name, full_name_bn, phone)), doctors(id, custom_id, specialty, specialty_bn, profiles(full_name, full_name_bn))'
-            )
-            .order('appointment_date', { ascending: false })
-            .order('start_time', { ascending: true }),
+          runQueryWithRetry(
+            () =>
+              supabase
+                .from('patients')
+                .select(
+                  '*, profiles(id, full_name, full_name_bn, email, phone, avatar_url, age, account_status, preferred_language, created_at)'
+                )
+                .order('created_at', { ascending: false }),
+            1
+          ),
+          runQueryWithRetry(
+            () =>
+              supabase
+                .from('appointments')
+                .select(
+                  '*, patients(id, custom_id, profiles(full_name, full_name_bn, phone)), doctors(id, custom_id, specialty, specialty_bn, profiles(full_name, full_name_bn))'
+                )
+                .order('appointment_date', { ascending: false })
+                .order('start_time', { ascending: true }),
+            1
+          ),
           supabase
             .from('payments_and_refunds')
             .select('*, appointments(custom_id), patients(profiles(full_name)), doctors(profiles(full_name))')
@@ -798,12 +817,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     const init = async () => {
       setAuthLoading(true)
-      const { data } = await supabase.auth.getSession()
-      if (!isMounted) return
-      const { profile } = await synchronizeAuthSession(data.session)
-      if (!isMounted) return
-      await loadAllData(profile)
-      if (isMounted) setAuthLoading(false)
+      try {
+        const { data } = await supabase.auth.getSession()
+        if (!isMounted) return
+        const { profile } = await synchronizeAuthSession(data.session)
+        if (!isMounted) return
+        await loadAllData(profile)
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Unable to restore session.'
+        if (isMounted) setDataError(msg)
+      } finally {
+        if (isMounted) setAuthLoading(false)
+      }
     }
 
     void init()
@@ -816,11 +841,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       const nextUid = nextSession?.user?.id ?? null
 
-      // Tab switch / window refocus / token refresh for the ALREADY-authenticated user:
-      // Update token silently in place — NEVER toggle authLoading or unmount active pages!
+      // Tab switch / window refocus / token refresh / active explicit signIn():
+      // Update token silently in place — NEVER duplicate queries or freeze authLoading!
       if (
         event === 'TOKEN_REFRESHED' ||
         event === 'USER_UPDATED' ||
+        signInAttemptInFlightRef.current ||
         (nextUid !== null && nextUid === resolvedUserIdRef.current)
       ) {
         if (nextSession) {
@@ -841,14 +867,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return
       }
 
-      // Genuinely new login session (only on fresh login)
+      // Genuinely new login session (only on fresh external/OAuth login)
       resolvedUserIdRef.current = nextUid
       setAuthLoading(true)
       void (async () => {
-        const { profile } = await synchronizeAuthSession(nextSession)
-        if (!isMounted) return
-        await loadAllData(profile)
-        if (isMounted) setAuthLoading(false)
+        try {
+          const { profile } = await synchronizeAuthSession(nextSession)
+          if (!isMounted) return
+          await loadAllData(profile)
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : 'Unable to synchronize session.'
+          if (isMounted) setDataError(msg)
+        } finally {
+          if (isMounted) setAuthLoading(false)
+        }
       })()
     })
 
@@ -1063,78 +1095,103 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (emailIssue) {
       return { success: false, error: emailIssue }
     }
-    const { data, error } = await supabase.auth.signInWithPassword({
-      email: cleanEmail,
-      password,
-    })
-    if (error || !data.session) {
-      return {
-        success: false,
-        error: error?.message ? formatAuthErrorMessage(error.message) : 'Invalid credentials.',
+    signInAttemptInFlightRef.current = true
+    try {
+      const authRes = await runQueryWithRetry(
+        () =>
+          supabase.auth.signInWithPassword({
+            email: cleanEmail,
+            password,
+          }),
+        1
+      )
+      if (authRes.error || !authRes.data?.session) {
+        return {
+          success: false,
+          error: authRes.error?.message
+            ? formatAuthErrorMessage(authRes.error.message)
+            : 'Invalid credentials.',
+        }
       }
-    }
-    resolvedUserIdRef.current = data.session.user.id
+      const signedInSession = authRes.data.session
+      resolvedUserIdRef.current = signedInSession.user.id
 
-    const { data: rawProfile, error: profError } = await supabase
-      .from('profiles')
-      .select('*')
-      .eq('id', data.session.user.id)
-      .maybeSingle()
+      const { data: rawProfile, error: profError } = await runQueryWithRetry(
+        () =>
+          supabase
+            .from('profiles')
+            .select('*')
+            .eq('id', signedInSession.user.id)
+            .maybeSingle(),
+        2
+      )
 
-    if (profError || !rawProfile) {
-      return {
-        success: false,
-        error: profError?.message || 'Account authenticated, but no profile record was found in public.profiles.',
+      if (profError || !rawProfile) {
+        return {
+          success: false,
+          error:
+            profError?.message ||
+            'Account authenticated, but no profile record was found in public.profiles.',
+        }
       }
-    }
 
-    const profile = mapProfile(rawProfile as DbProfileRow)
-    if (profile.accountStatus === 'suspended') {
-      resolvedUserIdRef.current = null
-      await supabase.auth.signOut()
-      setSession(null)
-      setAuthUser(null)
-      return {
-        success: false,
-        error: 'Your account has been suspended by platform administration.',
+      const profile = mapProfile(rawProfile as DbProfileRow)
+      if (profile.accountStatus === 'suspended') {
+        resolvedUserIdRef.current = null
+        await supabase.auth.signOut().catch(() => undefined)
+        setSession(null)
+        setAuthUser(null)
+        return {
+          success: false,
+          error: 'Your account has been suspended by platform administration.',
+        }
       }
-    }
 
-    const appState = await loadApplicantStateForUser(profile.id)
-    const isDoctorPending =
-      profile.role !== 'doctor' &&
-      profile.role !== 'admin' &&
-      (Boolean(appState && appState.status !== 'APPROVED') ||
-        data.session.user.user_metadata?.signup_intent === 'doctor')
+      const appState = await loadApplicantStateForUser(profile.id)
+      const isDoctorPending =
+        profile.role !== 'doctor' &&
+        profile.role !== 'admin' &&
+        (Boolean(appState && appState.status !== 'APPROVED') ||
+          signedInSession.user.user_metadata?.signup_intent === 'doctor')
 
-    // Unapproved Doctor accounts (inactive OR registered as doctor) go exclusively to /doctor-onboarding
-    if (isDoctorPending) {
-      setSession(data.session)
-      setAuthUser(null)
-      return {
-        success: true,
-        needsDoctorOnboarding: true,
-        infoRequestedApplication:
-          appState?.status === 'INFO_REQUESTED' ? appState : undefined,
+      // Unapproved Doctor accounts (inactive OR registered as doctor) go exclusively to /doctor-onboarding
+      if (isDoctorPending) {
+        setDataError(null)
+        setSession(signedInSession)
+        setAuthUser(null)
+        setAuthLoading(false)
+        return {
+          success: true,
+          needsDoctorOnboarding: true,
+          infoRequestedApplication:
+            appState?.status === 'INFO_REQUESTED' ? appState : undefined,
+        }
       }
-    }
 
-    if (profile.accountStatus !== 'active') {
-      resolvedUserIdRef.current = null
-      await supabase.auth.signOut()
-      setSession(null)
-      setAuthUser(null)
-      return {
-        success: false,
-        error: 'Your account is currently inactive. Please contact platform administration.',
+      if (profile.accountStatus !== 'active') {
+        resolvedUserIdRef.current = null
+        await supabase.auth.signOut().catch(() => undefined)
+        setSession(null)
+        setAuthUser(null)
+        return {
+          success: false,
+          error: 'Your account is currently inactive. Please contact platform administration.',
+        }
       }
+
+      setDataError(null)
+      setSession(signedInSession)
+      setAuthUser(profile)
+      setAuthLoading(false)
+      void loadAllData(profile)
+
+      return { success: true, role: profile.role }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to sign in right now.'
+      return { success: false, error: formatAuthErrorMessage(msg) }
+    } finally {
+      signInAttemptInFlightRef.current = false
     }
-
-    setSession(data.session)
-    setAuthUser(profile)
-    await loadAllData(profile)
-
-    return { success: true, role: profile.role }
   }
 
   const signInWithGoogle = async (
@@ -1956,9 +2013,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return { success: false, error: 'Authenticated Supabase session required.' }
     }
     const capturedDate = getClinicScreenshotDateIso()
-    let storagePath: string | null = null
     try {
-      storagePath = await uploadCallScreenshotJpg({
+      const storagePath = await uploadCallScreenshotJpg({
         meetingRoomId: input.meetingRoomId,
         capturedDate,
         role: input.capturedByRole,

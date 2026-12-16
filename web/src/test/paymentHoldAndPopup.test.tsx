@@ -34,7 +34,7 @@ function makeApt(overrides: Partial<Appointment> = {}): Appointment {
     doctorNameBn: 'ডা. নাদিয়া ইসলাম',
     doctorSpecialty: 'Cardiology',
     doctorSpecialtyBn: 'হৃদরোগ',
-    date: '2026-12-10',
+    date: new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10),
     time: '10:00',
     durationMinutes: 20,
     consultationFee: 1000,
@@ -150,6 +150,12 @@ describe('30-Minute Payment Hold & bKash Popup Checkout Flows', () => {
       },
     } as unknown as ReturnType<typeof useApp>)
 
+    const writeTextMock = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: writeTextMock },
+      configurable: true,
+    })
+
     render(
       <LanguageProvider>
         <MemoryRouter>
@@ -185,6 +191,18 @@ describe('30-Minute Payment Hold & bKash Popup Checkout Flows', () => {
         </MemoryRouter>
       </LanguageProvider>
     )
+
+    const walletInput = screen.getByLabelText(/bKash Wallet Number/i) as HTMLInputElement
+    expect(walletInput.value).toBe('')
+    expect(await screen.findByText('01929918378')).toBeInTheDocument()
+    expect(screen.getByText('123456')).toBeInTheDocument()
+    expect(screen.getByText('12121')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /copy sandbox bkash number/i }))
+    await waitFor(() => {
+      expect(writeTextMock).toHaveBeenCalledWith('01929918378')
+    })
+    expect(walletInput.value).toBe('')
 
     fireEvent.change(screen.getByLabelText(/reason for visit/i), {
       target: { value: 'Follow-up heart checkup' },

@@ -77,7 +77,7 @@ test('createBkashCheckout grants token and returns paymentID + bkashURL', async 
     {
       amount: 800,
       payerReference: '01770618575',
-      callbackURL: 'https://meetdoc-live.vercel.app/payment/bkash/callback?appointmentId=apt-1',
+      callbackURL: 'https://meetdoc.websy.bd/payment/bkash/callback?appointmentId=apt-1',
       merchantInvoiceNumber: 'APT-9101',
     },
     mockFetch
@@ -248,7 +248,7 @@ test('sendDoctorDecisionEmail builds and sends APPROVED/INFO_REQUESTED/REJECTED 
     doctorName: 'Dr. Nadia Islam',
     decision: 'INFO_REQUESTED',
     message: 'Please upload the back side of your NID.',
-    appUrl: 'https://meetdoc-live.vercel.app',
+    appUrl: 'https://meetdoc.websy.bd',
   })
   assert.match(infoContent.subject, /Additional Certification/i)
   assert.match(infoContent.html, /back side of your NID/i)
@@ -299,9 +299,9 @@ test('payments app applies security headers and restricts cross-origin CORS', as
     assert.equal(evilRes.headers.get('access-control-allow-origin'), null)
 
     const goodRes = await fetch(`http://127.0.0.1:${port}/api/bkash/status`, {
-      headers: { Origin: 'https://meetdoc-live.vercel.app' },
+      headers: { Origin: 'https://meetdoc.websy.bd' },
     })
-    assert.equal(goodRes.headers.get('access-control-allow-origin'), 'https://meetdoc-live.vercel.app')
+    assert.equal(goodRes.headers.get('access-control-allow-origin'), 'https://meetdoc.websy.bd')
   } finally {
     server.close()
   }

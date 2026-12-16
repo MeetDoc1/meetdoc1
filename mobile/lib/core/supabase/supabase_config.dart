@@ -22,7 +22,7 @@ class SupabaseConfig {
 
   static const String paymentGatewayUrl = String.fromEnvironment(
     'PAYMENT_GATEWAY_URL',
-    defaultValue: 'https://meetdoc-live.vercel.app/api/bkash',
+    defaultValue: 'https://meetdoc.websy.bd/api/bkash',
   );
 
   static const String jitsiServerUrl = String.fromEnvironment(

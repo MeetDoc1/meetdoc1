@@ -151,7 +151,7 @@ export function useConsultationCall({
     ) {
       const insecureHint =
         typeof window !== 'undefined' && window.isSecureContext === false
-          ? 'Camera/microphone blocked on insecure HTTP URL. Use HTTPS (Vercel) or localhost, or switch to Jitsi Room.'
+          ? 'Camera/microphone blocked on insecure HTTP URL. Use HTTPS or localhost, or switch to Jitsi Room.'
           : 'Camera and microphone are unavailable in this browser context. Connected in chat & receive-only mode.'
       setMediaWarning(insecureHint)
       setCamOff(true)

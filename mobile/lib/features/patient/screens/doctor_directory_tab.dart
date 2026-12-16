@@ -10,13 +10,17 @@ import 'doctor_detail_screen.dart';
 class DoctorDirectoryTab extends StatefulWidget {
   final AppState state;
   final String? initialSpecialty;
+  final String? initialQuery;
   final VoidCallback? onSpecialtyCleared;
+  final VoidCallback? onQueryCleared;
 
   const DoctorDirectoryTab({
     super.key,
     required this.state,
     this.initialSpecialty,
+    this.initialQuery,
     this.onSpecialtyCleared,
+    this.onQueryCleared,
   });
 
   @override
@@ -33,6 +37,10 @@ class _DoctorDirectoryTabState extends State<DoctorDirectoryTab> {
   void initState() {
     super.initState();
     _selectedSpecialty = widget.initialSpecialty ?? 'All';
+    if (widget.initialQuery != null && widget.initialQuery!.isNotEmpty) {
+      _searchQuery = widget.initialQuery!;
+      _searchController.text = widget.initialQuery!;
+    }
     final tomorrow = DateTime.now().add(const Duration(days: 1));
     _selectedDateStr =
         '${tomorrow.year.toString().padLeft(4, '0')}-${tomorrow.month.toString().padLeft(2, '0')}-${tomorrow.day.toString().padLeft(2, '0')}';
@@ -45,6 +53,13 @@ class _DoctorDirectoryTabState extends State<DoctorDirectoryTab> {
         widget.initialSpecialty != oldWidget.initialSpecialty) {
       setState(() {
         _selectedSpecialty = widget.initialSpecialty!;
+      });
+    }
+    if (widget.initialQuery != null &&
+        widget.initialQuery != oldWidget.initialQuery) {
+      setState(() {
+        _searchQuery = widget.initialQuery!;
+        _searchController.text = widget.initialQuery!;
       });
     }
   }

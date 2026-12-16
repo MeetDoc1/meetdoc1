@@ -1,4 +1,5 @@
 import { postApiJson } from './apiConfig'
+import type { VoiceCommandResult, VoiceRole } from '../types/voice'
 
 export interface AskTriageRequestPayload {
   session_id: string
@@ -88,4 +89,39 @@ export function interpretMedicalRecordWithAi(
   payload: InterpretRecordRequestPayload
 ): Promise<InterpretRecordResponsePayload> {
   return postApiJson<InterpretRecordResponsePayload>('/interpret-record', payload)
+}
+
+export interface TranscribeAudioRequestPayload {
+  audio_base64: string
+  mime_type: string
+  language: 'en' | 'bn'
+  mode: 'command' | 'dictation'
+}
+
+export interface TranscribeAudioResponsePayload {
+  status: string
+  transcript: string
+  provider: string
+  model: string
+  language: string
+  mode: string
+}
+
+export interface VoiceCommandRequestPayload {
+  transcript: string
+  role: VoiceRole
+  language: 'en' | 'bn'
+  current_route?: string
+}
+
+export function transcribeVoiceAudioWithAi(
+  payload: TranscribeAudioRequestPayload
+): Promise<TranscribeAudioResponsePayload> {
+  return postApiJson<TranscribeAudioResponsePayload>('/transcribe', payload)
+}
+
+export function parseVoiceCommandWithAi(
+  payload: VoiceCommandRequestPayload
+): Promise<VoiceCommandResult> {
+  return postApiJson<VoiceCommandResult>('/voice-command', payload)
 }

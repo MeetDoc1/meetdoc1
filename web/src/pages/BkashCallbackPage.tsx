@@ -13,6 +13,7 @@ import {
   VideoIcon,
 } from '../components/Icons'
 import { BkashBirdMark, BkashLogo } from '../components/common/BkashLogo'
+import { BkashSandboxHelper } from '../components/common/BkashSandboxHelper'
 import {
   createBkashPaymentSession,
   executeBkashPaymentSession,
@@ -889,12 +890,7 @@ export const BkashCallbackPage = () => {
 
               <div className="bkash-pass-actions">
                 {viewState.kind === 'error' && (
-                  <div className="bkash-status-banner" style={{ textAlign: 'left', fontSize: '0.78rem' }}>
-                    <div>
-                      <strong>Sandbox Wallet Tip:</strong> Retry using the sandbox test wallet{' '}
-                      <code>01929918378</code> (OTP <code>123456</code> · PIN <code>12121</code>).
-                    </div>
-                  </div>
+                  <BkashSandboxHelper language={language} />
                 )}
 
                 {retryError && (
