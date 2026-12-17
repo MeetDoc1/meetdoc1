@@ -43,6 +43,7 @@ export const PatientAppointments = () => {
     heartbeatConsultationCall,
     leaveConsultationCall,
     uploadCallScreenshot,
+    uploadCallAudioRecording,
   } = useApp()
   const specialtyOptions = useMemo(() => resolveSpecialtyOptions(specialties), [specialties])
 
@@ -962,6 +963,24 @@ export const PatientAppointments = () => {
                     blob: payload.blob,
                   })
                 }
+              : undefined
+          }
+          onSaveAudioRecording={
+            uploadCallAudioRecording
+              ? async (payload) =>
+                  uploadCallAudioRecording({
+                    appointmentId: activeCallingApt.id,
+                    meetingRoomId: activeCallingApt.meetingRoomId,
+                    appointmentCustomId: activeCallingApt.customId,
+                    doctorName: activeCallingApt.doctorName,
+                    patientName: currentPatient?.name || activeCallingApt.patientName,
+                    recordedByRole: 'patient',
+                    durationSeconds: payload.durationSeconds,
+                    sizeBytes: payload.sizeBytes,
+                    bitrateBps: payload.bitrateBps,
+                    mimeType: payload.mimeType,
+                    blob: payload.blob,
+                  })
               : undefined
           }
           onHeartbeatCall={

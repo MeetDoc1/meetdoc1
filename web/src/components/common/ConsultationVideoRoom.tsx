@@ -22,6 +22,12 @@ import {
   getNextScreenshotDelayMs,
 } from '../../utils/callScreenshot'
 import {
+  CompactAudioRecorder,
+  isCompactAudioRecordingSupported,
+  type CompactAudioResult,
+} from '../../utils/compactAudioRecorder'
+import { formatFileSize } from '../../lib/storage'
+import {
   getDefaultVideoEngine,
   getJitsiDomain,
   getJitsiRoomUrl,
@@ -57,6 +63,7 @@ export interface ConsultationVideoRoomProps {
     patientPresent: boolean
     captureSource: string
   }) => Promise<unknown> | void
+  onSaveAudioRecording?: (payload: CompactAudioResult) => Promise<{ success?: boolean; error?: string } | void>
   onStartOrResume?: () => void
 }
 
@@ -88,6 +95,7 @@ export const ConsultationVideoRoom = ({
   onHeartbeatCall,
   onUnexpectedLeave,
   onCaptureScreenshot,
+  onSaveAudioRecording,
   onStartOrResume,
 }: ConsultationVideoRoomProps) => {
   const initialEngine = getDefaultVideoEngine()
@@ -104,6 +112,73 @@ export const ConsultationVideoRoom = ({
   const [isFullscreen, setIsFullscreen] = useState(false)
   const [chatOpen, setChatOpen] = useState(variant === 'modal' && showChatDrawer)
   const [chatInput, setChatInput] = useState('')
+  const [audioRecording, setAudioRecording] = useState(false)
+  const [audioSaving, setAudioSaving] = useState(false)
+  const [audioElapsedSec, setAudioElapsedSec] = useState(0)
+  const [audioApproxBytes, setAudioApproxBytes] = useState(0)
+  const [audioNotice, setAudioNotice] = useState<string | null>(null)
+  const audioRecorderRef = useRef<CompactAudioRecorder | null>(null)
+
+  useEffect(() => {
+    return () => {
+      audioRecorderRef.current?.cleanup()
+      audioRecorderRef.current = null
+    }
+  }, [])
+
+  const handleToggleAudioRecording = async () => {
+    if (audioSaving) return
+    if (audioRecording && audioRecorderRef.current) {
+      setAudioSaving(true)
+      setAudioNotice(null)
+      try {
+        const result = await audioRecorderRef.current.stop()
+        setAudioRecording(false)
+        setAudioElapsedSec(0)
+        setAudioApproxBytes(0)
+        if (onSaveAudioRecording) {
+          const saveRes = await onSaveAudioRecording(result)
+          if (saveRes && saveRes.success === false && saveRes.error) {
+            setAudioNotice(
+              `Recorded ${result.stats.compactLabel} (${result.stats.savingsPercent}% smaller than ${result.stats.wavLabel} WAV). Storage notice: ${saveRes.error}`
+            )
+          } else {
+            setAudioNotice(
+              `Saved compact Opus audio: ${result.stats.compactLabel} (${result.stats.savingsPercent}% smaller than ${result.stats.wavLabel} WAV • 7-day retention).`
+            )
+          }
+        } else {
+          setAudioNotice(
+            `Recorded compact Opus audio: ${result.stats.compactLabel} (${result.stats.savingsPercent}% smaller than ${result.stats.wavLabel} WAV).`
+          )
+        }
+      } catch (err) {
+        setAudioRecording(false)
+        setAudioNotice(err instanceof Error ? err.message : 'Unable to save compact audio recording.')
+      } finally {
+        setAudioSaving(false)
+      }
+      return
+    }
+
+    try {
+      setAudioNotice(null)
+      const recorder = new CompactAudioRecorder()
+      audioRecorderRef.current = recorder
+      await recorder.start({
+        localStream: call.localStream,
+        remoteStream: call.remoteStream,
+        onTick: (sec, bytes) => {
+          setAudioElapsedSec(sec)
+          setAudioApproxBytes(bytes)
+        },
+      })
+      setAudioRecording(true)
+    } catch (err) {
+      setAudioRecording(false)
+      setAudioNotice(err instanceof Error ? err.message : 'Microphone permission required for audio recording.')
+    }
+  }
 
   const localVideoRef = useRef<HTMLVideoElement | null>(null)
   const remoteVideoRef = useRef<HTMLVideoElement | null>(null)
@@ -336,6 +411,30 @@ export const ConsultationVideoRoom = ({
             <span>{call.hasTurnRelay ? 'Encrypted · Relay' : 'Encrypted'}</span>
           </span>
 
+          {isCompactAudioRecordingSupported() && (
+            <button
+              type="button"
+              className={`rtc-pill-btn ${audioRecording ? 'is-active' : ''}`}
+              disabled={audioSaving}
+              onClick={() => void handleToggleAudioRecording()}
+              title="Record ultra-compressed consultation audio (Opus 16 kbps mono, ~120 KB/min)"
+              style={
+                audioRecording
+                  ? { backgroundColor: '#dc2626', color: '#ffffff', borderColor: '#dc2626' }
+                  : undefined
+              }
+            >
+              {audioRecording ? <MicOffIcon size={12} /> : <MicIcon size={12} />}
+              <span>
+                {audioSaving
+                  ? 'Saving...'
+                  : audioRecording
+                  ? `Stop Rec (${Math.floor(audioElapsedSec / 60)}:${String(audioElapsedSec % 60).padStart(2, '0')} · ${formatFileSize(audioApproxBytes)})`
+                  : 'Record Audio (16kbps)'}
+              </span>
+            </button>
+          )}
+
           <button
             type="button"
             className={`rtc-pill-btn ${engine === 'jitsi' ? 'is-active' : ''}`}
@@ -393,6 +492,23 @@ export const ConsultationVideoRoom = ({
           )}
         </div>
       </div>
+
+      {audioNotice && (
+        <div
+          className="rtc-media-warning"
+          role="status"
+          style={{ backgroundColor: '#ecfdf5', color: '#065f46', borderBottom: '1px solid #a7f3d0' }}
+        >
+          <span>{audioNotice}</span>
+          <button
+            type="button"
+            className="rtc-retry-media-btn"
+            onClick={() => setAudioNotice(null)}
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
 
       {call.mediaWarning && engine === 'webrtc' && (
         <div className="rtc-media-warning" role="status">

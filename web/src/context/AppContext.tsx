@@ -17,6 +17,7 @@ import type {
   AuditLogItem,
   MedicalRecordItem,
   CallScreenshotRecord,
+  CallAudioRecord,
   DoctorApplicationItem,
   DoctorCredentialDocument,
 } from '../types/models'
@@ -59,6 +60,9 @@ import {
   uploadCallScreenshotJpg,
   createCallScreenshotSignedUrl,
   CALL_SCREENSHOTS_BUCKET,
+  uploadCallAudioBlob,
+  createCallAudioSignedUrl,
+  CALL_AUDIO_BUCKET,
 } from '../lib/storage'
 import {
   describePresentParticipants,
@@ -194,6 +198,7 @@ interface AppContextType {
   auditLogs: AuditLogItem[]
   medicalRecords: MedicalRecordItem[]
   callScreenshots: CallScreenshotRecord[]
+  callAudioRecordings?: CallAudioRecord[]
 
   // Availability lookup (privacy-safe RPC)
   getScheduleForDoctor: (doctorId: string) => DoctorScheduleDay[]
@@ -271,6 +276,21 @@ interface AppContextType {
   }) => Promise<ActionResult>
   getCallScreenshotUrl: (storagePath: string) => Promise<string | null>
   purgeExpiredCallScreenshots: () => Promise<number>
+  uploadCallAudioRecording?: (input: {
+    appointmentId: string
+    meetingRoomId: string
+    appointmentCustomId?: string
+    doctorName: string
+    patientName: string
+    recordedByRole: 'doctor' | 'patient'
+    durationSeconds: number
+    sizeBytes: number
+    bitrateBps: number
+    mimeType: string
+    blob: Blob
+  }) => Promise<ActionResult>
+  getCallAudioUrl?: (storagePath: string) => Promise<string | null>
+  purgeExpiredCallAudio?: () => Promise<number>
   saveClinicalNotes: (
     appointmentId: string,
     notes: string,
@@ -339,6 +359,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [auditLogs, setAuditLogs] = useState<AuditLogItem[]>([])
   const [medicalRecords, setMedicalRecords] = useState<MedicalRecordItem[]>([])
   const [callScreenshots, setCallScreenshots] = useState<CallScreenshotRecord[]>([])
+  const [callAudioRecordings, setCallAudioRecordings] = useState<CallAudioRecord[]>([])
 
   const clearPrivateCollections = useCallback(() => {
     setPatients([])
@@ -353,6 +374,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setAuditLogs([])
     setMedicalRecords([])
     setCallScreenshots([])
+    setCallAudioRecordings([])
   }, [])
 
   const loadApplicantStateForUser = useCallback(
@@ -614,6 +636,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           auditLogsRes,
           doctorAppsRes,
           callScreenshotsRes,
+          callAudioRes,
         ] = await Promise.all([
           runQueryWithRetry(
             () =>
@@ -678,6 +701,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 .order('captured_at', { ascending: false })
                 .limit(300)
             : Promise.resolve({ data: [] as DbCallScreenshotRow[], error: null }),
+          activeProfile.role === 'admin'
+            ? supabase
+                .from('call_audio_recordings')
+                .select('*')
+                .gt('expires_at', new Date().toISOString())
+                .order('recorded_at', { ascending: false })
+                .limit(200)
+            : Promise.resolve({ data: [] as Array<Record<string, unknown>>, error: null }),
         ])
 
         if (patientsRes.error) {
@@ -735,6 +766,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               capturedDate: cs.captured_date,
               capturedAt: cs.captured_at,
               expiresAt: cs.expires_at,
+            }))
+          )
+        }
+        if (callAudioRes && Array.isArray(callAudioRes.data) && !callAudioRes.error) {
+          setCallAudioRecordings(
+            (callAudioRes.data as Array<Record<string, unknown>>).map((row) => ({
+              id: String(row.id || ''),
+              appointmentId: String(row.appointment_id || ''),
+              meetingRoomId: String(row.meeting_room_id || ''),
+              appointmentCustomId: row.appointment_custom_id ? String(row.appointment_custom_id) : undefined,
+              doctorName: String(row.doctor_name || 'Doctor'),
+              patientName: String(row.patient_name || 'Patient'),
+              recordedByRole: row.recorded_by_role === 'patient' ? 'patient' : 'doctor',
+              durationSeconds: Number(row.duration_seconds || 0),
+              sizeBytes: Number(row.size_bytes || 0),
+              bitrateBps: Number(row.bitrate_bps || 16000),
+              mimeType: String(row.mime_type || 'audio/webm'),
+              storagePath: String(row.storage_path || ''),
+              recordedDate: String(row.recorded_date || ''),
+              recordedAt: String(row.recorded_at || ''),
+              expiresAt: String(row.expires_at || ''),
             }))
           )
         }
@@ -2102,6 +2154,119 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }, [authUser, refreshAllData])
 
+  const uploadCallAudioRecording = async (input: {
+    appointmentId: string
+    meetingRoomId: string
+    appointmentCustomId?: string
+    doctorName: string
+    patientName: string
+    recordedByRole: 'doctor' | 'patient'
+    durationSeconds: number
+    sizeBytes: number
+    bitrateBps: number
+    mimeType: string
+    blob: Blob
+  }): Promise<ActionResult> => {
+    const recordedDate = getClinicScreenshotDateIso()
+    const nowIso = new Date().toISOString()
+    const expiresIso = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString()
+
+    if (!isSupabaseConfigured || !authUser) {
+      const localUrl = typeof URL !== 'undefined' ? URL.createObjectURL(input.blob) : undefined
+      setCallAudioRecordings((prev) => [
+        {
+          id: `local-audio-${Date.now()}`,
+          appointmentId: input.appointmentId,
+          meetingRoomId: input.meetingRoomId,
+          appointmentCustomId: input.appointmentCustomId,
+          doctorName: input.doctorName,
+          patientName: input.patientName,
+          recordedByRole: input.recordedByRole,
+          durationSeconds: input.durationSeconds,
+          sizeBytes: input.sizeBytes,
+          bitrateBps: input.bitrateBps,
+          mimeType: input.mimeType,
+          storagePath: `local/${input.meetingRoomId}/${Date.now()}.webm`,
+          recordedDate,
+          recordedAt: nowIso,
+          expiresAt: expiresIso,
+          localPreviewUrl: localUrl,
+        },
+        ...prev,
+      ])
+      return { success: true }
+    }
+
+    try {
+      const storagePath = await uploadCallAudioBlob({
+        meetingRoomId: input.meetingRoomId,
+        recordedDate,
+        role: input.recordedByRole,
+        blob: input.blob,
+        mimeType: input.mimeType,
+      })
+      const { error } = await supabase.from('call_audio_recordings').insert({
+        appointment_id: input.appointmentId,
+        meeting_room_id: input.meetingRoomId,
+        appointment_custom_id: input.appointmentCustomId || null,
+        doctor_name: input.doctorName,
+        patient_name: input.patientName,
+        recorded_by_role: input.recordedByRole,
+        recorded_by_user_id: authUser.id,
+        duration_seconds: Math.max(1, Math.round(input.durationSeconds)),
+        size_bytes: Math.max(1, Math.round(input.sizeBytes)),
+        bitrate_bps: input.bitrateBps || 16000,
+        mime_type: input.mimeType || 'audio/webm',
+        storage_path: storagePath,
+        recorded_date: recordedDate,
+      })
+      if (error) {
+        await supabase.storage.from(CALL_AUDIO_BUCKET).remove([storagePath]).catch(() => undefined)
+        return { success: false, error: error.message }
+      }
+      return { success: true }
+    } catch (err) {
+      return {
+        success: false,
+        error: err instanceof Error ? err.message : 'Unable to upload compact call audio.',
+      }
+    }
+  }
+
+  const getCallAudioUrl = useCallback(async (storagePath: string): Promise<string | null> => {
+    if (!isSupabaseConfigured || !storagePath || storagePath.startsWith('local/')) return null
+    try {
+      return await createCallAudioSignedUrl(storagePath, 600)
+    } catch {
+      return null
+    }
+  }, [])
+
+  const purgeExpiredCallAudio = useCallback(async (): Promise<number> => {
+    if (!isSupabaseConfigured || !authUser || authUser.role !== 'admin') return 0
+    try {
+      const { data: expiredRows } = await supabase.rpc('list_expired_call_audio_recordings', {
+        p_limit: 200,
+      })
+      const rows = Array.isArray(expiredRows)
+        ? (expiredRows as Array<{ id: string; storage_path: string }>)
+        : []
+      if (rows.length === 0) return 0
+      const paths = rows.map((r) => r.storage_path).filter(Boolean)
+      if (paths.length > 0) {
+        const { error: rmErr } = await supabase.storage.from(CALL_AUDIO_BUCKET).remove(paths)
+        if (rmErr) return 0
+      }
+      const { data: deletedCount } = await supabase.rpc('delete_expired_call_audio_rows', {
+        p_ids: rows.map((r) => r.id),
+      })
+      await refreshAllData()
+      return Number(deletedCount || 0)
+    } catch {
+      return 0
+    }
+  }, [authUser, refreshAllData])
+
   const saveClinicalNotes = async (
     appointmentId: string,
     notes: string,
@@ -2564,6 +2729,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         auditLogs,
         medicalRecords,
         callScreenshots,
+        callAudioRecordings,
         getScheduleForDoctor,
         fetchDoctorBookedSlots,
         bookAppointment,
@@ -2587,6 +2753,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         uploadCallScreenshot,
         getCallScreenshotUrl,
         purgeExpiredCallScreenshots,
+        uploadCallAudioRecording,
+        getCallAudioUrl,
+        purgeExpiredCallAudio,
         saveClinicalNotes,
         completeConsultation,
         respondToReview,
