@@ -6,7 +6,9 @@ env/
 
 # Environment variables and secrets
 .env
-*.env.local
+.security_blocked_ips.json
+*.env
+.env.local
 
 # Python cache
 __pycache__/

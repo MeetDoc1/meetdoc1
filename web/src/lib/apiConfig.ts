@@ -7,7 +7,10 @@ export function getApiBaseUrl(): string {
 export async function postApiJson<TRes>(path: string, body: unknown): Promise<TRes> {
   const response = await fetch(`${getApiBaseUrl()}${path}`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Client-Platform': 'web',
+    },
     body: JSON.stringify(body),
   })
 

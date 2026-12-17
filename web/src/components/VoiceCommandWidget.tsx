@@ -15,6 +15,7 @@ import { useLanguage } from '../context/useLanguage'
 import { useTheme } from '../context/useTheme'
 import { useVoiceRecognition } from '../hooks/useVoiceRecognition'
 import { parseVoiceCommandWithAi } from '../lib/aiClient'
+import { sendClientHeartbeat } from '../lib/securityClient'
 import {
   parseVoiceCommandLocally,
   resolveWebRouteForVoiceResult,
@@ -231,6 +232,14 @@ export const VoiceCommandWidget = () => {
   })
 
   // Keyboard shortcut: Alt + V toggles the voice assistant from any page
+  useEffect(() => {
+    void sendClientHeartbeat({
+      role: activeRole,
+      userLabel: authUser?.fullName || (activeRole === 'public' ? 'Guest Visitor' : activeRole),
+      route: location.pathname,
+    })
+  }, [activeRole, authUser?.fullName, location.pathname])
+
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.altKey && event.key.toLowerCase() === 'v') {

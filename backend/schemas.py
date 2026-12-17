@@ -125,3 +125,28 @@ class VoiceCommandResponse(BaseModel):
     reply_bn: str
     requires_confirmation: bool = False
     source: str = "ai"
+
+
+class BlockIpRequest(BaseModel):
+    ip: str = Field(..., min_length=3, max_length=64)
+    reason: str = Field(default="Suspicious activity blocked by Admin", max_length=240)
+    duration_minutes: Optional[int] = Field(
+        default=60, description="Minutes until automatic unblock; null means permanent"
+    )
+    force: bool = Field(default=False)
+
+
+class UnblockIpRequest(BaseModel):
+    ip: str = Field(..., min_length=3, max_length=64)
+
+
+class HeartbeatRequest(BaseModel):
+    platform: Literal["web", "mobile", "api"] = Field(default="web")
+    role: Literal["public", "patient", "doctor", "admin"] = Field(default="public")
+    user_label: Optional[str] = Field(default=None, max_length=80)
+    route: Optional[str] = Field(default=None, max_length=200)
+
+
+class SimulateThreatRequest(BaseModel):
+    ip: str = Field(default="185.220.101.42", min_length=3, max_length=64)
+    platform: Literal["web", "mobile", "api"] = Field(default="web")

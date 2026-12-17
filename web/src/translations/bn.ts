@@ -512,6 +512,7 @@ export const bn: TranslationSchema = {
     financialLedger: 'আর্থিক হিসাব (লেজার)',
     reviewsDisputes: 'রিভিউ ও অভিযোগ',
     auditSessions: 'সক্রিয় সেশন ও অডিট',
+    securityMonitor: 'লাইভ IP ও নিরাপত্তা মনিটর',
     callRecords: 'কল রেকর্ডস',
     analyticsReports: 'অ্যানালিটিক্স ও রিপোর্ট',
     rolePatient: 'রোগী',
