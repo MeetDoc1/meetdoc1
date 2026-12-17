@@ -766,7 +766,21 @@ const DoctorConsultationWorkspace = ({
                 />
               </div>
 
-              <div style={{ marginTop: '8px', display: 'flex', justifyContent: 'flex-end' }}>
+              <div style={{ marginTop: '8px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '6px' }}>
+                <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap', alignItems: 'center' }}>
+                  <span style={{ fontSize: '0.72rem', color: 'var(--color-text-muted)' }}>Quick Freq:</span>
+                  {['1+0+1', '1+1+1', '1+0+0', '0+0+1', 'Twice daily'].map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      className={`filter-btn-pill ${newMedFreq === preset ? 'active' : ''}`}
+                      style={{ padding: '2px 8px', fontSize: '0.72rem' }}
+                      onClick={() => setNewMedFreq(preset)}
+                    >
+                      {preset}
+                    </button>
+                  ))}
+                </div>
                 <button
                   type="button"
                   className="btn btn-secondary"

@@ -6,6 +6,7 @@ import {
 } from '../../components/Icons'
 import { useLanguage } from '../../context/useLanguage'
 import { useApp } from '../../context/AppContext'
+import { MedicineReminderSettingsCard } from '../../components/patient/MedicineReminderSettingsCard'
 
 export const PatientNotifications = () => {
   const { language } = useLanguage()
@@ -64,6 +65,9 @@ export const PatientNotifications = () => {
           </button>
         )}
       </div>
+
+      {/* Medicine Dose Reminder Schedule */}
+      <MedicineReminderSettingsCard />
 
       {/* Filter Pills */}
       <div className="dashboard-card" style={{ padding: '0.75rem 1rem', marginBottom: '1.25rem' }}>

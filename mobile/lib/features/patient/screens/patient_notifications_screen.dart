@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../../../state/app_state.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/localization/app_translations.dart';
+import '../../../shared/widgets/medicine_reminder_card.dart';
 
 class PatientNotificationsScreen extends StatefulWidget {
   final AppState state;
@@ -50,8 +51,16 @@ class _PatientNotificationsScreenState
               ),
             ],
           ),
-          body: notifs.isEmpty
-              ? Center(
+          body: ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              if (widget.recipientRole == 'patient') ...[
+                MedicineReminderCard(state: widget.state),
+                const SizedBox(height: 16),
+              ],
+              if (notifs.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 40),
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
@@ -73,20 +82,19 @@ class _PatientNotificationsScreenState
                     ],
                   ),
                 )
-              : ListView.separated(
-                  padding: const EdgeInsets.all(16),
-                  itemCount: notifs.length,
-                  separatorBuilder: (_, _) => const SizedBox(height: 10),
-                  itemBuilder: (context, idx) {
-                    final n = notifs[idx];
-                    final iconData = n.category == 'refund'
-                        ? Icons.currency_exchange
-                        : n.category == 'reminder'
-                        ? Icons.alarm_rounded
-                        : n.category == 'reschedule'
-                        ? Icons.update
-                        : Icons.notifications;
-                    return GestureDetector(
+              else
+                ...List.generate(notifs.length, (idx) {
+                  final n = notifs[idx];
+                  final iconData = n.category == 'refund'
+                      ? Icons.currency_exchange
+                      : n.category == 'reminder'
+                      ? Icons.alarm_rounded
+                      : n.category == 'reschedule'
+                      ? Icons.update
+                      : Icons.notifications;
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: GestureDetector(
                       onTap: () => widget.state.markNotificationRead(n.id),
                       child: Container(
                         padding: const EdgeInsets.all(14),
@@ -162,9 +170,11 @@ class _PatientNotificationsScreenState
                           ],
                         ),
                       ),
-                    );
-                  },
-                ),
+                    ),
+                  );
+                }),
+            ],
+          ),
         );
       },
     );

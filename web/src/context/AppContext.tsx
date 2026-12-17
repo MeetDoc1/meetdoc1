@@ -96,6 +96,12 @@ import {
   normalizeEmail,
   validateEmailAddress,
 } from '../utils/emailValidation'
+import {
+  DEFAULT_MEDICINE_REMINDER_SETTINGS,
+  findDueMedicineReminders,
+  normalizeMedicineReminderSettings,
+  type MedicineReminderSettings,
+} from '../utils/medicineReminders'
 import type {
   AccountPortal,
   ActionResult,
@@ -307,6 +313,10 @@ interface AppContextType {
   markNotificationAsRead: (id: string) => Promise<ActionResult>
   markAllNotificationsAsRead: () => Promise<ActionResult>
   unreadNotificationCount: number
+  medicineReminderSettings: MedicineReminderSettings
+  updateMedicineReminderSettings: (settings: MedicineReminderSettings) => Promise<ActionResult>
+  activeMedicineAlerts: NotificationItem[]
+  dismissMedicineAlert: (id: string) => void
 }
 
 const AppContext = createContext<AppContextType | undefined>(undefined)
@@ -339,6 +349,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [auditLogs, setAuditLogs] = useState<AuditLogItem[]>([])
   const [medicalRecords, setMedicalRecords] = useState<MedicalRecordItem[]>([])
   const [callScreenshots, setCallScreenshots] = useState<CallScreenshotRecord[]>([])
+  const [remoteMedicineSchedules, setRemoteMedicineSchedules] = useState<
+    Record<string, MedicineReminderSettings>
+  >({})
+  const [localMedicineNotifications, setLocalMedicineNotifications] = useState<NotificationItem[]>(
+    []
+  )
+  const [activeMedicineAlerts, setActiveMedicineAlerts] = useState<NotificationItem[]>([])
 
   const clearPrivateCollections = useCallback(() => {
     setPatients([])
@@ -348,6 +365,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setAppointments([])
     setTransactions([])
     setNotifications([])
+    setLocalMedicineNotifications([])
+    setActiveMedicineAlerts([])
     setDisputes([])
     setAuditSessions([])
     setAuditLogs([])
@@ -771,6 +790,120 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const accessToken = session?.access_token ?? null
 
+  const medicineReminderSettings = useMemo<MedicineReminderSettings>(() => {
+    const uid = session?.user?.id
+    if (!uid) return { ...DEFAULT_MEDICINE_REMINDER_SETTINGS }
+    if (remoteMedicineSchedules[uid]) return remoteMedicineSchedules[uid]
+    const meta = session?.user?.user_metadata?.medicine_reminder_settings
+    if (meta) return normalizeMedicineReminderSettings(meta)
+    if (typeof window !== 'undefined') {
+      try {
+        const stored = window.localStorage.getItem(`meetdoc_med_times_${uid}`)
+        if (stored) return normalizeMedicineReminderSettings(JSON.parse(stored))
+      } catch {
+        // ignore storage errors
+      }
+    }
+    return { ...DEFAULT_MEDICINE_REMINDER_SETTINGS }
+  }, [session?.user?.id, session?.user?.user_metadata, remoteMedicineSchedules])
+
+  useEffect(() => {
+    const uid = session?.user?.id
+    if (!uid || !isSupabaseConfigured) return
+    let cancelled = false
+
+    void (async () => {
+      try {
+        const { data } = await supabase
+          .from('patient_medicine_schedules')
+          .select('enabled, morning_time, noon_time, night_time')
+          .eq('patient_user_id', uid)
+          .maybeSingle()
+        if (data && !cancelled) {
+          const parsed = normalizeMedicineReminderSettings({
+            enabled: data.enabled,
+            morningTime: data.morning_time,
+            noonTime: data.noon_time,
+            nightTime: data.night_time,
+          })
+          setRemoteMedicineSchedules((prev) => ({ ...prev, [uid]: parsed }))
+        }
+      } catch {
+        // Safe before Migration 26 is applied
+      }
+    })()
+
+    return () => {
+      cancelled = true
+    }
+  }, [session?.user?.id])
+
+  const processDueMedicineAlerts = useCallback(async () => {
+    if (!authUser || authUser.role !== 'patient') return
+    const matchedPatient = patients.find((p) => p.userId === authUser.id)
+    if (!matchedPatient) return
+    const uid = authUser.id
+    const storageKey = `meetdoc_med_triggered_${uid}`
+    let triggeredSet = new Set<string>()
+    if (typeof window !== 'undefined') {
+      try {
+        const raw = window.localStorage.getItem(storageKey)
+        if (raw) {
+          const arr = JSON.parse(raw)
+          if (Array.isArray(arr)) triggeredSet = new Set(arr.filter((x) => typeof x === 'string'))
+        }
+      } catch {
+        // ignore storage errors
+      }
+    }
+
+    try {
+      await supabase.rpc('process_due_medicine_reminders')
+    } catch {
+      // Safe before Migration 26 is applied
+    }
+
+    const patientAppointments = appointments.filter((a) => a.patientId === matchedPatient.id)
+    const { notifications: dueItems, newlyTriggeredKeys } = findDueMedicineReminders({
+      appointments: patientAppointments,
+      settings: medicineReminderSettings,
+      recipientId: uid,
+      triggeredKeys: triggeredSet,
+    })
+
+    if (newlyTriggeredKeys.length > 0) {
+      for (const k of newlyTriggeredKeys) triggeredSet.add(k)
+      if (typeof window !== 'undefined') {
+        try {
+          window.localStorage.setItem(storageKey, JSON.stringify(Array.from(triggeredSet).slice(-200)))
+        } catch {
+          // ignore storage quota errors
+        }
+      }
+
+      setLocalMedicineNotifications((prev) => {
+        const existingIds = new Set(prev.map((n) => n.id))
+        const fresh = dueItems.filter((n) => !existingIds.has(n.id))
+        return fresh.length > 0 ? [...fresh, ...prev] : prev
+      })
+      setActiveMedicineAlerts((prev) => {
+        const existingIds = new Set(prev.map((n) => n.id))
+        const fresh = dueItems.filter((n) => !existingIds.has(n.id))
+        return fresh.length > 0 ? [...fresh, ...prev] : prev
+      })
+
+      if (typeof window !== 'undefined' && 'Notification' in window && window.Notification.permission === 'granted') {
+        for (const item of dueItems) {
+          try {
+            new window.Notification(item.title, { body: item.message })
+          } catch {
+            // Browser may suppress notification if unsupported in current context
+          }
+        }
+      }
+    }
+  }, [authUser, patients, appointments, medicineReminderSettings])
+
   const processUpcoming1hMeetingReminders = useCallback(async () => {
     if (!isSupabaseConfigured || !authUser || !accessToken) return
     const now = Date.now()
@@ -779,8 +912,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     try {
       await supabase.rpc('process_upcoming_1h_meeting_reminders')
+      await processDueMedicineAlerts()
 
-      // Refresh notifications inbox so newly inserted 1h dashboard alerts appear immediately
+      // Refresh notifications inbox so newly inserted 1h & medicine alerts appear immediately
       const { data: freshNotifs } = await supabase
         .from('notifications')
         .select('*')
@@ -792,7 +926,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } catch {
       // Non-blocking background reminder check
     }
-  }, [authUser, accessToken])
+  }, [authUser, accessToken, processDueMedicineAlerts])
 
   const refreshMyDoctorApplication = useCallback(async () => {
     const uid = session?.user?.id
@@ -994,20 +1128,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }, [authUser, loadAllData, processUpcoming1hMeetingReminders])
 
-  // Check for meetings starting within 1 hour on login and every 60s
+  // Check for meetings starting within 1 hour & due medicine doses on login and every 30s
   useEffect(() => {
     if (!isSupabaseConfigured || !authUser || !accessToken) return
     const initialTimerId = window.setTimeout(() => {
       void processUpcoming1hMeetingReminders()
+      void processDueMedicineAlerts()
     }, 0)
     const intervalId = window.setInterval(() => {
       void processUpcoming1hMeetingReminders()
-    }, 60_000)
+      void processDueMedicineAlerts()
+    }, 30_000)
     return () => {
       window.clearTimeout(initialTimerId)
       window.clearInterval(intervalId)
     }
-  }, [authUser, accessToken, processUpcoming1hMeetingReminders])
+  }, [authUser, accessToken, processUpcoming1hMeetingReminders, processDueMedicineAlerts])
 
   // Derived active identities strictly from authenticated Supabase user
   const currentRole: Role = authUser?.role ?? 'patient'
@@ -2496,8 +2632,74 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return { success: true }
   }
 
-  // --- Notifications ---
+  // --- Notifications & Medicine Dose Schedule ---
+  const updateMedicineReminderSettings = async (
+    nextSettings: MedicineReminderSettings
+  ): Promise<ActionResult> => {
+    const normalized = normalizeMedicineReminderSettings(nextSettings)
+    const uid = session?.user?.id || authUser?.id
+    if (uid) {
+      setRemoteMedicineSchedules((prev) => ({ ...prev, [uid]: normalized }))
+    }
+    if (uid && typeof window !== 'undefined') {
+      try {
+        window.localStorage.setItem(`meetdoc_med_times_${uid}`, JSON.stringify(normalized))
+      } catch {
+        // ignore storage errors
+      }
+    }
+
+    if (!isSupabaseConfigured || !uid) {
+      return { success: true }
+    }
+
+    try {
+      const { error } = await supabase.auth.updateUser({
+        data: { medicine_reminder_settings: normalized },
+      })
+      if (error) return { success: false, error: error.message }
+    } catch (err) {
+      return {
+        success: false,
+        error: err instanceof Error ? err.message : 'Unable to sync medicine reminder schedule.',
+      }
+    }
+
+    try {
+      await supabase.rpc('upsert_medicine_reminder_settings', {
+        p_enabled: normalized.enabled,
+        p_morning_time: normalized.morningTime,
+        p_noon_time: normalized.noonTime,
+        p_night_time: normalized.nightTime,
+      })
+    } catch {
+      // Safe before Migration 26 is applied; user_metadata already persisted cleanly
+    }
+
+    return { success: true }
+  }
+
+  const dismissMedicineAlert = (id: string) => {
+    setActiveMedicineAlerts((prev) => prev.filter((item) => item.id !== id))
+  }
+
+  const mergedNotifications = useMemo(() => {
+    if (localMedicineNotifications.length === 0) return notifications
+    const seen = new Set(notifications.map((n) => n.id))
+    const uniqueLocal = localMedicineNotifications.filter((n) => !seen.has(n.id))
+    return [...uniqueLocal, ...notifications].sort(
+      (a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp)
+    )
+  }, [notifications, localMedicineNotifications])
+
   const markNotificationAsRead = async (id: string): Promise<ActionResult> => {
+    if (id.startsWith('med:')) {
+      setLocalMedicineNotifications((prev) =>
+        prev.map((n) => (n.id === id ? { ...n, read: true } : n))
+      )
+      setActiveMedicineAlerts((prev) => prev.filter((n) => n.id !== id))
+      return { success: true }
+    }
     if (!isSupabaseConfigured) return { success: false, error: 'Supabase is not configured.' }
     const { error } = await supabase.from('notifications').update({ read: true }).eq('id', id)
     if (error) return { success: false, error: error.message }
@@ -2506,6 +2708,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }
 
   const markAllNotificationsAsRead = async (): Promise<ActionResult> => {
+    setLocalMedicineNotifications((prev) => prev.map((n) => ({ ...n, read: true })))
+    setActiveMedicineAlerts([])
     if (!isSupabaseConfigured || !authUser) {
       return { success: false, error: 'Authentication required.' }
     }
@@ -2519,7 +2723,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return { success: true }
   }
 
-  const unreadNotificationCount = notifications.filter((n) => !n.read).length
+  const unreadNotificationCount = mergedNotifications.filter((n) => !n.read).length
 
   return (
     <AppContext.Provider
@@ -2557,7 +2761,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         schedule,
         blackoutDates,
         transactions,
-        notifications,
+        notifications: mergedNotifications,
         reviews,
         disputes,
         auditSessions,
@@ -2608,6 +2812,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         markNotificationAsRead,
         markAllNotificationsAsRead,
         unreadNotificationCount,
+        medicineReminderSettings,
+        updateMedicineReminderSettings,
+        activeMedicineAlerts,
+        dismissMedicineAlert,
       }}
     >
       {children}

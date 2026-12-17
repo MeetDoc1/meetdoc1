@@ -9,7 +9,9 @@ import '../data/supabase_mappers.dart';
 import '../models/models.dart';
 import '../utils/appointment_filters.dart';
 import '../utils/email_validation.dart';
+import '../utils/medicine_reminders.dart';
 import '../utils/schedule_utils.dart';
+import '../services/medicine_notification_service.dart';
 import '../core/constants/specialties.dart';
 import '../core/payments/bkash_payment_service.dart';
 import '../core/supabase/supabase_config.dart';
@@ -65,6 +67,11 @@ class AppState extends ChangeNotifier {
   List<BlackoutDate> _blackoutDates = [];
   List<Transaction> _transactions = [];
   List<NotificationItem> _notifications = [];
+  final List<NotificationItem> _localMedicineNotifications = [];
+  final List<NotificationItem> _activeMedicineAlerts = [];
+  final Set<String> _triggeredMedicineKeys = {};
+  MedicineReminderSettings _medicineReminderSettings =
+      MedicineReminderSettings.defaults;
   List<ReviewItem> _reviews = [];
   List<DisputeItem> _disputes = [];
   List<AuditSession> _auditSessions = [];
@@ -91,6 +98,8 @@ class AppState extends ChangeNotifier {
           notifyListeners();
           if (_eligibilityTickCount % 4 == 0 && isAuthenticated) {
             unawaited(processUpcoming1hMeetingReminders());
+          } else if (_eligibilityTickCount % 2 == 0 && isAuthenticated) {
+            unawaited(processDueMedicineReminders());
           }
         },
       );
@@ -139,9 +148,11 @@ class AppState extends ChangeNotifier {
 
     final loaded = await _loadAuthenticatedProfile(activeSession!.user.id);
     if (loaded) {
+      await _loadMedicineReminderSettings();
       await refreshAllData();
       _subscribeRealtime();
       unawaited(processUpcoming1hMeetingReminders());
+      unawaited(processDueMedicineReminders());
     }
     notifyListeners();
   }
@@ -190,6 +201,11 @@ class AppState extends ChangeNotifier {
     _appointments = [];
     _transactions = [];
     _notifications = [];
+    _localMedicineNotifications.clear();
+    _activeMedicineAlerts.clear();
+    _triggeredMedicineKeys.clear();
+    _medicineReminderSettings = MedicineReminderSettings.defaults;
+    unawaited(MedicineNotificationService.cancelAll());
     _disputes = [];
     _auditSessions = [];
     _auditLogs = [];
@@ -321,7 +337,20 @@ class AppState extends ChangeNotifier {
   List<Appointment> get appointments => _appointments;
   List<BlackoutDate> get blackoutDates => _blackoutDates;
   List<Transaction> get transactions => _transactions;
-  List<NotificationItem> get notifications => _notifications;
+  List<NotificationItem> get notifications {
+    if (_localMedicineNotifications.isEmpty) return _notifications;
+    final existingIds = _notifications.map((n) => n.id).toSet();
+    return [
+      ..._localMedicineNotifications.where((n) => !existingIds.contains(n.id)),
+      ..._notifications,
+    ];
+  }
+
+  List<NotificationItem> get activeMedicineAlerts =>
+      List.unmodifiable(_activeMedicineAlerts);
+
+  MedicineReminderSettings get medicineReminderSettings =>
+      _medicineReminderSettings;
   List<ReviewItem> get reviews => _reviews;
   List<DisputeItem> get disputes => _disputes;
   List<AuditSession> get auditSessions => _auditSessions;
@@ -390,7 +419,7 @@ class AppState extends ChangeNotifier {
   }
 
   int get unreadNotificationCount =>
-      _notifications.where((n) => !n.read).length;
+      notifications.where((n) => !n.read).length;
 
   // --- UI Settings ---
   void setRole(String role) {
@@ -2272,6 +2301,142 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  Future<void> _loadMedicineReminderSettings() async {
+    final user = _session?.user;
+    if (user == null) {
+      _medicineReminderSettings = MedicineReminderSettings.defaults;
+      return;
+    }
+    final meta = user.userMetadata?['medicine_reminder_settings'];
+    if (meta != null) {
+      _medicineReminderSettings = MedicineReminderSettings.fromMap(meta);
+    }
+    if (!SupabaseConfig.isConfigured || !SupabaseConfig.isInitialized) return;
+    try {
+      final row = await SupabaseConfig.client
+          .from('patient_medicine_schedules')
+          .select('enabled, morning_time, noon_time, night_time')
+          .eq('patient_user_id', user.id)
+          .maybeSingle();
+      if (row != null) {
+        _medicineReminderSettings = MedicineReminderSettings.fromMap(row);
+      }
+    } catch (_) {
+      // Safe before Migration 26 is applied
+    }
+  }
+
+  Future<ActionResult> updateMedicineReminderSettings(
+    MedicineReminderSettings nextSettings,
+  ) async {
+    _medicineReminderSettings = nextSettings;
+    notifyListeners();
+
+    if (nextSettings.enabled) {
+      unawaited(MedicineNotificationService.requestPermission());
+    }
+
+    final myApts = currentPatient.id.isNotEmpty
+        ? _appointments.where((a) => a.patientId == currentPatient.id).toList()
+        : _appointments;
+    final plan = buildActiveMedicinePlan(myApts, nextSettings);
+    unawaited(
+      MedicineNotificationService.syncDailyReminders(
+        plan: plan,
+        settings: nextSettings,
+        language: _language,
+      ),
+    );
+
+    if (SupabaseConfig.isConfigured &&
+        SupabaseConfig.isInitialized &&
+        _session?.user != null) {
+      try {
+        await SupabaseConfig.client.auth.updateUser(
+          UserAttributes(
+            data: {'medicine_reminder_settings': nextSettings.toJson()},
+          ),
+        );
+      } catch (e) {
+        return ActionResult(success: false, error: e.toString());
+      }
+
+      try {
+        await SupabaseConfig.client.rpc(
+          'upsert_medicine_reminder_settings',
+          params: {
+            'p_enabled': nextSettings.enabled,
+            'p_morning_time': nextSettings.morningTime,
+            'p_noon_time': nextSettings.noonTime,
+            'p_night_time': nextSettings.nightTime,
+          },
+        );
+      } catch (_) {
+        // Safe before Migration 26 is applied; userMetadata already persisted cleanly
+      }
+    }
+
+    await processDueMedicineReminders();
+    return const ActionResult(success: true);
+  }
+
+  Future<void> processDueMedicineReminders() async {
+    if (!isAuthenticated || _authUserId == null || _currentRole != 'patient') {
+      return;
+    }
+    final patientId = currentPatient.id;
+    final myApts = patientId.isNotEmpty
+        ? _appointments.where((a) => a.patientId == patientId).toList()
+        : _appointments;
+    final plan = buildActiveMedicinePlan(myApts, _medicineReminderSettings);
+    unawaited(
+      MedicineNotificationService.syncDailyReminders(
+        plan: plan,
+        settings: _medicineReminderSettings,
+        language: _language,
+      ),
+    );
+
+    if (SupabaseConfig.isConfigured && SupabaseConfig.isInitialized) {
+      try {
+        await SupabaseConfig.client.rpc('process_due_medicine_reminders');
+      } catch (_) {
+        // Safe before Migration 26 is applied
+      }
+    }
+
+    final due = findDueMedicineReminders(
+      appointments: myApts,
+      settings: _medicineReminderSettings,
+      recipientId: _authUserId!,
+      triggeredKeys: _triggeredMedicineKeys,
+    );
+
+    if (due.notifications.isNotEmpty) {
+      _triggeredMedicineKeys.addAll(due.newlyTriggeredKeys);
+      final existingIds = _localMedicineNotifications.map((n) => n.id).toSet();
+      for (final item in due.notifications) {
+        if (!existingIds.contains(item.id)) {
+          _localMedicineNotifications.insert(0, item);
+          _activeMedicineAlerts.insert(0, item);
+          unawaited(
+            MedicineNotificationService.showImmediateAlert(
+              id: item.id.hashCode & 0x7fffffff,
+              title: _language == 'bn' ? item.titleBn : item.title,
+              body: _language == 'bn' ? item.messageBn : item.message,
+            ),
+          );
+        }
+      }
+      notifyListeners();
+    }
+  }
+
+  void dismissMedicineAlert(String id) {
+    _activeMedicineAlerts.removeWhere((item) => item.id == id);
+    notifyListeners();
+  }
+
   /// Checks for upcoming paid meetings within 1 hour and creates shared
   /// in-app dashboard/mobile notifications in Supabase (no external emails).
   Future<void> processUpcoming1hMeetingReminders({bool force = false}) async {
@@ -2293,6 +2458,7 @@ class AppState extends ChangeNotifier {
       await SupabaseConfig.client.rpc(
         'process_upcoming_1h_meeting_reminders',
       );
+      await processDueMedicineReminders();
       await syncNotificationsFromSupabase();
     } catch (e) {
       debugPrint('[Supabase Mobile] 1h reminder check notice: $e');
@@ -2300,6 +2466,14 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> markNotificationRead(String id) async {
+    if (id.startsWith('med:')) {
+      for (final n in _localMedicineNotifications) {
+        if (n.id == id) n.read = true;
+      }
+      _activeMedicineAlerts.removeWhere((n) => n.id == id);
+      notifyListeners();
+      return;
+    }
     if (!SupabaseConfig.isConfigured) return;
     await SupabaseConfig.client
         .from('notifications')
@@ -2313,7 +2487,14 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> markAllNotificationsRead() async {
-    if (!SupabaseConfig.isConfigured || _authUserId == null) return;
+    for (final n in _localMedicineNotifications) {
+      n.read = true;
+    }
+    _activeMedicineAlerts.clear();
+    if (!SupabaseConfig.isConfigured || _authUserId == null) {
+      notifyListeners();
+      return;
+    }
     await SupabaseConfig.client
         .from('notifications')
         .update({'read': true})

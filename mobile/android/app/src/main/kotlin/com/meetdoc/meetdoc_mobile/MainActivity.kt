@@ -1,6 +1,11 @@
 package com.meetdoc.meetdoc_mobile
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.os.Build
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
@@ -47,6 +52,62 @@ class MainActivity : FlutterActivity() {
           }
         } else {
           result.notImplemented()
+        }
+      }
+
+    MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "meetdoc/medicine_reminders")
+      .setMethodCallHandler { call, result ->
+        when (call.method) {
+          "requestPermission" -> {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+              val granted = ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.POST_NOTIFICATIONS,
+              ) == PackageManager.PERMISSION_GRANTED
+              if (!granted) {
+                ActivityCompat.requestPermissions(
+                  this,
+                  arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                  9105,
+                )
+              }
+              result.success(granted)
+            } else {
+              result.success(true)
+            }
+          }
+          "syncDailyReminders" -> {
+            MedicineReminderReceiver.cancelAllAlarms(this)
+            val schedules = call.argument<List<Map<String, Any?>>>("schedules") ?: emptyList()
+            for (item in schedules) {
+              val code = (item["requestCode"] as? Number)?.toInt() ?: continue
+              val hour = (item["hour"] as? Number)?.toInt() ?: continue
+              val minute = (item["minute"] as? Number)?.toInt() ?: continue
+              val title = item["title"] as? String ?: "Medicine Reminder"
+              val body = item["body"] as? String ?: "Time to take your prescribed medicine."
+              MedicineReminderReceiver.scheduleDailyAlarm(
+                context = this,
+                requestCode = code,
+                hour = hour,
+                minute = minute,
+                title = title,
+                body = body,
+              )
+            }
+            result.success(null)
+          }
+          "showImmediateReminder" -> {
+            val id = (call.argument<Number>("id"))?.toInt() ?: 9110
+            val title = call.argument<String>("title") ?: "Medicine Reminder"
+            val body = call.argument<String>("body") ?: "Time to take your prescribed medicine."
+            MedicineReminderReceiver.showNotification(this, id, title, body)
+            result.success(null)
+          }
+          "cancelAllReminders" -> {
+            MedicineReminderReceiver.cancelAllAlarms(this)
+            result.success(null)
+          }
+          else -> result.notImplemented()
         }
       }
   }
