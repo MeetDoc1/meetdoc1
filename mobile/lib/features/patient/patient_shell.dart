@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../state/app_state_provider.dart';
 import '../../core/localization/app_translations.dart';
+import '../../core/theme/app_theme.dart';
 import '../../core/voice/voice_command_models.dart';
 import '../../core/voice/voice_navigation_bus.dart';
 import '../../shared/widgets/brand_logo.dart';
@@ -187,7 +188,46 @@ class _PatientShellState extends State<PatientShell> {
           ),
         ],
       ),
-      body: IndexedStack(index: _currentIndex, children: tabs),
+      body: Column(
+        children: [
+          if (state.activeMedicineAlerts.isNotEmpty)
+            MaterialBanner(
+              backgroundColor: AppColors.primary.withValues(alpha: 0.1),
+              leading: const Icon(Icons.medication_rounded, color: AppColors.primary),
+              content: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    lang == 'bn'
+                        ? state.activeMedicineAlerts.first.titleBn
+                        : state.activeMedicineAlerts.first.title,
+                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                  ),
+                  Text(
+                    lang == 'bn'
+                        ? state.activeMedicineAlerts.first.messageBn
+                        : state.activeMedicineAlerts.first.message,
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                ],
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () {
+                    final id = state.activeMedicineAlerts.first.id;
+                    state.markNotificationRead(id);
+                    state.dismissMedicineAlert(id);
+                  },
+                  child: Text(lang == 'bn' ? 'খেয়েছি' : 'Mark Taken'),
+                ),
+              ],
+            ),
+          Expanded(
+            child: IndexedStack(index: _currentIndex, children: tabs),
+          ),
+        ],
+      ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _currentIndex,
         onDestinationSelected: (idx) => setState(() => _currentIndex = idx),

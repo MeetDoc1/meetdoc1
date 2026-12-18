@@ -80,6 +80,7 @@ TARGET_DESCRIPTIONS: Dict[str, str] = {
     "admin_transactions": "Financial ledger, payments, bKash settlements, and refunds",
     "admin_reviews": "Moderate patient reviews and resolve disputes/complaints",
     "admin_audit": "Active session telemetry and security audit logs",
+    "admin_security": "Live IP and Threat Monitor to view connected Web/Mobile IPs, detect suspicious activity, and block/unblock IPs immediately",
     "admin_records": "Call records and consultation screenshots",
     "admin_reports": "Platform analytics, revenue charts, and downloadable reports",
 }
@@ -112,6 +113,7 @@ ROLE_ALLOWED_TARGETS: Dict[str, Set[str]] = {
         "admin_transactions",
         "admin_reviews",
         "admin_audit",
+        "admin_security",
         "admin_records",
         "admin_reports",
     },

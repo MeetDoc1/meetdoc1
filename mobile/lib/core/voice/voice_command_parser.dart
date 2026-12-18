@@ -30,6 +30,7 @@ class VoiceCommandParser {
       'admin_transactions',
       'admin_reviews',
       'admin_audit',
+      'admin_security',
       'admin_records',
       'admin_reports',
     },
@@ -488,6 +489,9 @@ class VoiceCommandParser {
       }
       if (RegExp(r'review|dispute|rating|রিভিউ|অভিযোগ', caseSensitive: false).hasMatch(raw)) {
         return _nav('admin_reviews', 'Opening Reviews & Disputes.', 'রিভিউ ও অভিযোগ সেকশন খোলা হচ্ছে।');
+      }
+      if (RegExp(r'ip\s*monitor|threat\s*monitor|block\s*ip|blocked\s*ip|suspicious|security\s*monitor|আইপি\s*মনিটর|হুমকি|ব্লক\s*আইপি', caseSensitive: false).hasMatch(raw)) {
+        return _nav('admin_security', 'Opening Live IP & Threat Monitor.', 'লাইভ IP ও নিরাপত্তা হুমকি মনিটর খোলা হচ্ছে।');
       }
       if (RegExp(r'audit|telemetry|security|session|অডিট|সিকিউরিটি', caseSensitive: false).hasMatch(raw)) {
         return _nav('admin_audit', 'Opening Security Audit.', 'অডিট ও সেশন মনিটর খোলা হচ্ছে।');

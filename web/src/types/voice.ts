@@ -35,6 +35,7 @@ export type VoiceTarget =
   | 'admin_transactions'
   | 'admin_reviews'
   | 'admin_audit'
+  | 'admin_security'
   | 'admin_records'
   | 'admin_reports'
 

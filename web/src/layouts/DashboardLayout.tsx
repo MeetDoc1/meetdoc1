@@ -16,6 +16,7 @@ import {
   DollarSignIcon,
   StarIcon,
   ShieldCheckIcon,
+  LockIcon,
   ActivityIcon,
   SunIcon,
   MoonIcon,
@@ -45,6 +46,9 @@ export const DashboardLayout = () => {
     dataLoading,
     dataError,
     refreshAllData,
+    activeMedicineAlerts = [],
+    dismissMedicineAlert,
+    markNotificationAsRead,
   } = useApp()
   const navigate = useNavigate()
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false)
@@ -107,6 +111,7 @@ export const DashboardLayout = () => {
     { to: '/admin/transactions', label: t.dashboard.financialLedger, icon: DollarSignIcon },
     { to: '/admin/reviews', label: t.dashboard.reviewsDisputes, icon: StarIcon },
     { to: '/admin/audit', label: t.dashboard.auditSessions, icon: ShieldCheckIcon },
+    { to: '/admin/security', label: t.dashboard.securityMonitor, icon: LockIcon },
     { to: '/admin/records', label: t.dashboard.callRecords, icon: VideoIcon },
     { to: '/admin/reports', label: t.dashboard.analyticsReports, icon: ActivityIcon },
   ]
@@ -350,6 +355,51 @@ export const DashboardLayout = () => {
             >
               <AlertCircleIcon size={18} />
               <span>{dataError}</span>
+            </div>
+          )}
+          {activeMedicineAlerts.length > 0 && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginBottom: '1rem' }}>
+              {activeMedicineAlerts.map((alert) => (
+                <div
+                  key={alert.id}
+                  role="status"
+                  style={{
+                    padding: '12px 16px',
+                    borderRadius: '10px',
+                    backgroundColor: '#ecfeff',
+                    border: '1px solid #67e8f9',
+                    color: '#155e75',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    flexWrap: 'wrap',
+                    gap: '10px',
+                    fontSize: '0.88rem',
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flex: 1 }}>
+                    <BellIcon size={18} />
+                    <div>
+                      <strong>{language === 'bn' ? alert.titleBn : alert.title}</strong>
+                      <div style={{ fontSize: '0.82rem', marginTop: '2px' }}>
+                        {language === 'bn' ? alert.messageBn : alert.message}
+                      </div>
+                    </div>
+                  </div>
+                  <div style={{ display: 'flex', gap: '6px' }}>
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      onClick={() => {
+                        void markNotificationAsRead?.(alert.id)
+                        dismissMedicineAlert?.(alert.id)
+                      }}
+                    >
+                      {language === 'bn' ? 'খেয়েছি' : 'Mark Taken'}
+                    </button>
+                  </div>
+                </div>
+              ))}
             </div>
           )}
           <Outlet />

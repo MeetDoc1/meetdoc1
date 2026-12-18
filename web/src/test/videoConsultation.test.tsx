@@ -168,6 +168,15 @@ describe('Video Consultation Room (WebRTC + Jitsi Fallback & Portal Integration)
       />
     )
 
+    // Starts in Jitsi mode by default (meet.ffmuc.net launches in a new tab due to X-Frame-Options)
+    const jitsiLink = await screen.findByRole('link', { name: /Open Live Jitsi Video Call/i })
+    expect(jitsiLink).toHaveAttribute('href', expect.stringContaining('https://meet.ffmuc.net/meetdoc-room-hd-99'))
+    expect(jitsiLink).toHaveAttribute('href', expect.stringContaining('config.p2p.enabled=false'))
+    expect(jitsiLink).toHaveAttribute('href', expect.stringContaining('config.useStunTurn=true'))
+
+    // Switch to built-in WebRTC room
+    fireEvent.click(screen.getByRole('button', { name: /Use WebRTC/i }))
+
     await waitFor(() => {
       expect(globalThis.navigator.mediaDevices.getUserMedia).toHaveBeenCalled()
     })
@@ -197,15 +206,12 @@ describe('Video Consultation Room (WebRTC + Jitsi Fallback & Portal Integration)
       })
     )
 
-    // Switch between WebRTC and Jitsi Meet room
+    // Switch back to Jitsi Meet room and then back to WebRTC
     fireEvent.click(screen.getByRole('button', { name: /Jitsi Room/i }))
-    const jitsiFrame = await screen.findByTitle(/Jitsi Consultation Room/i)
-    expect(jitsiFrame).toHaveAttribute('src', expect.stringContaining('https://meet.jit.si/meetdoc-room-hd-99'))
-    expect(jitsiFrame).toHaveAttribute('src', expect.stringContaining('config.p2p.enabled=false'))
-    expect(jitsiFrame).toHaveAttribute('src', expect.stringContaining('config.useStunTurn=true'))
+    expect(await screen.findByRole('link', { name: /Open Live Jitsi Video Call/i })).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: /Use WebRTC/i }))
-    expect(screen.queryByTitle(/Jitsi Consultation Room/i)).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /Open Live Jitsi Video Call/i })).not.toBeInTheDocument()
 
     // Hang up stops local hardware tracks & triggers callback
     fireEvent.click(screen.getByRole('button', { name: 'End Consultation Call' }))
@@ -232,6 +238,9 @@ describe('Video Consultation Room (WebRTC + Jitsi Fallback & Portal Integration)
         remoteDisplayName="Mahin Ahmad"
       />
     )
+
+    // Switch from default Jitsi mode into WebRTC to exercise camera/microphone permission handling
+    fireEvent.click(screen.getByRole('button', { name: /Use WebRTC/i }))
 
     await waitFor(() => {
       expect(screen.getByText(/permission was denied|No camera or microphone found/i)).toBeInTheDocument()

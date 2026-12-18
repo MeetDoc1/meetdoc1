@@ -12,6 +12,7 @@ import 'screens/admin_more_tab.dart';
 import 'screens/admin_patients_screen.dart';
 import 'screens/admin_reviews_screen.dart';
 import 'screens/admin_audit_screen.dart';
+import 'screens/admin_security_monitor_screen.dart';
 import 'screens/admin_call_records_screen.dart';
 import 'screens/admin_reports_screen.dart';
 
@@ -69,6 +70,12 @@ class _AdminShellState extends State<AdminShell> {
         Navigator.push(
           context,
           MaterialPageRoute(builder: (_) => AdminAuditScreen(state: state)),
+        );
+        break;
+      case 'admin_security':
+        Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => AdminSecurityMonitorScreen(state: state)),
         );
         break;
       case 'admin_records':

@@ -528,6 +528,17 @@ class _DoctorConsultationScreenState extends State<DoctorConsultationScreen> wit
               decoration: const InputDecoration(labelText: 'Medicine Name & Strength (e.g. Tab. Cefixime 200mg)'),
             ),
             const SizedBox(height: 8),
+            Wrap(
+              spacing: 6,
+              children: ['1+0+1', '1+1+1', '1+0+0', '0+0+1'].map((preset) {
+                return ActionChip(
+                  label: Text(preset, style: const TextStyle(fontSize: 11)),
+                  onPressed: () => _medFreqController.text = preset,
+                  visualDensity: VisualDensity.compact,
+                );
+              }).toList(),
+            ),
+            const SizedBox(height: 8),
             Row(
               children: [
                 Expanded(
@@ -544,6 +555,17 @@ class _DoctorConsultationScreenState extends State<DoctorConsultationScreen> wit
                   ),
                 ),
               ],
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 6,
+              children: ['1+0+1', '1+1+1', '1+0+0', '0+0+1'].map((preset) {
+                return ActionChip(
+                  label: Text(preset, style: const TextStyle(fontSize: 11)),
+                  onPressed: () => _medFreqController.text = preset,
+                  visualDensity: VisualDensity.compact,
+                );
+              }).toList(),
             ),
             const SizedBox(height: 8),
             Row(
