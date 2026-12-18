@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../../state/app_state.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/localization/app_translations.dart';
+import '../../../shared/widgets/medication_reminder_settings_card.dart';
 import '../../../utils/display_id.dart';
 import '../../../shared/widgets/medicine_reminder_card.dart';
 import '../../auth/login_screen.dart';
@@ -314,6 +315,9 @@ class _PatientProfileTabState extends State<PatientProfileTab> {
           const SizedBox(height: 16),
 
           // App Settings & Preferences
+          MedicationReminderSettingsCard(state: widget.state),
+          const SizedBox(height: 16),
+
           Container(
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(

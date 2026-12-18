@@ -489,19 +489,19 @@ void main() {
         final aptLatest = _makeAppointment(
           'APT-LATE',
           'UPCOMING',
-          date: '2026-12-25',
+          date: '2099-12-25',
           time: '16:00',
         );
         final aptSoonest = _makeAppointment(
           'APT-SOON',
           'UPCOMING',
-          date: '2026-12-17',
+          date: '2099-12-17',
           time: '09:00',
         );
         final aptLive = _makeAppointment(
           'APT-LIVE',
           'IN_PROGRESS',
-          date: '2026-12-16',
+          date: '2099-12-16',
           time: '11:00',
         );
         final aptCancelled = _makeAppointment(
