@@ -13,6 +13,7 @@ import type {
   DoctorApplicationItem,
   DoctorScheduleDay,
   MedicalRecordItem,
+  MedicationReminderItem,
   NotificationItem,
   PatientProfile,
   ReviewItem,
@@ -30,6 +31,7 @@ import type {
   DbDoctorRow,
   DbDoctorScheduleRow,
   DbMedicalRecordRow,
+  DbMedicationReminderRow,
   DbNotificationRow,
   DbPatientRow,
   DbPaymentRow,
@@ -66,6 +68,10 @@ export function mapProfile(row: DbProfileRow): AuthUserProfile {
     role: row.role,
     accountStatus: row.account_status,
     preferredLanguage: row.preferred_language,
+    medicationRemindersEnabled: row.medication_reminders_enabled ?? true,
+    reminderMorningTime: row.reminder_morning_time || '10:00',
+    reminderNoonTime: row.reminder_noon_time || '14:00',
+    reminderNightTime: row.reminder_night_time || '20:00',
   }
 }
 
@@ -431,5 +437,32 @@ export function mapAuditLogRow(log: DbAuditLogRow): AuditLogItem {
     details: log.details,
     status: log.status,
     timestamp: formatTimestamp(log.created_at),
+  }
+}
+
+export function mapMedicationReminderRow(row: DbMedicationReminderRow): MedicationReminderItem {
+  return {
+    id: row.id,
+    appointmentId: row.appointment_id,
+    patientId: row.patient_id,
+    patientUserId: row.patient_user_id,
+    doctorId: row.doctor_id || undefined,
+    doctorName: row.doctor_name || 'Doctor',
+    medicineName: row.medicine_name,
+    dosage: row.dosage || '',
+    frequency: row.frequency || '1+0+1',
+    instructions: row.instructions || '',
+    instructionsBn: row.instructions_bn || undefined,
+    morningDose: Boolean(row.morning_dose),
+    noonDose: Boolean(row.noon_dose),
+    nightDose: Boolean(row.night_dose),
+    morningTime: row.morning_time || '10:00',
+    noonTime: row.noon_time || '14:00',
+    nightTime: row.night_time || '20:00',
+    startDate: row.start_date,
+    durationDays: Number(row.duration_days) || 7,
+    endDate: row.end_date,
+    isActive: Boolean(row.is_active),
+    createdAt: row.created_at,
   }
 }

@@ -1,6 +1,9 @@
 package com.meetdoc.meetdoc_mobile
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.os.Build
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
@@ -45,10 +48,50 @@ class MainActivity : FlutterActivity() {
           } catch (e: Exception) {
             result.error("SNAPSHOT_FAILED", e.message, null)
           }
-        } else {
+      } else {
           result.notImplemented()
         }
       }
+
+    MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "meetdoc/medication_reminders")
+      .setMethodCallHandler { call, result ->
+        when (call.method) {
+          "syncReminders" -> {
+            ensureNotificationPermission()
+            @Suppress("UNCHECKED_CAST")
+            val alarms = call.argument<List<Map<String, Any?>>>("alarms") ?: emptyList()
+            MedicationReminderScheduler.scheduleAlarms(applicationContext, alarms)
+            result.success(alarms.size)
+          }
+          "cancelAll" -> {
+            MedicationReminderScheduler.cancelAll(applicationContext)
+            result.success(true)
+          }
+          "triggerTestAlert" -> {
+            ensureNotificationPermission()
+            val title = call.argument<String>("title") ?: "MeetDoc Pill Reminder"
+            val body = call.argument<String>("body") ?: "Time to take your prescribed medicine."
+            MedicationReminderScheduler.showPillNotification(
+              applicationContext,
+              999001,
+              title,
+              body,
+            )
+            result.success(true)
+          }
+          else -> result.notImplemented()
+        }
+      }
+  }
+
+  private fun ensureNotificationPermission() {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+      val granted = checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
+        PackageManager.PERMISSION_GRANTED
+      if (!granted) {
+        requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 4012)
+      }
+    }
   }
 
   private fun renderSnapshotJpg(

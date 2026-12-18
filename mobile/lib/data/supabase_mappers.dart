@@ -469,4 +469,31 @@ class SupabaseMappers {
       timestamp: formatTimestamp(r['created_at']) ?? '',
     );
   }
+
+  static MedicationReminder mapMedicationReminder(Map<String, dynamic> r) {
+    return MedicationReminder(
+      id: r['id'].toString(),
+      appointmentId: r['appointment_id'].toString(),
+      patientId: r['patient_id'].toString(),
+      patientUserId: r['patient_user_id'].toString(),
+      doctorId: r['doctor_id']?.toString(),
+      doctorName: r['doctor_name']?.toString() ?? 'Doctor',
+      medicineName: r['medicine_name']?.toString() ?? '',
+      dosage: r['dosage']?.toString() ?? '',
+      frequency: r['frequency']?.toString() ?? '1+0+1',
+      instructions: r['instructions']?.toString() ?? '',
+      instructionsBn: r['instructions_bn']?.toString(),
+      morningDose: r['morning_dose'] == true,
+      noonDose: r['noon_dose'] == true,
+      nightDose: r['night_dose'] == true,
+      morningTime: r['morning_time']?.toString() ?? '10:00',
+      noonTime: r['noon_time']?.toString() ?? '14:00',
+      nightTime: r['night_time']?.toString() ?? '20:00',
+      startDate: r['start_date']?.toString() ?? '',
+      durationDays: (r['duration_days'] as num?)?.toInt() ?? 7,
+      endDate: r['end_date']?.toString() ?? '',
+      isActive: r['is_active'] != false,
+      createdAt: r['created_at']?.toString() ?? '',
+    );
+  }
 }

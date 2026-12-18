@@ -11,6 +11,35 @@ export interface AuthUserProfile {
   role: Role
   accountStatus: 'active' | 'suspended' | 'inactive'
   preferredLanguage: 'en' | 'bn'
+  medicationRemindersEnabled?: boolean
+  reminderMorningTime?: string
+  reminderNoonTime?: string
+  reminderNightTime?: string
+}
+
+export interface MedicationReminderItem {
+  id: string
+  appointmentId: string
+  patientId: string
+  patientUserId: string
+  doctorId?: string
+  doctorName: string
+  medicineName: string
+  dosage: string
+  frequency: string
+  instructions: string
+  instructionsBn?: string
+  morningDose: boolean
+  noonDose: boolean
+  nightDose: boolean
+  morningTime: string
+  noonTime: string
+  nightTime: string
+  startDate: string
+  durationDays: number
+  endDate: string
+  isActive: boolean
+  createdAt: string
 }
 
 export interface SpecialtyItem {

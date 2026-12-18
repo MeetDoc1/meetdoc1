@@ -16,6 +16,7 @@ import type {
   AuditSession,
   AuditLogItem,
   MedicalRecordItem,
+  MedicationReminderItem,
   CallScreenshotRecord,
   DoctorApplicationItem,
   DoctorCredentialDocument,
@@ -37,6 +38,7 @@ import type {
   DbReviewRow,
   DbDisputeRow,
   DbMedicalRecordRow,
+  DbMedicationReminderRow,
   DbNotificationRow,
   DbAuditLogRow,
   DbAuditSessionRow,
@@ -83,6 +85,7 @@ import {
   mapDoctorApplicationRow,
   mapDoctorRow,
   mapMedicalRecordRow,
+  mapMedicationReminderRow,
   mapNotificationRow,
   mapPatientRow,
   mapPaymentRow,
@@ -91,6 +94,11 @@ import {
   mapReviewRow,
   mapSpecialtyRow,
 } from '../lib/supabaseMappers'
+import {
+  playPillReminderChime,
+  showBrowserPillNotification,
+  type MedicationReminderPreferences,
+} from '../utils/medicationReminders'
 import {
   formatAuthErrorMessage,
   normalizeEmail,
@@ -193,6 +201,7 @@ interface AppContextType {
   auditSessions: AuditSession[]
   auditLogs: AuditLogItem[]
   medicalRecords: MedicalRecordItem[]
+  medicationReminders: MedicationReminderItem[]
   callScreenshots: CallScreenshotRecord[]
 
   // Availability lookup (privacy-safe RPC)
@@ -303,10 +312,12 @@ interface AppContextType {
   resolveDispute: (disputeId: string, notes: string, grantRefund: boolean) => Promise<ActionResult>
   processRefund: (transactionId: string, refundReason: string) => Promise<ActionResult>
 
-  // Notification Actions
+  // Notification & Medication Reminder Actions
   markNotificationAsRead: (id: string) => Promise<ActionResult>
   markAllNotificationsAsRead: () => Promise<ActionResult>
   unreadNotificationCount: number
+  updateMedicationReminderPreferences: (prefs: MedicationReminderPreferences) => Promise<ActionResult>
+  toggleMedicationReminderActive: (reminderId: string, isActive: boolean) => Promise<ActionResult>
 }
 
 const AppContext = createContext<AppContextType | undefined>(undefined)
@@ -319,6 +330,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const signInAttemptInFlightRef = useRef<boolean>(false)
   const lastFocusSyncRef = useRef<number>(0)
   const lastReminderCheckRef = useRef<number>(0)
+  const seenReminderNotifIdsRef = useRef<Set<string> | null>(null)
   const [dataLoading, setDataLoading] = useState<boolean>(false)
   const [dataError, setDataError] = useState<string | null>(null)
 
@@ -338,6 +350,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [auditSessions, setAuditSessions] = useState<AuditSession[]>([])
   const [auditLogs, setAuditLogs] = useState<AuditLogItem[]>([])
   const [medicalRecords, setMedicalRecords] = useState<MedicalRecordItem[]>([])
+  const [medicationReminders, setMedicationReminders] = useState<MedicationReminderItem[]>([])
   const [callScreenshots, setCallScreenshots] = useState<CallScreenshotRecord[]>([])
 
   const clearPrivateCollections = useCallback(() => {
@@ -352,7 +365,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setAuditSessions([])
     setAuditLogs([])
     setMedicalRecords([])
+    setMedicationReminders([])
     setCallScreenshots([])
+    seenReminderNotifIdsRef.current = null
   }, [])
 
   const loadApplicantStateForUser = useCallback(
@@ -614,6 +629,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           auditLogsRes,
           doctorAppsRes,
           callScreenshotsRes,
+          medRemindersRes,
         ] = await Promise.all([
           runQueryWithRetry(
             () =>
@@ -678,6 +694,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 .order('captured_at', { ascending: false })
                 .limit(300)
             : Promise.resolve({ data: [] as DbCallScreenshotRow[], error: null }),
+          supabase
+            .from('medication_reminders')
+            .select('*')
+            .order('created_at', { ascending: false }),
         ])
 
         if (patientsRes.error) {
@@ -738,6 +758,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             }))
           )
         }
+        if (medRemindersRes.data) {
+          setMedicationReminders(
+            (medRemindersRes.data as DbMedicationReminderRow[]).map(mapMedicationReminderRow)
+          )
+        }
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Unexpected database error'
         setDataError(msg)
@@ -778,9 +803,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     lastReminderCheckRef.current = now
 
     try {
-      await supabase.rpc('process_upcoming_1h_meeting_reminders')
+      await Promise.all([
+        supabase.rpc('process_upcoming_1h_meeting_reminders'),
+        supabase.rpc('process_due_medication_reminders'),
+      ])
 
-      // Refresh notifications inbox so newly inserted 1h dashboard alerts appear immediately
+      // Refresh notifications inbox so newly inserted dashboard alerts appear immediately
       const { data: freshNotifs } = await supabase
         .from('notifications')
         .select('*')
@@ -956,6 +984,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       .on('postgres_changes', { event: '*', schema: 'public', table: 'doctors' }, () => {
         void loadAllData(authUser)
       })
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'medication_reminders', filter: `patient_user_id=eq.${authUser.id}` },
+        () => {
+          void loadAllData(authUser)
+        }
+      )
       .on(
         'postgres_changes',
         {
@@ -2521,6 +2556,76 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const unreadNotificationCount = notifications.filter((n) => !n.read).length
 
+  // Play gentle chime + browser notification whenever a new reminder notification arrives
+  useEffect(() => {
+    if (!authUser) return
+    if (seenReminderNotifIdsRef.current === null) {
+      seenReminderNotifIdsRef.current = new Set(notifications.map((n) => n.id))
+      return
+    }
+    const seen = seenReminderNotifIdsRef.current
+    const newlyArrived = notifications.filter(
+      (n) => !n.read && n.category === 'reminder' && !seen.has(n.id)
+    )
+    for (const n of notifications) {
+      seen.add(n.id)
+    }
+    if (newlyArrived.length > 0 && authUser.medicationRemindersEnabled !== false) {
+      playPillReminderChime()
+      const first = newlyArrived[0]
+      showBrowserPillNotification(
+        authUser.preferredLanguage === 'bn' ? first.titleBn : first.title,
+        authUser.preferredLanguage === 'bn' ? first.messageBn : first.message
+      )
+    }
+  }, [notifications, authUser])
+
+  const updateMedicationReminderPreferences = async (
+    prefs: MedicationReminderPreferences
+  ): Promise<ActionResult> => {
+    if (!isSupabaseConfigured || !authUser) {
+      return { success: false, error: 'Authentication required.' }
+    }
+    const { error } = await supabase.rpc('update_medication_reminder_preferences', {
+      p_enabled: prefs.enabled,
+      p_morning_time: prefs.morningTime,
+      p_noon_time: prefs.noonTime,
+      p_night_time: prefs.nightTime,
+    })
+    if (error) return { success: false, error: error.message }
+    setAuthUser((prev) =>
+      prev
+        ? {
+            ...prev,
+            medicationRemindersEnabled: prefs.enabled,
+            reminderMorningTime: prefs.morningTime,
+            reminderNoonTime: prefs.noonTime,
+            reminderNightTime: prefs.nightTime,
+          }
+        : prev
+    )
+    await refreshAllData()
+    return { success: true }
+  }
+
+  const toggleMedicationReminderActive = async (
+    reminderId: string,
+    isActive: boolean
+  ): Promise<ActionResult> => {
+    if (!isSupabaseConfigured || !authUser) {
+      return { success: false, error: 'Authentication required.' }
+    }
+    const { error } = await supabase
+      .from('medication_reminders')
+      .update({ is_active: isActive })
+      .eq('id', reminderId)
+    if (error) return { success: false, error: error.message }
+    setMedicationReminders((prev) =>
+      prev.map((r) => (r.id === reminderId ? { ...r, isActive } : r))
+    )
+    return { success: true }
+  }
+
   return (
     <AppContext.Provider
       value={{
@@ -2563,6 +2668,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         auditSessions,
         auditLogs,
         medicalRecords,
+        medicationReminders,
         callScreenshots,
         getScheduleForDoctor,
         fetchDoctorBookedSlots,
@@ -2608,6 +2714,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         markNotificationAsRead,
         markAllNotificationsAsRead,
         unreadNotificationCount,
+        updateMedicationReminderPreferences,
+        toggleMedicationReminderActive,
       }}
     >
       {children}
