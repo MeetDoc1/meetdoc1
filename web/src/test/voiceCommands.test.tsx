@@ -10,6 +10,7 @@ import { ThemeProvider } from '../context/ThemeContext'
 import { LanguageProvider } from '../context/LanguageContext'
 import * as AppContextModule from '../context/AppContext'
 import * as aiClientModule from '../lib/aiClient'
+import { resetClientHeartbeatState, sendClientHeartbeat } from '../lib/securityClient'
 
 const LocationEcho = () => {
   const loc = useLocation()
@@ -178,5 +179,22 @@ describe('VoiceCommandWidget Global Component', () => {
         '/patient/find-doctors?specialty=Ophthalmology'
       )
     })
+  })
+
+  it('backs off security heartbeat calls when local backend is offline (503 / network error)', async () => {
+    resetClientHeartbeatState()
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response(JSON.stringify({ status: 'offline' }), { status: 503 }))
+      .mockResolvedValue(new Response(JSON.stringify({ status: 'ok' }), { status: 200 }))
+
+    try {
+      await sendClientHeartbeat({ role: 'public', route: '/' })
+      await sendClientHeartbeat({ role: 'public', route: '/doctors' })
+      expect(fetchSpy).toHaveBeenCalledTimes(1)
+    } finally {
+      fetchSpy.mockRestore()
+      resetClientHeartbeatState()
+    }
   })
 })

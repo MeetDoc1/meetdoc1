@@ -139,13 +139,39 @@ export async function simulateSuspiciousIp(
   return handleResponse<{ status: string; record: TrackedIpRecord }>(res)
 }
 
+const HEARTBEAT_COOLDOWN_MS = 60_000
+const HEARTBEAT_MIN_GAP_MS = 5_000
+
+let heartbeatCooldownUntil = 0
+let lastHeartbeatKey = ''
+let lastHeartbeatAt = 0
+
+export function resetClientHeartbeatState(): void {
+  heartbeatCooldownUntil = 0
+  lastHeartbeatKey = ''
+  lastHeartbeatAt = 0
+}
+
 export async function sendClientHeartbeat(payload: {
   role: 'public' | 'patient' | 'doctor' | 'admin'
   userLabel?: string
   route?: string
 }): Promise<void> {
+  const now = Date.now()
+  if (now < heartbeatCooldownUntil) {
+    return
+  }
+
+  const route = payload.route || '/'
+  const dedupeKey = `${payload.role}:${route}`
+  if (dedupeKey === lastHeartbeatKey && now - lastHeartbeatAt < HEARTBEAT_MIN_GAP_MS) {
+    return
+  }
+  lastHeartbeatKey = dedupeKey
+  lastHeartbeatAt = now
+
   try {
-    await fetch(`${getApiBaseUrl()}/security/heartbeat`, {
+    const res = await fetch(`${getApiBaseUrl()}/security/heartbeat`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -157,10 +183,15 @@ export async function sendClientHeartbeat(payload: {
         platform: 'web',
         role: payload.role,
         user_label: payload.userLabel || 'Anonymous',
-        route: payload.route || '/',
+        route,
       }),
     })
+    if (!res.ok) {
+      heartbeatCooldownUntil = Date.now() + HEARTBEAT_COOLDOWN_MS
+    } else {
+      heartbeatCooldownUntil = 0
+    }
   } catch {
-    // Non-blocking telemetry heartbeat
+    heartbeatCooldownUntil = Date.now() + HEARTBEAT_COOLDOWN_MS
   }
 }
