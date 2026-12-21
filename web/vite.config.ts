@@ -1,5 +1,5 @@
 import react from '@vitejs/plugin-react'
-import { loadEnv, type Plugin } from 'vite'
+import { loadEnv, type Plugin, type ProxyOptions } from 'vite'
 import { defineConfig } from 'vitest/config'
 
 const FORBIDDEN_VITE_KEY_SUBSTRINGS = [
@@ -45,6 +45,35 @@ function blockForbiddenSecretEnvPlugin(): Plugin {
   }
 }
 
+const loggedOfflineProxyTargets = new Set<string>()
+
+function createGracefulApiProxy(target: string, serviceLabel: string): ProxyOptions {
+  return {
+    target,
+    changeOrigin: true,
+    configure(proxy) {
+      proxy.on('error', (err, _req, res) => {
+        if (!loggedOfflineProxyTargets.has(target)) {
+          loggedOfflineProxyTargets.add(target)
+          console.warn(
+            `[vite] ${serviceLabel} (${target}) is not running — continuing in frontend-only mode.`
+          )
+        }
+        if (res && 'writeHead' in res && !res.headersSent) {
+          res.writeHead(503, { 'Content-Type': 'application/json' })
+          res.end(
+            JSON.stringify({
+              status: 'offline',
+              whisper_ready: false,
+              detail: `${serviceLabel} (${target}) is offline: ${err.message}`,
+            })
+          )
+        }
+      })
+    },
+  }
+}
+
 export default defineConfig({
   plugins: [react(), blockForbiddenSecretEnvPlugin()],
   build: {
@@ -52,18 +81,9 @@ export default defineConfig({
   },
   server: {
     proxy: {
-      '/api/bkash': {
-        target: 'http://127.0.0.1:8001',
-        changeOrigin: true,
-      },
-      '/api/notifications': {
-        target: 'http://127.0.0.1:8001',
-        changeOrigin: true,
-      },
-      '/api': {
-        target: 'http://127.0.0.1:8000',
-        changeOrigin: true,
-      },
+      '/api/bkash': createGracefulApiProxy('http://127.0.0.1:8001', 'Local payments server'),
+      '/api/notifications': createGracefulApiProxy('http://127.0.0.1:8001', 'Local payments server'),
+      '/api': createGracefulApiProxy('http://127.0.0.1:8000', 'Local FastAPI backend'),
     },
   },
   test: {

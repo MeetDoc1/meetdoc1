@@ -131,6 +131,40 @@ export interface UseVoiceRecognitionOptions {
   onTranscriptReady?: (transcript: string, provider: string) => void
 }
 
+const WHISPER_HEALTH_TTL_MS = 60_000
+let cachedWhisperHealth: { ready: boolean; expiresAt: number } | null = null
+let inflightWhisperHealth: Promise<boolean> | null = null
+
+async function probeBackendWhisperReady(): Promise<boolean> {
+  const now = Date.now()
+  if (cachedWhisperHealth && now < cachedWhisperHealth.expiresAt) {
+    return cachedWhisperHealth.ready
+  }
+  if (inflightWhisperHealth) {
+    return inflightWhisperHealth
+  }
+
+  inflightWhisperHealth = (async () => {
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null
+    const timer = window.setTimeout(() => controller?.abort(), 2500)
+    try {
+      const res = await fetch(`${getApiBaseUrl()}/health`, { signal: controller?.signal })
+      const data = res.ok ? ((await res.json()) as { whisper_ready?: boolean } | null) : null
+      const ready = data?.whisper_ready === true
+      cachedWhisperHealth = { ready, expiresAt: Date.now() + WHISPER_HEALTH_TTL_MS }
+      return ready
+    } catch {
+      cachedWhisperHealth = { ready: false, expiresAt: Date.now() + WHISPER_HEALTH_TTL_MS }
+      return false
+    } finally {
+      window.clearTimeout(timer)
+      inflightWhisperHealth = null
+    }
+  })()
+
+  return inflightWhisperHealth
+}
+
 export function useVoiceRecognition({
   language,
   mode = 'command',
@@ -162,32 +196,18 @@ export function useVoiceRecognition({
     callbackRef.current = onTranscriptReady
   }, [onTranscriptReady])
 
-  // Auto-detect whether backend Groq Whisper is configured so first-click never wastes a 503 round-trip
+  // Auto-detect whether backend Groq Whisper is configured (cached to avoid duplicate StrictMode/dev probes)
   useEffect(() => {
     if (preferredEngine !== 'whisper' || !hasNativeSpeech || typeof fetch !== 'function') return
     let cancelled = false
-    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null
-    const timer = window.setTimeout(() => controller?.abort(), 2500)
-    fetch(`${getApiBaseUrl()}/health`, { signal: controller?.signal })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data: { whisper_ready?: boolean } | null) => {
-        if (cancelled) return
-        if (!data || data.whisper_ready !== true) {
-          whisperDisabledRef.current = true
-          setActiveEngine('native')
-        }
-      })
-      .catch(() => {
-        if (!cancelled) {
-          whisperDisabledRef.current = true
-          setActiveEngine('native')
-        }
-      })
-      .finally(() => window.clearTimeout(timer))
+    void probeBackendWhisperReady().then((ready) => {
+      if (!cancelled && !ready) {
+        whisperDisabledRef.current = true
+        setActiveEngine('native')
+      }
+    })
     return () => {
       cancelled = true
-      controller?.abort()
-      window.clearTimeout(timer)
     }
   }, [hasNativeSpeech, preferredEngine])
 
