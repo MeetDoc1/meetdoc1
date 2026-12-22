@@ -11,6 +11,7 @@ import { DoctorDashboard } from '../pages/doctor/DoctorDashboard'
 import { DoctorSchedule } from '../pages/doctor/DoctorSchedule'
 import { PatientAppointments } from '../pages/patient/PatientAppointments'
 import { PatientDashboard } from '../pages/patient/PatientDashboard'
+import { AdminAppointments } from '../pages/admin/AdminAppointments'
 import { AdminCallRecords } from '../pages/admin/AdminCallRecords'
 import {
   canDoctorConsultNow,
@@ -20,6 +21,7 @@ import {
 } from '../utils/callEligibility'
 import { isTransientFetchError, runQueryWithRetry } from '../utils/supabaseQueryRetry'
 import {
+  captureCallScreenshotJpegBlob,
   describePresentParticipants,
   formatElapsedSeconds,
   getNextScreenshotDelayMs,
@@ -168,15 +170,7 @@ describe('Video Consultation Room (WebRTC + Jitsi Fallback & Portal Integration)
       />
     )
 
-    // Starts in Jitsi mode by default (meet.ffmuc.net launches in a new tab due to X-Frame-Options)
-    const jitsiLink = await screen.findByRole('link', { name: /Open Live Jitsi Video Call/i })
-    expect(jitsiLink).toHaveAttribute('href', expect.stringContaining('https://meet.ffmuc.net/meetdoc-room-hd-99'))
-    expect(jitsiLink).toHaveAttribute('href', expect.stringContaining('config.p2p.enabled=false'))
-    expect(jitsiLink).toHaveAttribute('href', expect.stringContaining('config.useStunTurn=true'))
-
-    // Switch to built-in WebRTC room
-    fireEvent.click(screen.getByRole('button', { name: /Use WebRTC/i }))
-
+    // Starts in built-in WebRTC mode by default so real video frames + names render
     await waitFor(() => {
       expect(globalThis.navigator.mediaDevices.getUserMedia).toHaveBeenCalled()
     })
@@ -208,10 +202,13 @@ describe('Video Consultation Room (WebRTC + Jitsi Fallback & Portal Integration)
 
     // Switch back to Jitsi Meet room and then back to WebRTC
     fireEvent.click(screen.getByRole('button', { name: /Jitsi Room/i }))
-    expect(await screen.findByRole('link', { name: /Open Live Jitsi Video Call/i })).toBeInTheDocument()
+    const openTabLink = await screen.findByRole('link', { name: /Open Tab/i })
+    expect(openTabLink).toHaveAttribute('href', expect.stringContaining('meetdoc-room-hd-99'))
+    expect(openTabLink).toHaveAttribute('href', expect.stringContaining('config.p2p.enabled=false'))
+    expect(openTabLink).toHaveAttribute('href', expect.stringContaining('config.useStunTurn=true'))
 
     fireEvent.click(screen.getByRole('button', { name: /Use WebRTC/i }))
-    expect(screen.queryByRole('link', { name: /Open Live Jitsi Video Call/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /Open Tab/i })).not.toBeInTheDocument()
 
     // Hang up stops local hardware tracks & triggers callback
     fireEvent.click(screen.getByRole('button', { name: 'End Consultation Call' }))
@@ -238,9 +235,6 @@ describe('Video Consultation Room (WebRTC + Jitsi Fallback & Portal Integration)
         remoteDisplayName="Mahin Ahmad"
       />
     )
-
-    // Switch from default Jitsi mode into WebRTC to exercise camera/microphone permission handling
-    fireEvent.click(screen.getByRole('button', { name: /Use WebRTC/i }))
 
     await waitFor(() => {
       expect(screen.getByText(/permission was denied|No camera or microphone found/i)).toBeInTheDocument()
@@ -862,5 +856,154 @@ describe('Video Consultation Room (WebRTC + Jitsi Fallback & Portal Integration)
     )
     expect(authAttempts).toBe(1)
     expect(denied.error?.message).toBe('JWT expired')
+  })
+
+  it('captures genuine WEBRTC_VIDEO_FRAME screenshots with overlaid participant names when video streams play', async () => {
+    const fillTextSpy = vi.fn()
+    const drawImageSpy = vi.fn()
+    const fakeBlob = new Blob(['jpeg-bytes'], { type: 'image/jpeg' })
+    const origCreateElement = document.createElement.bind(document)
+
+    const createElSpy = vi.spyOn(document, 'createElement').mockImplementation((tagName: string) => {
+      if (tagName.toLowerCase() === 'canvas') {
+        return {
+          width: 960,
+          height: 540,
+          getContext: () => ({
+            fillStyle: '',
+            strokeStyle: '',
+            lineWidth: 1,
+            font: '',
+            fillRect: vi.fn(),
+            fillText: fillTextSpy,
+            drawImage: drawImageSpy,
+            measureText: (t: string) => ({ width: t.length * 8 }),
+            beginPath: vi.fn(),
+            roundRect: vi.fn(),
+            arc: vi.fn(),
+            fill: vi.fn(),
+            stroke: vi.fn(),
+            clip: vi.fn(),
+            save: vi.fn(),
+            restore: vi.fn(),
+            createLinearGradient: () => ({ addColorStop: vi.fn() }),
+          }),
+          toBlob: (cb: (b: Blob | null) => void) => cb(fakeBlob),
+        } as unknown as HTMLCanvasElement
+      }
+      return origCreateElement(tagName)
+    })
+
+    const fakeRemoteVideo = { readyState: 4, videoWidth: 1280, videoHeight: 720 } as unknown as HTMLVideoElement
+    const fakeLocalVideo = { readyState: 4, videoWidth: 640, videoHeight: 480 } as unknown as HTMLVideoElement
+
+    const shot = await captureCallScreenshotJpegBlob({
+      remoteVideo: fakeRemoteVideo,
+      localVideo: fakeLocalVideo,
+      engine: 'webrtc',
+      meetingRoomId: 'meetdoc-apt-9250',
+      appointmentRef: 'APT-9250',
+      doctorName: 'Dr. Rahim Ahmed',
+      patientName: 'Najmus Patient',
+      doctorPresent: true,
+      patientPresent: true,
+      capturedByRole: 'patient',
+      elapsedSeconds: 85,
+    })
+
+    createElSpy.mockRestore()
+    expect(shot).not.toBeNull()
+    expect(shot?.captureSource).toBe('WEBRTC_VIDEO_FRAME')
+    expect(drawImageSpy).toHaveBeenCalledTimes(2)
+    expect(fillTextSpy).toHaveBeenCalledWith('Dr. Rahim Ahmed (Doctor)', expect.any(Number), expect.any(Number), expect.any(Number))
+    expect(fillTextSpy).toHaveBeenCalledWith('You · Najmus Patient', expect.any(Number), expect.any(Number), expect.any(Number))
+  })
+
+  it('shows Enter Call for Admin on active calls and Free Reschedule / 100% Refund for Patient on delayed visits', async () => {
+    const enterMock = vi.fn().mockResolvedValue({ success: true })
+    const delayedApt = makeApt({
+      id: 'apt-delay-1',
+      customId: 'APT-9911',
+      date: '2099-12-22',
+      status: 'IN_PROGRESS',
+      doctorInCall: true,
+      isDelayed: true,
+      delayMinutes: 25,
+      originalTime: '18:00',
+      time: '18:25',
+      delayInGracePeriod: true,
+    })
+
+    mockedUseApp.mockReturnValue({
+      appointments: [delayedApt],
+      doctors: [{ id: 'doc-1', name: 'Dr. Nadia Islam', graceStartTime: '22:00', graceEndTime: '23:00' }],
+      specialties: [],
+      transactions: [],
+      authUser: { id: 'adm-1', fullName: 'Admin User', role: 'admin' },
+      currentPatient: { id: 'pat-1', name: 'Anisur Rahman', phone: '01711111111' },
+      enterConsultationCall: enterMock,
+      heartbeatConsultationCall: vi.fn(),
+      leaveConsultationCall: vi.fn(),
+      uploadCallScreenshot: vi.fn(),
+      rescheduleAppointment: vi.fn(),
+      patientRescheduleDelayedAppointment: vi.fn().mockResolvedValue({ success: true }),
+      patientRefundDelayedAppointment: vi.fn().mockResolvedValue({ success: true, refundAmount: 1000 }),
+      cancelAppointment: vi.fn(),
+      refreshAllData: vi.fn(),
+    } as unknown as ReturnType<typeof useApp>)
+
+    const { unmount } = render(
+      <MemoryRouter>
+        <LanguageProvider>
+          <AdminAppointments />
+        </LanguageProvider>
+      </MemoryRouter>
+    )
+
+    const enterCallBtn = screen.getByRole('button', { name: /Enter Call/i })
+    expect(enterCallBtn).toBeEnabled()
+    fireEvent.click(enterCallBtn)
+    await waitFor(() => {
+      expect(enterMock).toHaveBeenCalledWith('apt-delay-1', 'admin')
+    })
+    unmount()
+
+    const upcomingDelayed = makeApt({
+      id: 'apt-delay-2',
+      customId: 'APT-9912',
+      date: '2099-12-22',
+      status: 'UPCOMING',
+      isDelayed: true,
+      delayMinutes: 25,
+      originalTime: '18:00',
+      time: '18:25',
+      delayInGracePeriod: true,
+    })
+    mockedUseApp.mockReturnValue({
+      appointments: [upcomingDelayed],
+      doctors: [{ id: 'doc-1', name: 'Dr. Nadia Islam', graceStartTime: '22:00', graceEndTime: '23:00' }],
+      specialties: [],
+      transactions: [],
+      authUser: { id: 'pat-u1', fullName: 'Anisur Rahman', role: 'patient' },
+      currentPatient: { id: 'pat-1', name: 'Anisur Rahman', phone: '01711111111' },
+      rescheduleAppointment: vi.fn(),
+      patientRescheduleDelayedAppointment: vi.fn().mockResolvedValue({ success: true }),
+      patientRefundDelayedAppointment: vi.fn().mockResolvedValue({ success: true, refundAmount: 1000 }),
+      cancelAppointment: vi.fn(),
+      refreshAllData: vi.fn(),
+    } as unknown as ReturnType<typeof useApp>)
+
+    render(
+      <MemoryRouter>
+        <LanguageProvider>
+          <PatientAppointments />
+        </LanguageProvider>
+      </MemoryRouter>
+    )
+
+    expect(screen.getByText(/Delayed \+25m/i)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Join Call/i })).toBeEnabled()
+    expect(screen.getByRole('button', { name: /Reschedule Free/i })).toBeEnabled()
+    expect(screen.getByRole('button', { name: /100% Refund/i })).toBeEnabled()
   })
 })

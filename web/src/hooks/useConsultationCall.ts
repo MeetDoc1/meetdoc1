@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useCallback } from 'react'
 import { supabase, isSupabaseConfigured } from '../lib/supabase'
 import { fetchIceConfiguration, getFallbackIceResolution } from '../lib/iceConfig'
 
-export type CallParticipantRole = 'doctor' | 'patient'
+export type CallParticipantRole = 'doctor' | 'patient' | 'admin'
 
 export type CallConnectionState =
   | 'idle'
@@ -30,6 +30,11 @@ export interface RemotePeerState {
   hasVideo: boolean
 }
 
+export interface RemotePeerEntry extends RemotePeerState {
+  sessionId: string
+  stream: MediaStream | null
+}
+
 interface UseConsultationCallOptions {
   meetingRoomId: string
   localUserId: string
@@ -54,38 +59,53 @@ export function useConsultationCall({
   autoJoin = true,
   onRemoteHangup,
 }: UseConsultationCallOptions) {
+  const isObserver = localRole === 'admin'
   const [callState, setCallState] = useState<CallConnectionState>(
     autoJoin ? 'initializing' : 'idle'
   )
   const [elapsedSeconds, setElapsedSeconds] = useState(0)
-  const [micMuted, setMicMuted] = useState(false)
-  const [camOff, setCamOff] = useState(false)
+  const [micMuted, setMicMuted] = useState(isObserver)
+  const [camOff, setCamOff] = useState(isObserver)
   const [isScreenSharing, setIsScreenSharing] = useState(false)
   const [mediaWarning, setMediaWarning] = useState<string | null>(null)
   const [localStream, setLocalStream] = useState<MediaStream | null>(null)
-  const [remoteStream, setRemoteStream] = useState<MediaStream | null>(null)
+  const [remotePeers, setRemotePeers] = useState<RemotePeerEntry[]>([])
   const [chatMessages, setChatMessages] = useState<ConsultationChatMessage[]>([])
   const [iceProvider, setIceProvider] = useState<string>(() => getFallbackIceResolution().provider)
   const [hasTurnRelay, setHasTurnRelay] = useState<boolean>(() => getFallbackIceResolution().hasTurn)
-  const [remotePeer, setRemotePeer] = useState<RemotePeerState>({
-    connected: false,
-    name: localRole === 'doctor' ? 'Patient' : 'Doctor',
-    role: localRole === 'doctor' ? 'patient' : 'doctor',
-    micMuted: false,
-    camOff: false,
-    hasVideo: false,
-  })
 
-  const pcRef = useRef<RTCPeerConnection | null>(null)
+  const pcsRef = useRef<Map<string, RTCPeerConnection>>(new Map())
+  const pendingIceMapRef = useRef<Map<string, RTCIceCandidateInit[]>>(new Map())
+  const iceRestartedSetRef = useRef<Set<string>>(new Set())
+  const offeringSetRef = useRef<Set<string>>(new Set())
   const localStreamRef = useRef<MediaStream | null>(null)
   const screenStreamRef = useRef<MediaStream | null>(null)
   const channelRef = useRef<ReturnType<typeof supabase.channel> | null>(null)
-  const pendingIceRef = useRef<RTCIceCandidateInit[]>([])
   const callSessionIdRef = useRef<string>('')
-  const remoteSessionIdRef = useRef<string>('')
   const iceConfigRef = useRef<RTCConfiguration>(getFallbackIceResolution().rtcConfig)
-  const iceRestartAttemptedRef = useRef(false)
   const mountedRef = useRef(true)
+
+  const primaryPeer: RemotePeerEntry | undefined =
+    remotePeers.find((p) => p.role !== 'admin') ?? remotePeers[0]
+
+  const remoteStream: MediaStream | null = primaryPeer?.stream ?? null
+  const remotePeer: RemotePeerState = primaryPeer
+    ? {
+        connected: primaryPeer.connected,
+        name: primaryPeer.name,
+        role: primaryPeer.role,
+        micMuted: primaryPeer.micMuted,
+        camOff: primaryPeer.camOff,
+        hasVideo: primaryPeer.hasVideo,
+      }
+    : {
+        connected: false,
+        name: localRole === 'doctor' ? 'Patient' : 'Doctor',
+        role: localRole === 'doctor' ? 'patient' : 'doctor',
+        micMuted: false,
+        camOff: false,
+        hasVideo: false,
+      }
 
   const getCallSessionId = useCallback(() => {
     if (!callSessionIdRef.current) {
@@ -98,23 +118,82 @@ export function useConsultationCall({
     return callSessionIdRef.current
   }, [localUserId, localRole])
 
-  const closePeerConnection = useCallback(() => {
-    pendingIceRef.current = []
-    remoteSessionIdRef.current = ''
-    iceRestartAttemptedRef.current = false
-    if (pcRef.current) {
+  const upsertRemotePeer = useCallback(
+    (sessionId: string, updater: (prev: RemotePeerEntry) => RemotePeerEntry) => {
+      if (!mountedRef.current || !sessionId || sessionId === callSessionIdRef.current) return
+      setRemotePeers((prev) => {
+        const idx = prev.findIndex((p) => p.sessionId === sessionId)
+        const base: RemotePeerEntry =
+          idx >= 0
+            ? prev[idx]
+            : {
+                sessionId,
+                connected: false,
+                name: 'Participant',
+                role: localRole === 'doctor' ? 'patient' : 'doctor',
+                micMuted: false,
+                camOff: false,
+                hasVideo: false,
+                stream: null,
+              }
+        const nextEntry = updater(base)
+        if (idx >= 0) {
+          const copy = [...prev]
+          copy[idx] = nextEntry
+          return copy
+        }
+        return [...prev, nextEntry]
+      })
+    },
+    [localRole]
+  )
+
+  const closePeerConnection = useCallback((peerSessionId?: string) => {
+    if (peerSessionId) {
+      pendingIceMapRef.current.delete(peerSessionId)
+      iceRestartedSetRef.current.delete(peerSessionId)
+      offeringSetRef.current.delete(peerSessionId)
+      const pc = pcsRef.current.get(peerSessionId)
+      if (pc) {
+        try {
+          pc.onicecandidate = null
+          pc.ontrack = null
+          pc.oniceconnectionstatechange = null
+          pc.close()
+        } catch {
+          // Ignore close errors
+        }
+        pcsRef.current.delete(peerSessionId)
+      }
+      if (mountedRef.current) {
+        setRemotePeers((prev) =>
+          prev.map((p) =>
+            p.sessionId === peerSessionId
+              ? { ...p, connected: false, hasVideo: false, stream: null }
+              : p
+          )
+        )
+      }
+      return
+    }
+
+    pendingIceMapRef.current.clear()
+    iceRestartedSetRef.current.clear()
+    offeringSetRef.current.clear()
+    for (const pc of pcsRef.current.values()) {
       try {
-        pcRef.current.onicecandidate = null
-        pcRef.current.ontrack = null
-        pcRef.current.oniceconnectionstatechange = null
-        pcRef.current.close()
+        pc.onicecandidate = null
+        pc.ontrack = null
+        pc.oniceconnectionstatechange = null
+        pc.close()
       } catch {
         // Ignore close errors
       }
-      pcRef.current = null
     }
-    setRemoteStream(null)
-    setRemotePeer((prev) => ({ ...prev, connected: false, hasVideo: false }))
+    pcsRef.current.clear()
+    if (mountedRef.current) {
+      setRemotePeers([])
+    }
   }, [])
 
   const stopMediaTracks = useCallback(() => {
@@ -135,6 +214,12 @@ export function useConsultationCall({
   }, [])
 
   const acquireLocalMedia = useCallback(async (): Promise<MediaStream | null> => {
+    if (isObserver) {
+      setCamOff(true)
+      setMicMuted(true)
+      return null
+    }
+
     if (localStreamRef.current) {
       const hasLiveTracks = localStreamRef.current
         .getTracks()
@@ -183,7 +268,6 @@ export function useConsultationCall({
       setMicMuted(false)
       return stream
     } catch {
-      // Fallback: try audio-only if camera hardware is missing or occupied
       try {
         const audioOnly = await navigator.mediaDevices.getUserMedia({
           video: false,
@@ -213,7 +297,7 @@ export function useConsultationCall({
         return null
       }
     }
-  }, [])
+  }, [isObserver])
 
   const resolveIceServers = useCallback(async (): Promise<RTCConfiguration> => {
     const resolved = await fetchIceConfiguration()
@@ -225,26 +309,29 @@ export function useConsultationCall({
     return resolved.rtcConfig
   }, [])
 
-  const createPeerConnection = useCallback(
-    (stream: MediaStream | null, config?: RTCConfiguration): RTCPeerConnection | null => {
+  const createPeerConnectionForPeer = useCallback(
+    (
+      peerSessionId: string,
+      stream: MediaStream | null,
+      config?: RTCConfiguration
+    ): RTCPeerConnection | null => {
       if (typeof RTCPeerConnection === 'undefined') {
         setMediaWarning('WebRTC is not supported in this browser.')
         return null
       }
 
-      closePeerConnection()
+      closePeerConnection(peerSessionId)
       const pc = new RTCPeerConnection(config || iceConfigRef.current)
-      pcRef.current = pc
+      pcsRef.current.set(peerSessionId, pc)
 
       if (stream) {
         for (const track of stream.getTracks()) {
           pc.addTrack(track, stream)
         }
       } else {
-        // Allow receiving remote audio/video even when local device has no webcam/mic
         try {
-          pc.addTransceiver('video', { direction: 'recvonly' })
-          pc.addTransceiver('audio', { direction: 'recvonly' })
+          pc.addTransceiver?.('video', { direction: 'recvonly' })
+          pc.addTransceiver?.('audio', { direction: 'recvonly' })
         } catch {
           // Ignore unsupported transceiver in partial environments
         }
@@ -257,6 +344,7 @@ export function useConsultationCall({
             event: 'rtc-ice',
             payload: {
               senderSessionId: callSessionIdRef.current,
+              targetSessionId: peerSessionId,
               candidate: event.candidate.toJSON(),
             },
           })
@@ -265,32 +353,35 @@ export function useConsultationCall({
 
       pc.ontrack = (event) => {
         const incoming = event.streams?.[0] || new MediaStream([event.track])
-        setRemoteStream(incoming)
         const hasVideoTrack = incoming
           .getVideoTracks()
           .some((t) => t.readyState === 'live' && t.enabled)
-        setRemotePeer((prev) => ({
+        upsertRemotePeer(peerSessionId, (prev) => ({
           ...prev,
           connected: true,
+          stream: incoming,
           hasVideo: hasVideoTrack || event.track.kind === 'video',
         }))
-        iceRestartAttemptedRef.current = false
+        iceRestartedSetRef.current.delete(peerSessionId)
         setCallState('connected')
       }
 
       pc.oniceconnectionstatechange = () => {
         const state = pc.iceConnectionState
         if (state === 'connected' || state === 'completed') {
-          iceRestartAttemptedRef.current = false
+          iceRestartedSetRef.current.delete(peerSessionId)
           setCallState('connected')
-          setRemotePeer((prev) => ({ ...prev, connected: true }))
+          upsertRemotePeer(peerSessionId, (prev) => ({ ...prev, connected: true }))
         } else if (state === 'disconnected') {
-          setCallState('connecting')
+          setCallState((cur) => (cur === 'connected' ? 'connecting' : cur))
         } else if (state === 'failed') {
-          if (!iceRestartAttemptedRef.current && channelRef.current) {
-            iceRestartAttemptedRef.current = true
+          if (!iceRestartedSetRef.current.has(peerSessionId) && channelRef.current) {
+            iceRestartedSetRef.current.add(peerSessionId)
             setCallState('connecting')
-            if (localRole === 'doctor' && typeof pc.createOffer === 'function') {
+            if (
+              callSessionIdRef.current < peerSessionId &&
+              typeof pc.createOffer === 'function'
+            ) {
               void pc
                 .createOffer({ iceRestart: true, offerToReceiveAudio: true, offerToReceiveVideo: true })
                 .then(async (restartOffer) => {
@@ -300,6 +391,7 @@ export function useConsultationCall({
                     event: 'rtc-offer',
                     payload: {
                       senderSessionId: callSessionIdRef.current,
+                      targetSessionId: peerSessionId,
                       senderRole: localRole,
                       senderName: localName,
                       sdp: pc.localDescription?.toJSON() || restartOffer,
@@ -313,49 +405,48 @@ export function useConsultationCall({
               void channelRef.current.send({
                 type: 'broadcast',
                 event: 'rtc-ice-restart',
-                payload: { senderSessionId: callSessionIdRef.current },
+                payload: {
+                  senderSessionId: callSessionIdRef.current,
+                  targetSessionId: peerSessionId,
+                },
               })
             }
             return
           }
-          setRemotePeer((prev) => ({ ...prev, connected: false }))
-          if (mountedRef.current) {
-            setCallState('waiting')
-            setMediaWarning(
-              'Cross-network connection was interrupted. Click Retry or switch to Jitsi Room above.'
-            )
-          }
+          upsertRemotePeer(peerSessionId, (prev) => ({ ...prev, connected: false }))
         } else if (state === 'closed') {
-          setRemotePeer((prev) => ({ ...prev, connected: false }))
-          if (mountedRef.current) {
-            setCallState('waiting')
-          }
+          upsertRemotePeer(peerSessionId, (prev) => ({ ...prev, connected: false }))
         }
       }
 
       return pc
     },
-    [closePeerConnection, localName, localRole]
+    [closePeerConnection, localName, localRole, upsertRemotePeer]
   )
 
-  const sendOfferToRemote = useCallback(
-    async (options?: { iceRestart?: boolean; remoteSessionId?: string }) => {
-      if (!channelRef.current) return
-      const iceConfig = await resolveIceServers()
-      const stream = await acquireLocalMedia()
-      const existingPc = pcRef.current
-      const reuseExisting =
-        Boolean(options?.iceRestart) &&
-        Boolean(existingPc) &&
-        existingPc?.signalingState !== 'closed'
-
-      const pc = reuseExisting && existingPc ? existingPc : createPeerConnection(stream, iceConfig)
-      if (!pc) return
-      if (options?.remoteSessionId) {
-        remoteSessionIdRef.current = options.remoteSessionId
-      }
+  const sendOfferToPeer = useCallback(
+    async (
+      peerSessionId: string,
+      options?: { iceRestart?: boolean }
+    ) => {
+      if (!channelRef.current || !peerSessionId || peerSessionId === callSessionIdRef.current) return
+      if (offeringSetRef.current.has(peerSessionId) && !options?.iceRestart) return
+      offeringSetRef.current.add(peerSessionId)
       try {
-        setCallState('connecting')
+        const iceConfig = await resolveIceServers()
+        const stream = await acquireLocalMedia()
+        const existingPc = pcsRef.current.get(peerSessionId)
+        const reuseExisting =
+          Boolean(options?.iceRestart) &&
+          Boolean(existingPc) &&
+          existingPc?.signalingState !== 'closed'
+
+        const pc =
+          reuseExisting && existingPc
+            ? existingPc
+            : createPeerConnectionForPeer(peerSessionId, stream, iceConfig)
+        if (!pc) return
+        setCallState((cur) => (cur === 'connected' ? 'connected' : 'connecting'))
         const offer = await pc.createOffer({
           offerToReceiveAudio: true,
           offerToReceiveVideo: true,
@@ -367,19 +458,26 @@ export function useConsultationCall({
           event: 'rtc-offer',
           payload: {
             senderSessionId: callSessionIdRef.current,
+            targetSessionId: peerSessionId,
             senderRole: localRole,
             senderName: localName,
             sdp: pc.localDescription?.toJSON() || offer,
           },
         })
       } catch {
-        setCallState('waiting')
+        setCallState((cur) => (cur === 'connected' ? 'connected' : 'waiting'))
+      } finally {
+        offeringSetRef.current.delete(peerSessionId)
       }
     },
-    [acquireLocalMedia, createPeerConnection, localName, localRole, resolveIceServers]
+    [acquireLocalMedia, createPeerConnectionForPeer, localName, localRole, resolveIceServers]
   )
 
-  // Manage live call duration counter while connected or in progress
+  const shouldInitiateOffer = useCallback((remoteSessionId: string) => {
+    const mine = callSessionIdRef.current
+    return Boolean(mine && remoteSessionId && mine < remoteSessionId)
+  }, [])
+
   useEffect(() => {
     if (callState !== 'connected') return
     const interval = window.setInterval(() => {
@@ -388,7 +486,6 @@ export function useConsultationCall({
     return () => window.clearInterval(interval)
   }, [callState])
 
-  // Start / join call signaling and acquire media when autoJoin is true
   const startOrRejoinCall = useCallback(async () => {
     if (!meetingRoomId) return
     const sessionKey = getCallSessionId()
@@ -421,89 +518,110 @@ export function useConsultationCall({
           role: CallParticipantRole
           name: string
         }>()
-        const entries = Object.entries(state)
-          .filter(([key]) => key !== callSessionIdRef.current)
-          .flatMap(([, list]) => list)
-
-        if (entries.length > 0) {
-          const peer = entries[0]
-          setRemotePeer((prev) => ({
+        for (const [peerKey, list] of Object.entries(state)) {
+          if (!peerKey || peerKey === callSessionIdRef.current || !list?.length) continue
+          const peer = list[0]
+          upsertRemotePeer(peerKey, (prev) => ({
             ...prev,
             name: peer.name || prev.name,
             role: peer.role || prev.role,
           }))
-          if (localRole === 'doctor' && !pcRef.current) {
-            void sendOfferToRemote()
+          if (shouldInitiateOffer(peerKey) && !pcsRef.current.has(peerKey)) {
+            void sendOfferToPeer(peerKey)
           }
         }
       })
       .on('broadcast', { event: 'peer-ready' }, (msg) => {
         const payload = msg.payload as {
           senderSessionId?: string
+          targetSessionId?: string
           senderRole?: CallParticipantRole
           senderName?: string
         }
-        if (!payload || payload.senderSessionId === callSessionIdRef.current) return
-        setRemotePeer((prev) => ({
+        const peerId = payload?.senderSessionId
+        if (!peerId || peerId === callSessionIdRef.current) return
+        if (payload.targetSessionId && payload.targetSessionId !== callSessionIdRef.current) return
+
+        upsertRemotePeer(peerId, (prev) => ({
           ...prev,
           name: payload.senderName || prev.name,
           role: payload.senderRole || prev.role,
         }))
-        if (localRole === 'doctor') {
-          const samePeerActive =
-            Boolean(pcRef.current) &&
-            remoteSessionIdRef.current === (payload.senderSessionId || '') &&
-            pcRef.current?.iceConnectionState !== 'failed' &&
-            pcRef.current?.iceConnectionState !== 'closed'
-          if (!samePeerActive) {
-            void sendOfferToRemote({ remoteSessionId: payload.senderSessionId })
-          }
+
+        const existingPc = pcsRef.current.get(peerId)
+        const activePc =
+          Boolean(existingPc) &&
+          existingPc?.iceConnectionState !== 'failed' &&
+          existingPc?.iceConnectionState !== 'closed'
+
+        if (!payload.targetSessionId) {
+          // Respond directly so the newly arrived peer also learns our sessionId/role/name immediately
+          void channel.send({
+            type: 'broadcast',
+            event: 'peer-ready',
+            payload: {
+              senderSessionId: callSessionIdRef.current,
+              targetSessionId: peerId,
+              senderRole: localRole,
+              senderName: localName,
+            },
+          })
+        }
+
+        if (shouldInitiateOffer(peerId) && !activePc) {
+          void sendOfferToPeer(peerId)
         }
       })
       .on('broadcast', { event: 'rtc-ice-restart' }, (msg) => {
-        const payload = msg.payload as { senderSessionId?: string }
-        if (!payload || payload.senderSessionId === callSessionIdRef.current) return
-        if (localRole === 'doctor') {
-          void sendOfferToRemote({
-            iceRestart: true,
-            remoteSessionId: payload.senderSessionId,
-          })
+        const payload = msg.payload as { senderSessionId?: string; targetSessionId?: string }
+        const peerId = payload?.senderSessionId
+        if (!peerId || peerId === callSessionIdRef.current) return
+        if (payload.targetSessionId && payload.targetSessionId !== callSessionIdRef.current) return
+        if (shouldInitiateOffer(peerId)) {
+          void sendOfferToPeer(peerId, { iceRestart: true })
         }
       })
       .on('broadcast', { event: 'rtc-offer' }, async (msg) => {
         const payload = msg.payload as {
           senderSessionId?: string
+          targetSessionId?: string
           senderName?: string
           senderRole?: CallParticipantRole
           sdp?: RTCSessionDescriptionInit
         }
-        if (!payload?.sdp || payload.senderSessionId === callSessionIdRef.current) return
+        const peerId = payload?.senderSessionId
+        if (!payload?.sdp || !peerId || peerId === callSessionIdRef.current) return
+        if (payload.targetSessionId && payload.targetSessionId !== callSessionIdRef.current) return
 
-        setRemotePeer((prev) => ({
+        upsertRemotePeer(peerId, (prev) => ({
           ...prev,
           name: payload.senderName || prev.name,
           role: payload.senderRole || prev.role,
         }))
-        setCallState('connecting')
+        setCallState((cur) => (cur === 'connected' ? 'connected' : 'connecting'))
 
         const iceConfig = await resolveIceServers()
-        const media = localStreamRef.current || stream || (await acquireLocalMedia())
-        const canReusePc =
-          Boolean(pcRef.current) &&
-          remoteSessionIdRef.current === (payload.senderSessionId || '') &&
-          pcRef.current?.signalingState !== 'closed'
-        const pc = canReusePc && pcRef.current ? pcRef.current : createPeerConnection(media, iceConfig)
+        const media = isObserver
+          ? null
+          : localStreamRef.current || stream || (await acquireLocalMedia())
+        const existingPc = pcsRef.current.get(peerId)
+        const canReusePc = Boolean(existingPc) && existingPc?.signalingState !== 'closed'
+        const pc =
+          canReusePc && existingPc
+            ? existingPc
+            : createPeerConnectionForPeer(peerId, media, iceConfig)
         if (!pc) return
-        remoteSessionIdRef.current = payload.senderSessionId || ''
 
         try {
           await pc.setRemoteDescription(new RTCSessionDescription(payload.sdp))
-          while (pendingIceRef.current.length > 0) {
-            const candidate = pendingIceRef.current.shift()
+          const queued = pendingIceMapRef.current.get(peerId) || []
+          while (queued.length > 0) {
+            const candidate = queued.shift()
             if (candidate) {
               await pc.addIceCandidate(new RTCIceCandidate(candidate)).catch(() => undefined)
             }
           }
+          pendingIceMapRef.current.set(peerId, queued)
           const answer = await pc.createAnswer()
           await pc.setLocalDescription(answer)
           await channel.send({
@@ -511,27 +629,31 @@ export function useConsultationCall({
             event: 'rtc-answer',
             payload: {
               senderSessionId: callSessionIdRef.current,
+              targetSessionId: peerId,
               senderName: localName,
               senderRole: localRole,
               sdp: pc.localDescription?.toJSON() || answer,
             },
           })
         } catch {
-          setCallState('waiting')
+          setCallState((cur) => (cur === 'connected' ? 'connected' : 'waiting'))
         }
       })
       .on('broadcast', { event: 'rtc-answer' }, async (msg) => {
         const payload = msg.payload as {
           senderSessionId?: string
+          targetSessionId?: string
           senderName?: string
           senderRole?: CallParticipantRole
           sdp?: RTCSessionDescriptionInit
         }
-        if (!payload?.sdp || payload.senderSessionId === callSessionIdRef.current) return
-        const pc = pcRef.current
+        const peerId = payload?.senderSessionId
+        if (!payload?.sdp || !peerId || peerId === callSessionIdRef.current) return
+        if (payload.targetSessionId && payload.targetSessionId !== callSessionIdRef.current) return
+        const pc = pcsRef.current.get(peerId)
         if (!pc) return
 
-        setRemotePeer((prev) => ({
+        upsertRemotePeer(peerId, (prev) => ({
           ...prev,
           name: payload.senderName || prev.name,
           role: payload.senderRole || prev.role,
@@ -539,12 +661,14 @@ export function useConsultationCall({
 
         try {
           await pc.setRemoteDescription(new RTCSessionDescription(payload.sdp))
-          while (pendingIceRef.current.length > 0) {
-            const candidate = pendingIceRef.current.shift()
+          const queued = pendingIceMapRef.current.get(peerId) || []
+          while (queued.length > 0) {
+            const candidate = queued.shift()
             if (candidate) {
               await pc.addIceCandidate(new RTCIceCandidate(candidate)).catch(() => undefined)
             }
           }
+          pendingIceMapRef.current.set(peerId, queued)
         } catch {
           // Ignore duplicate answer
         }
@@ -552,12 +676,17 @@ export function useConsultationCall({
       .on('broadcast', { event: 'rtc-ice' }, async (msg) => {
         const payload = msg.payload as {
           senderSessionId?: string
+          targetSessionId?: string
           candidate?: RTCIceCandidateInit
         }
-        if (!payload?.candidate || payload.senderSessionId === callSessionIdRef.current) return
-        const pc = pcRef.current
+        const peerId = payload?.senderSessionId
+        if (!payload?.candidate || !peerId || peerId === callSessionIdRef.current) return
+        if (payload.targetSessionId && payload.targetSessionId !== callSessionIdRef.current) return
+        const pc = pcsRef.current.get(peerId)
         if (!pc || !pc.remoteDescription) {
-          pendingIceRef.current.push(payload.candidate)
+          const queue = pendingIceMapRef.current.get(peerId) || []
+          queue.push(payload.candidate)
+          pendingIceMapRef.current.set(peerId, queue)
           return
         }
         await pc.addIceCandidate(new RTCIceCandidate(payload.candidate)).catch(() => undefined)
@@ -565,12 +694,17 @@ export function useConsultationCall({
       .on('broadcast', { event: 'media-state' }, (msg) => {
         const payload = msg.payload as {
           senderSessionId?: string
+          senderRole?: CallParticipantRole
+          senderName?: string
           micMuted?: boolean
           camOff?: boolean
         }
-        if (!payload || payload.senderSessionId === callSessionIdRef.current) return
-        setRemotePeer((prev) => ({
+        const peerId = payload?.senderSessionId
+        if (!payload || !peerId || peerId === callSessionIdRef.current) return
+        upsertRemotePeer(peerId, (prev) => ({
           ...prev,
+          name: payload.senderName || prev.name,
+          role: payload.senderRole || prev.role,
           micMuted: Boolean(payload.micMuted),
           camOff: Boolean(payload.camOff),
         }))
@@ -589,9 +723,23 @@ export function useConsultationCall({
           },
         ])
       })
+      .on('broadcast', { event: 'peer-left' }, (msg) => {
+        const payload = msg.payload as { senderSessionId?: string; senderRole?: CallParticipantRole }
+        const peerId = payload?.senderSessionId
+        if (!peerId || peerId === callSessionIdRef.current) return
+        closePeerConnection(peerId)
+        setRemotePeers((prev) => prev.filter((p) => p.sessionId !== peerId))
+      })
       .on('broadcast', { event: 'call-ended' }, (msg) => {
-        const payload = msg.payload as { senderSessionId?: string }
+        const payload = msg.payload as { senderSessionId?: string; senderRole?: CallParticipantRole }
         if (payload?.senderSessionId === callSessionIdRef.current) return
+        if (payload?.senderRole === 'admin') {
+          if (payload.senderSessionId) {
+            closePeerConnection(payload.senderSessionId)
+            setRemotePeers((prev) => prev.filter((p) => p.sessionId !== payload.senderSessionId))
+          }
+          return
+        }
         closePeerConnection()
         setCallState('waiting')
         onRemoteHangup?.()
@@ -619,6 +767,8 @@ export function useConsultationCall({
             event: 'media-state',
             payload: {
               senderSessionId: callSessionIdRef.current,
+              senderRole: localRole,
+              senderName: localName,
               micMuted,
               camOff,
             },
@@ -634,11 +784,14 @@ export function useConsultationCall({
     localName,
     micMuted,
     camOff,
-    sendOfferToRemote,
-    createPeerConnection,
+    isObserver,
+    shouldInitiateOffer,
+    sendOfferToPeer,
+    createPeerConnectionForPeer,
     closePeerConnection,
     onRemoteHangup,
     resolveIceServers,
+    upsertRemotePeer,
   ])
 
   useEffect(() => {
@@ -666,18 +819,23 @@ export function useConsultationCall({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [meetingRoomId, autoJoin])
 
-  const broadcastMediaState = useCallback((nextMicMuted: boolean, nextCamOff: boolean) => {
-    if (!channelRef.current) return
-    void channelRef.current.send({
-      type: 'broadcast',
-      event: 'media-state',
-      payload: {
-        senderSessionId: callSessionIdRef.current,
-        micMuted: nextMicMuted,
-        camOff: nextCamOff,
-      },
-    })
-  }, [])
+  const broadcastMediaState = useCallback(
+    (nextMicMuted: boolean, nextCamOff: boolean) => {
+      if (!channelRef.current) return
+      void channelRef.current.send({
+        type: 'broadcast',
+        event: 'media-state',
+        payload: {
+          senderSessionId: callSessionIdRef.current,
+          senderRole: localRole,
+          senderName: localName,
+          micMuted: nextMicMuted,
+          camOff: nextCamOff,
+        },
+      })
+    },
+    [localName, localRole]
+  )
 
   const toggleMic = useCallback(() => {
     const nextMuted = !micMuted
@@ -717,10 +875,10 @@ export function useConsultationCall({
         screenStreamRef.current = null
       }
       const camTrack = localStreamRef.current?.getVideoTracks()[0] || null
-      if (pcRef.current && camTrack) {
-        const sender = pcRef.current.getSenders().find((s) => s.track?.kind === 'video')
-        if (sender) {
-          await sender.replaceTrack(camTrack).catch(() => undefined)
+      for (const pc of pcsRef.current.values()) {
+        if (camTrack) {
+          const sender = pc.getSenders().find((s) => s.track?.kind === 'video')
+          if (sender) await sender.replaceTrack(camTrack).catch(() => undefined)
         }
       }
       setLocalStream(localStreamRef.current)
@@ -736,11 +894,9 @@ export function useConsultationCall({
       screenStreamRef.current = displayStream
       setIsScreenSharing(true)
 
-      if (pcRef.current) {
-        const sender = pcRef.current.getSenders().find((s) => s.track?.kind === 'video')
-        if (sender) {
-          await sender.replaceTrack(screenTrack).catch(() => undefined)
-        }
+      for (const pc of pcsRef.current.values()) {
+        const sender = pc.getSenders().find((s) => s.track?.kind === 'video')
+        if (sender) await sender.replaceTrack(screenTrack).catch(() => undefined)
       }
 
       const previewStream = new MediaStream([
@@ -752,10 +908,10 @@ export function useConsultationCall({
       screenTrack.onended = () => {
         void (async () => {
           const camTrack = localStreamRef.current?.getVideoTracks()[0] || null
-          if (pcRef.current && camTrack) {
-            const sender = pcRef.current.getSenders().find((s) => s.track?.kind === 'video')
-            if (sender) {
-              await sender.replaceTrack(camTrack).catch(() => undefined)
+          for (const pc of pcsRef.current.values()) {
+            if (camTrack) {
+              const sender = pc.getSenders().find((s) => s.track?.kind === 'video')
+              if (sender) await sender.replaceTrack(camTrack).catch(() => undefined)
             }
           }
           setLocalStream(localStreamRef.current)
@@ -770,15 +926,15 @@ export function useConsultationCall({
   const retryMediaDevices = useCallback(async () => {
     stopMediaTracks()
     const stream = await acquireLocalMedia()
-    if (stream && pcRef.current) {
-      for (const track of stream.getTracks()) {
-        const existingSender = pcRef.current
-          .getSenders()
-          .find((s) => s.track?.kind === track.kind)
-        if (existingSender) {
-          await existingSender.replaceTrack(track).catch(() => undefined)
-        } else {
-          pcRef.current.addTrack(track, stream)
+    if (stream) {
+      for (const pc of pcsRef.current.values()) {
+        for (const track of stream.getTracks()) {
+          const existingSender = pc.getSenders().find((s) => s.track?.kind === track.kind)
+          if (existingSender) {
+            await existingSender.replaceTrack(track).catch(() => undefined)
+          } else {
+            pc.addTrack(track, stream)
+          }
         }
       }
     }
@@ -819,8 +975,11 @@ export function useConsultationCall({
       await channelRef.current
         .send({
           type: 'broadcast',
-          event: 'call-ended',
-          payload: { senderSessionId: callSessionIdRef.current },
+          event: isObserver ? 'peer-left' : 'call-ended',
+          payload: {
+            senderSessionId: callSessionIdRef.current,
+            senderRole: localRole,
+          },
         })
         .catch(() => undefined)
       await supabase.removeChannel(channelRef.current).catch(() => undefined)
@@ -829,7 +988,7 @@ export function useConsultationCall({
     closePeerConnection()
     stopMediaTracks()
     setCallState('ended')
-  }, [closePeerConnection, stopMediaTracks])
+  }, [closePeerConnection, isObserver, localRole, stopMediaTracks])
 
   return {
     callState,
@@ -844,6 +1003,7 @@ export function useConsultationCall({
     localStream,
     remoteStream,
     remotePeer,
+    remotePeers,
     chatMessages,
     toggleMic,
     toggleCam,

@@ -33,6 +33,8 @@ export interface Doctor {
   email?: string
   phone?: string
   age?: number
+  graceStartTime?: string
+  graceEndTime?: string
 }
 
 export type DoctorFilterOptions = {

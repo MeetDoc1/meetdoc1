@@ -2,8 +2,10 @@ import { useState, useMemo } from 'react'
 import {
   SearchIcon,
   CloseIcon,
+  VideoIcon,
 } from '../../components/Icons'
 import { StatusBadge } from '../../components/common/StatusBadge'
+import { ConsultationVideoRoom } from '../../components/common/ConsultationVideoRoom'
 import { useApp } from '../../context/AppContext'
 import { formatDisplayId } from '../../utils/displayId'
 import { withEffectiveAppointmentStatus } from '../../utils/callEligibility'
@@ -11,7 +13,16 @@ import { matchDoctorSpecialty, resolveSpecialtyOptions } from '../../constants/s
 import type { Appointment } from '../../types/models'
 
 export const AdminAppointments = () => {
-  const { appointments, doctors, specialties } = useApp()
+  const {
+    appointments,
+    doctors,
+    specialties,
+    authUser,
+    enterConsultationCall,
+    heartbeatConsultationCall,
+    leaveConsultationCall,
+    uploadCallScreenshot,
+  } = useApp()
   const specialtyOptions = useMemo(() => resolveSpecialtyOptions(specialties), [specialties])
 
   const [searchTerm, setSearchTerm] = useState('')
@@ -19,6 +30,18 @@ export const AdminAppointments = () => {
   const [selectedDoctorId, setSelectedDoctorId] = useState<string>('all')
   const [selectedSpecialty, setSelectedSpecialty] = useState<string>('all')
   const [selectedAppointment, setSelectedAppointment] = useState<Appointment | null>(null)
+  const [activeAuditCallApt, setActiveAuditCallApt] = useState<Appointment | null>(null)
+  const [callEnterError, setCallEnterError] = useState<string | null>(null)
+
+  const handleEnterCallAsAdmin = async (apt: Appointment) => {
+    setCallEnterError(null)
+    const res = await enterConsultationCall(apt.id, 'admin')
+    if (!res.success) {
+      setCallEnterError(res.error || 'Unable to enter consultation call.')
+      return
+    }
+    setActiveAuditCallApt(apt)
+  }
 
   const effectiveAppointments = useMemo(
     () => appointments.map((apt) => withEffectiveAppointmentStatus(apt)),
@@ -174,14 +197,30 @@ export const AdminAppointments = () => {
                   <td><StatusBadge status={apt.paymentStatus} /></td>
                   <td><StatusBadge status={apt.status} /></td>
                   <td style={{ textAlign: 'right' }}>
-                    <button
-                      type="button"
-                      className="btn btn-secondary"
-                      onClick={() => setSelectedAppointment(apt)}
-                      style={{ padding: '4px 8px', fontSize: '0.75rem' }}
-                    >
-                      Audit View
-                    </button>
+                    <div style={{ display: 'inline-flex', gap: '6px', justifyContent: 'flex-end' }}>
+                      {(apt.status === 'IN_PROGRESS' ||
+                        apt.status === 'UPCOMING' ||
+                        apt.status === 'RESCHEDULED') &&
+                        !apt.callClosed && (
+                          <button
+                            type="button"
+                            className="btn btn-primary"
+                            onClick={() => void handleEnterCallAsAdmin(apt)}
+                            style={{ padding: '4px 9px', fontSize: '0.75rem', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                          >
+                            <VideoIcon size={13} />
+                            <span>{apt.status === 'IN_PROGRESS' ? 'Enter Call' : 'Inspect Room'}</span>
+                          </button>
+                        )}
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        onClick={() => setSelectedAppointment(apt)}
+                        style={{ padding: '4px 8px', fontSize: '0.75rem' }}
+                      >
+                        Audit View
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -243,6 +282,23 @@ export const AdminAppointments = () => {
             </div>
 
             <div className="modal-footer">
+              {(selectedAppointment.status === 'IN_PROGRESS' ||
+                selectedAppointment.status === 'UPCOMING' ||
+                selectedAppointment.status === 'RESCHEDULED') &&
+                !selectedAppointment.callClosed && (
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={() => {
+                      const target = selectedAppointment
+                      setSelectedAppointment(null)
+                      void handleEnterCallAsAdmin(target)
+                    }}
+                  >
+                    <VideoIcon size={14} />
+                    <span>Enter Consultation Call</span>
+                  </button>
+                )}
               <button
                 type="button"
                 className="btn btn-secondary"
@@ -253,6 +309,68 @@ export const AdminAppointments = () => {
             </div>
           </div>
         </div>
+      )}
+
+      {callEnterError && (
+        <div
+          role="alert"
+          style={{
+            position: 'fixed',
+            bottom: '20px',
+            right: '20px',
+            zIndex: 130,
+            padding: '10px 14px',
+            backgroundColor: '#fee2e2',
+            border: '1px solid #fecaca',
+            borderRadius: '10px',
+            color: '#991b1b',
+            fontSize: '0.84rem',
+          }}
+        >
+          {callEnterError}
+        </div>
+      )}
+
+      {activeAuditCallApt && (
+        <ConsultationVideoRoom
+          variant="modal"
+          meetingRoomId={activeAuditCallApt.meetingRoomId || `meetdoc-${activeAuditCallApt.id}`}
+          appointmentRef={formatDisplayId(activeAuditCallApt.customId, activeAuditCallApt.id, 'Appointment')}
+          localUserId={authUser?.id || 'admin'}
+          localName={authUser?.fullName || 'Platform Administrator'}
+          localRole="admin"
+          remoteDisplayName={`${activeAuditCallApt.doctorName} ↔ ${activeAuditCallApt.patientName}`}
+          remoteSubtitle="Live Admin Quality Audit"
+          doctorName={activeAuditCallApt.doctorName}
+          patientName={activeAuditCallApt.patientName}
+          doctorPresent={activeAuditCallApt.doctorInCall}
+          patientPresent={activeAuditCallApt.patientInCall}
+          callStartedAt={activeAuditCallApt.callStartedAt}
+          showChatDrawer={true}
+          onHeartbeatCall={() => {
+            void heartbeatConsultationCall(activeAuditCallApt.id, 'admin')
+          }}
+          onCaptureScreenshot={({ blob, elapsedSeconds, doctorPresent, patientPresent, captureSource }) =>
+            uploadCallScreenshot({
+              appointmentId: activeAuditCallApt.id,
+              meetingRoomId: activeAuditCallApt.meetingRoomId || `meetdoc-${activeAuditCallApt.id}`,
+              appointmentCustomId: activeAuditCallApt.customId,
+              doctorName: activeAuditCallApt.doctorName,
+              patientName: activeAuditCallApt.patientName,
+              capturedByRole: 'admin',
+              doctorPresent,
+              patientPresent,
+              elapsedSeconds,
+              captureSource,
+              blob,
+            })
+          }
+          onLeaveCall={() => {
+            const leftId = activeAuditCallApt.id
+            setActiveAuditCallApt(null)
+            void leaveConsultationCall(leftId, 'admin')
+          }}
+        />
       )}
     </div>
   )

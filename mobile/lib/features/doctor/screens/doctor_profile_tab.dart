@@ -17,6 +17,9 @@ class DoctorProfileTab extends StatefulWidget {
 class _DoctorProfileTabState extends State<DoctorProfileTab> {
   late TextEditingController _bioController;
   late TextEditingController _phoneController;
+  late String _graceStart;
+  late String _graceEnd;
+  bool _savingGrace = false;
 
   @override
   void initState() {
@@ -24,6 +27,47 @@ class _DoctorProfileTabState extends State<DoctorProfileTab> {
     final d = widget.state.currentDoctor;
     _bioController = TextEditingController(text: d.about);
     _phoneController = TextEditingController(text: d.phone);
+    _graceStart = d.graceStartTime;
+    _graceEnd = d.graceEndTime;
+  }
+
+  Future<void> _pickGraceTime(bool isStart) async {
+    final current = isStart ? _graceStart : _graceEnd;
+    final parts = current.split(':');
+    final initial = TimeOfDay(
+      hour: int.tryParse(parts[0]) ?? (isStart ? 22 : 23),
+      minute: int.tryParse(parts.length > 1 ? parts[1] : '0') ?? 0,
+    );
+    final picked = await showTimePicker(context: context, initialTime: initial);
+    if (picked == null || !mounted) return;
+    final formatted =
+        '${picked.hour.toString().padLeft(2, '0')}:${picked.minute.toString().padLeft(2, '0')}';
+    setState(() {
+      if (isStart) {
+        _graceStart = formatted;
+      } else {
+        _graceEnd = formatted;
+      }
+    });
+  }
+
+  Future<void> _saveGraceWindow() async {
+    setState(() => _savingGrace = true);
+    final res = await widget.state.updateDoctorGracePeriod(
+      doctorId: widget.state.currentDoctor.id,
+      graceStart: _graceStart,
+      graceEnd: _graceEnd,
+    );
+    if (!mounted) return;
+    setState(() => _savingGrace = false);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          res.success ? (res.message ?? 'Grace period saved!') : (res.error ?? 'Failed to save grace period.'),
+        ),
+        backgroundColor: res.success ? AppColors.success : AppColors.danger,
+      ),
+    );
   }
 
   @override
@@ -165,6 +209,59 @@ class _DoctorProfileTabState extends State<DoctorProfileTab> {
                   child: FilledButton(
                     onPressed: _saveDoctorBio,
                     child: Text(AppTranslations.get('save', lang)),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+
+          // Assigned Emergency Grace Period Card
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: Theme.of(context).cardTheme.color,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: AppColors.lightBorder),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Assigned Grace Period (Delay Overflow)',
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                ),
+                const SizedBox(height: 4),
+                const Text(
+                  'Default 10:00 PM – 11:00 PM. Delayed appointments >20m auto-shift into your next open slots & this window.',
+                  style: TextStyle(fontSize: 11, color: AppColors.lightTextMuted),
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        icon: const Icon(Icons.access_time, size: 16),
+                        label: Text('Start: $_graceStart'),
+                        onPressed: () => _pickGraceTime(true),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        icon: const Icon(Icons.access_time_filled, size: 16),
+                        label: Text('End: $_graceEnd'),
+                        onPressed: () => _pickGraceTime(false),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.tonal(
+                    onPressed: _savingGrace ? null : _saveGraceWindow,
+                    child: Text(_savingGrace ? 'Saving...' : 'Save Grace Period'),
                   ),
                 ),
               ],

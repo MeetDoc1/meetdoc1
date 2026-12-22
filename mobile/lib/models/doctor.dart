@@ -31,6 +31,8 @@ class Doctor {
   final String about;
   final String aboutBn;
   final int? age;
+  final String graceStartTime;
+  final String graceEndTime;
 
   Doctor({
     required this.id,
@@ -64,6 +66,8 @@ class Doctor {
     required this.about,
     required this.aboutBn,
     this.age,
+    this.graceStartTime = '22:00',
+    this.graceEndTime = '23:00',
   });
 
   Doctor copyWith({
@@ -93,6 +97,8 @@ class Doctor {
     String? phone,
     String? about,
     String? aboutBn,
+    String? graceStartTime,
+    String? graceEndTime,
   }) {
     return Doctor(
       id: id,
@@ -125,6 +131,9 @@ class Doctor {
       phone: phone ?? this.phone,
       about: about ?? this.about,
       aboutBn: aboutBn ?? this.aboutBn,
+      age: age,
+      graceStartTime: graceStartTime ?? this.graceStartTime,
+      graceEndTime: graceEndTime ?? this.graceEndTime,
     );
   }
 }

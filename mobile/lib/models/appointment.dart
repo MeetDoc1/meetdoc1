@@ -108,6 +108,10 @@ class Appointment {
   bool isDelayed;
   int delayMinutes;
   String? delayReason;
+  String? originalDate;
+  String? originalTime;
+  bool delayInGracePeriod;
+  bool delayOverflow;
 
   Appointment({
     required this.id,
@@ -151,5 +155,9 @@ class Appointment {
     this.isDelayed = false,
     this.delayMinutes = 0,
     this.delayReason,
+    this.originalDate,
+    this.originalTime,
+    this.delayInGracePeriod = false,
+    this.delayOverflow = false,
   });
 }

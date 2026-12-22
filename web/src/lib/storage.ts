@@ -202,7 +202,7 @@ export async function createDoctorCredentialSignedUrl(
 export async function uploadCallScreenshotJpg(params: {
   meetingRoomId: string
   capturedDate: string
-  role: 'doctor' | 'patient'
+  role: 'doctor' | 'patient' | 'admin'
   blob: Blob
 }): Promise<string> {
   if (!isSupabaseConfigured) {

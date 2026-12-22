@@ -10,6 +10,7 @@ interface SlotPicker7DayProps {
   doctorId: string
   selectedDate?: string
   selectedTime?: string
+  includeToday?: boolean
   onSelectSlot: (date: string, time: string) => void
 }
 
@@ -17,15 +18,17 @@ export const SlotPicker7Day: React.FC<SlotPicker7DayProps> = ({
   doctorId,
   selectedDate: propSelectedDate,
   selectedTime: propSelectedTime,
+  includeToday = false,
   onSelectSlot,
 }) => {
   const { language } = useLanguage()
-  const { getScheduleForDoctor, blackoutDates, fetchDoctorBookedSlots, appointments } = useApp()
+  const { getScheduleForDoctor, blackoutDates, fetchDoctorBookedSlots, appointments, doctors } = useApp()
 
-  // Generate next 7 days in consistent Asia/Dhaka clinic timezone (tomorrow through +7 days)
+  // Generate next 7 days in consistent Asia/Dhaka clinic timezone
   const availableDates = useMemo(() => {
     const dates = []
-    for (let i = 1; i <= 7; i++) {
+    const startOffset = includeToday ? 0 : 1
+    for (let i = startOffset; i < startOffset + 7; i++) {
       const iso = getClinicDateIso(i)
       const [y, m, d] = iso.split('-').map(Number)
       const utcDate = new Date(Date.UTC(y, (m || 1) - 1, d || 1, 12, 0, 0))
@@ -79,9 +82,21 @@ export const SlotPicker7Day: React.FC<SlotPicker7DayProps> = ({
   )
 
   const daySlots = useMemo(() => {
-    if (!isWorkingDay || isBlackout || !scheduleDay) return []
-    return generateSlotsForIntervals(scheduleDay.intervals)
-  }, [scheduleDay, isWorkingDay, isBlackout])
+    if (isBlackout) return []
+    const regular = isWorkingDay && scheduleDay ? generateSlotsForIntervals(scheduleDay.intervals) : []
+    if (!includeToday) return regular
+    const doc = doctors.find((d) => d.id === doctorId)
+    const gStart = doc?.graceStartTime || '22:00'
+    const gEnd = doc?.graceEndTime || '23:00'
+    const graceSlots = generateSlotsForIntervals([{ startTime: gStart, endTime: gEnd }])
+    const merged = Array.from(new Set([...regular, ...graceSlots])).sort()
+    if (activeDate === getClinicDateIso(0)) {
+      const dhakaNow = new Date(Date.now() + 6 * 60 * 60 * 1000)
+      const nowHm = `${String(dhakaNow.getUTCHours()).padStart(2, '0')}:${String(dhakaNow.getUTCMinutes()).padStart(2, '0')}`
+      return merged.filter((s) => s > nowHm)
+    }
+    return merged
+  }, [scheduleDay, isWorkingDay, isBlackout, includeToday, doctors, doctorId, activeDate])
 
   const bookedSlots = useMemo(() => {
     const times = new Set<string>()

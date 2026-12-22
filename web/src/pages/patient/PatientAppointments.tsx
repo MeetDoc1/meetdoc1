@@ -37,6 +37,8 @@ export const PatientAppointments = () => {
     specialties,
     transactions,
     rescheduleAppointment,
+    patientRescheduleDelayedAppointment,
+    patientRefundDelayedAppointment,
     cancelAppointment,
     refreshAllData,
     enterConsultationCall,
@@ -203,9 +205,10 @@ export const PatientAppointments = () => {
   }
 
   // Check if Rescheduling is permitted:
-  // Rule: At least 1 calendar day before appointment
+  // Rule: At least 1 calendar day before appointment (or any time free when doctor delayed)
   const canReschedule = (apt: Appointment) => {
     if (apt.status !== 'UPCOMING' && apt.status !== 'RESCHEDULED') return false
+    if (apt.isDelayed) return true
     const today = new Date()
     today.setHours(0, 0, 0, 0)
     const aptDate = new Date(apt.date)
@@ -214,7 +217,7 @@ export const PatientAppointments = () => {
     return diffDays >= 1
   }
 
-  // Handle Reschedule submit (reserves rescheduled slot with 30-min hold, then immediately pops up bKash for ৳300 charge)
+  // Handle Reschedule submit (Free ৳0 when delayed; otherwise reserves rescheduled slot + ৳300 bKash fee)
   const handleConfirmReschedule = async () => {
     if (!reschedulingApt || !newRescheduleSlot) return
     setRescheduleError(null)
@@ -223,6 +226,24 @@ export const PatientAppointments = () => {
     setIsRescheduling(true)
 
     const targetApt = reschedulingApt
+    if (targetApt.isDelayed) {
+      const res = await patientRescheduleDelayedAppointment(
+        targetApt.id,
+        newRescheduleSlot.date,
+        newRescheduleSlot.time
+      )
+      setIsRescheduling(false)
+      if (!res.success) {
+        setRescheduleError(res.error || 'Failed to reschedule delayed appointment.')
+        return
+      }
+      setReschedulingApt(null)
+      setNewRescheduleSlot(null)
+      setRescheduleError(null)
+      setPaymentActionNotice('Delayed appointment rescheduled free of charge (৳0 fee).')
+      return
+    }
+
     const preopened = openBkashCheckoutWindow(`bKash Reschedule Charge (৳300) — ${targetApt.doctorName}`)
 
     const res = await rescheduleAppointment(targetApt.id, newRescheduleSlot.date, newRescheduleSlot.time)
@@ -257,10 +278,12 @@ export const PatientAppointments = () => {
     }
   }
 
-  // Handle Cancel submit
+  // Handle Cancel submit (100% Full Refund when doctor delayed)
   const handleConfirmCancel = async () => {
     if (!cancellingApt) return
-    const res = await cancelAppointment(cancellingApt.id, cancellationReason)
+    const res = cancellingApt.isDelayed
+      ? await patientRefundDelayedAppointment(cancellingApt.id, cancellationReason)
+      : await cancelAppointment(cancellingApt.id, cancellationReason)
     setCancelResult(res)
     if (res.success) {
       setTimeout(() => {
@@ -439,8 +462,10 @@ export const PatientAppointments = () => {
                           </span>
                         </div>
                         {apt.isDelayed && (
-                          <div style={{ fontSize: '0.72rem', color: '#c2410c', fontWeight: 600 }}>
-                            ⚠️ Delayed by {apt.delayMinutes}m
+                          <div style={{ fontSize: '0.72rem', color: '#c2410c', fontWeight: 600, marginTop: '2px' }}>
+                            ⚠️ Delayed +{apt.delayMinutes}m
+                            {apt.originalTime ? ` (was ${apt.originalTime})` : ''}
+                            {apt.delayOverflow ? ' • Overflow Next Day' : apt.delayInGracePeriod ? ' • Grace Period' : ''}
                           </div>
                         )}
                       </td>
@@ -558,16 +583,24 @@ export const PatientAppointments = () => {
                               }}
                               style={{ padding: '6px 8px', fontSize: '0.78rem' }}
                               title={
-                                allowResched
+                                apt.isDelayed
+                                  ? 'Reschedule delayed appointment free (৳0)'
+                                  : allowResched
                                   ? 'Reschedule allowed up to 1 day before (৳300 fee)'
                                   : 'Rescheduling locked: within 24h of appointment'
                               }
                             >
-                              {language === 'bn' ? 'রিস্কেডিউল' : 'Reschedule'}
+                              {apt.isDelayed
+                                ? language === 'bn'
+                                  ? 'ফ্রি রিস্কেডিউল'
+                                  : 'Reschedule Free'
+                                : language === 'bn'
+                                ? 'রিস্কেডিউল'
+                                : 'Reschedule'}
                             </button>
                           )}
 
-                          {/* Cancel button */}
+                          {/* Cancel / Delay Refund button */}
                           {(apt.status === 'UPCOMING' || apt.status === 'RESCHEDULED') && (
                             <button
                               type="button"
@@ -575,7 +608,13 @@ export const PatientAppointments = () => {
                               onClick={() => setCancellingApt(apt)}
                               style={{ padding: '6px 8px', fontSize: '0.78rem', color: 'var(--color-rose)' }}
                             >
-                              {language === 'bn' ? 'বাতিল' : 'Cancel'}
+                              {apt.isDelayed
+                                ? language === 'bn'
+                                  ? '১০০% রিফান্ড'
+                                  : '100% Refund'
+                                : language === 'bn'
+                                ? 'বাতিল'
+                                : 'Cancel'}
                             </button>
                           )}
                         </div>
@@ -747,48 +786,67 @@ export const PatientAppointments = () => {
             </div>
 
             <div className="modal-body">
-              {/* Reschedule bKash fee summary */}
-              <div className="reschedule-bkash-box">
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                  <BkashLogo size="sm" language={language} />
-                  <div>
-                    <div style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--color-text-title)' }}>
-                      {language === 'bn' ? 'বিকাশ রিস্কেডিউল ফি (আবশ্যক)' : 'bKash Reschedule Charge Required'}
-                    </div>
-                    <div style={{ fontSize: '0.73rem', color: 'var(--color-text-muted)' }}>
-                      {language === 'bn'
-                        ? 'নতুন স্লট নির্বাচন করলে ৳৩০০ পরিশোধের জন্য বিকাশ পপ-আপ খুলবে (বাতিল হলে ৩০ মিনিট সংরক্ষিত থাকবে)'
-                        : 'Opens bKash popup immediately to pay the ৳300 charge (held 30 mins if cancelled/error)'}
-                    </div>
-                  </div>
+              {/* Reschedule fee summary (Free ৳0 if doctor delayed; ৳300 bKash otherwise) */}
+              {reschedulingApt.isDelayed ? (
+                <div
+                  style={{
+                    backgroundColor: '#dcfce7',
+                    border: '1px solid #86efac',
+                    borderRadius: '10px',
+                    padding: '10px 14px',
+                    marginBottom: '1rem',
+                    fontSize: '0.84rem',
+                    color: '#166534',
+                    fontWeight: 600,
+                  }}
+                >
+                  ✓ Delayed Appointment Protection: You can reschedule to any open slot (today or next 7 days, including doctor grace hours) with ৳0 fee!
                 </div>
-                <strong style={{ fontSize: '1.1rem', color: '#e2136e', fontVariantNumeric: 'tabular-nums' }}>
-                  ৳300
-                </strong>
-              </div>
+              ) : (
+                <>
+                  <div className="reschedule-bkash-box">
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                      <BkashLogo size="sm" language={language} />
+                      <div>
+                        <div style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--color-text-title)' }}>
+                          {language === 'bn' ? 'বিকাশ রিস্কেডিউল ফি (আবশ্যক)' : 'bKash Reschedule Charge Required'}
+                        </div>
+                        <div style={{ fontSize: '0.73rem', color: 'var(--color-text-muted)' }}>
+                          {language === 'bn'
+                            ? 'নতুন স্লট নির্বাচন করলে ৳৩০০ পরিশোধের জন্য বিকাশ পপ-আপ খুলবে (বাতিল হলে ৩০ মিনিট সংরক্ষিত থাকবে)'
+                            : 'Opens bKash popup immediately to pay the ৳300 charge (held 30 mins if cancelled/error)'}
+                        </div>
+                      </div>
+                    </div>
+                    <strong style={{ fontSize: '1.1rem', color: '#e2136e', fontVariantNumeric: 'tabular-nums' }}>
+                      ৳300
+                    </strong>
+                  </div>
 
-              {/* Policy alert */}
-              <div
-                style={{
-                  backgroundColor: '#fef3c7',
-                  border: '1px solid #fde68a',
-                  borderRadius: '10px',
-                  padding: '10px 14px',
-                  marginBottom: '1rem',
-                  fontSize: '0.82rem',
-                  color: '#92400e',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '8px',
-                }}
-              >
-                <AlertCircleIcon size={18} />
-                <span>
-                  {language === 'bn'
-                    ? 'সাক্ষাতকারের অন্তত ১ দিন আগে পরিবর্তন সম্ভব · ৳৩০০ রিস্কেডিউল ফি প্রযোজ্য।'
-                    : 'Must reschedule 1+ day ahead · ৳300 rescheduling fee applies.'}
-                </span>
-              </div>
+                  {/* Policy alert */}
+                  <div
+                    style={{
+                      backgroundColor: '#fef3c7',
+                      border: '1px solid #fde68a',
+                      borderRadius: '10px',
+                      padding: '10px 14px',
+                      marginBottom: '1rem',
+                      fontSize: '0.82rem',
+                      color: '#92400e',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '8px',
+                    }}
+                  >
+                    <AlertCircleIcon size={18} />
+                    <span>
+                      {language === 'bn'
+                        ? 'সাক্ষাতকারের অন্তত ১ দিন আগে পরিবর্তন সম্ভব · ৳৩০০ রিস্কেডিউল ফি প্রযোজ্য।'
+                        : 'Must reschedule 1+ day ahead · ৳300 rescheduling fee applies.'}
+                    </span>
+                  </div>
+                </>
+              )}
 
               <div style={{ marginBottom: '1rem', fontSize: '0.88rem' }}>
                 Current booking: <strong>{reschedulingApt.doctorName}</strong> on{' '}
@@ -798,6 +856,7 @@ export const PatientAppointments = () => {
               {/* 7-day slot selector for doctor */}
               <SlotPicker7Day
                 doctorId={reschedulingApt.doctorId}
+                includeToday={Boolean(reschedulingApt.isDelayed)}
                 onSelectSlot={(date, time) => setNewRescheduleSlot({ date, time })}
               />
 
@@ -819,13 +878,19 @@ export const PatientAppointments = () => {
               </button>
               <button
                 type="button"
-                className="btn btn-bkash"
+                className={reschedulingApt.isDelayed ? 'btn btn-primary' : 'btn btn-bkash'}
                 disabled={!newRescheduleSlot || isRescheduling}
                 onClick={() => void handleConfirmReschedule()}
               >
-                <BkashBirdMark size={17} tone="white" />
+                {!reschedulingApt.isDelayed && <BkashBirdMark size={17} tone="white" />}
                 <span>
-                  {isRescheduling
+                  {reschedulingApt.isDelayed
+                    ? isRescheduling
+                      ? 'Rescheduling...'
+                      : newRescheduleSlot
+                      ? 'Confirm Free Reschedule (৳0)'
+                      : 'Select a New Slot'
+                    : isRescheduling
                     ? language === 'bn'
                       ? 'বিকাশ পপ-আপ খুলছে...'
                       : 'Opening bKash Popup...'
@@ -866,27 +931,36 @@ export const PatientAppointments = () => {
               {/* Policy Rule Box */}
               <div
                 style={{
-                  backgroundColor: 'var(--color-bg-card-alt)',
+                  backgroundColor: cancellingApt.isDelayed ? '#dcfce7' : 'var(--color-bg-card-alt)',
                   padding: '12px',
                   borderRadius: '8px',
-                  border: '1px solid var(--color-border)',
+                  border: cancellingApt.isDelayed ? '1px solid #86efac' : '1px solid var(--color-border)',
                   fontSize: '0.82rem',
                   lineHeight: 1.5,
+                  color: cancellingApt.isDelayed ? '#166534' : undefined,
                 }}
               >
-                <strong>{language === 'bn' ? 'রিফান্ড ও বাতিল নীতিমালা:' : 'Platform Refund Policy:'}</strong>
-                <ul style={{ paddingLeft: '1.25rem', margin: '6px 0 0' }}>
-                  <li>
-                    {language === 'bn'
-                      ? '২৪ ঘণ্টার বেশি আগে বাতিল করলে: আংশিক রিফান্ড বা অ্যাকাউন্ট ক্রেডিট (৮০%) ফেরত পাবেন।'
-                      : 'Cancellation ≥ 24 hours in advance: Partial refund or carry-forward wallet credit (80%).'}
-                  </li>
-                  <li>
-                    {language === 'bn'
-                      ? '২৪ ঘণ্টার কম সময়ে বাতিল বা অনুপস্থিতি (নো-শো): ফি বাজেয়াপ্ত হবে।'
-                      : 'Cancellation < 24 hours or no-show: Full consultation fee is forfeited.'}
-                  </li>
-                </ul>
+                {cancellingApt.isDelayed ? (
+                  <>
+                    <strong>Delay Refund Guarantee:</strong> Because this consultation was delayed by the doctor (+{cancellingApt.delayMinutes || 20}m), you are entitled to a <strong>100% full refund (৳{cancellingApt.consultationFee})</strong> with zero cancellation penalty.
+                  </>
+                ) : (
+                  <>
+                    <strong>{language === 'bn' ? 'রিফান্ড ও বাতিল নীতিমালা:' : 'Platform Refund Policy:'}</strong>
+                    <ul style={{ paddingLeft: '1.25rem', margin: '6px 0 0' }}>
+                      <li>
+                        {language === 'bn'
+                          ? '২৪ ঘণ্টার বেশি আগে বাতিল করলে: আংশিক রিফান্ড বা অ্যাকাউন্ট ক্রেডিট (৮০%) ফেরত পাবেন।'
+                          : 'Cancellation ≥ 24 hours in advance: Partial refund or carry-forward wallet credit (80%).'}
+                      </li>
+                      <li>
+                        {language === 'bn'
+                          ? '২৪ ঘণ্টার কম সময়ে বাতিল বা অনুপস্থিতি (নো-শো): ফি বাজেয়াপ্ত হবে।'
+                          : 'Cancellation < 24 hours or no-show: Full consultation fee is forfeited.'}
+                      </li>
+                    </ul>
+                  </>
+                )}
               </div>
 
               <div>

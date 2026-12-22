@@ -150,6 +150,12 @@ class SupabaseMappers {
       about: r['about']?.toString() ?? '',
       aboutBn: r['about_bn']?.toString() ?? r['about']?.toString() ?? '',
       age: age,
+      graceStartTime: (r['grace_start_time']?.toString() ?? '22:00')
+          .padRight(5)
+          .substring(0, 5),
+      graceEndTime: (r['grace_end_time']?.toString() ?? '23:00')
+          .padRight(5)
+          .substring(0, 5),
     );
   }
 
@@ -318,6 +324,12 @@ class SupabaseMappers {
       isDelayed: row['is_delayed'] == true,
       delayMinutes: (row['delay_minutes'] as num?)?.toInt() ?? 0,
       delayReason: row['delay_reason']?.toString(),
+      originalDate: row['original_appointment_date']?.toString(),
+      originalTime: row['original_start_time']?.toString().isNotEmpty == true
+          ? row['original_start_time'].toString().padRight(5).substring(0, 5)
+          : null,
+      delayInGracePeriod: row['delay_in_grace_period'] == true,
+      delayOverflow: row['delay_overflow'] == true,
       cancellationReason: row['cancellation_reason']?.toString(),
       cancelledAt: row['cancelled_at']?.toString(),
       createdAt: formatTimestamp(row['created_at']) ?? '',

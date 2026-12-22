@@ -46,6 +46,7 @@ class _PatientAppointmentsTabState extends State<PatientAppointmentsTab>
     final now = DateTime.now();
     final hoursDiff = aptDate.difference(now).inHours;
     final isOver24h = hoursDiff >= 24;
+    final isDelayRefund = apt.isDelayed;
 
     final reasonController = TextEditingController();
 
@@ -54,7 +55,9 @@ class _PatientAppointmentsTabState extends State<PatientAppointmentsTab>
       builder: (_) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: Text(
-          lang == 'bn' ? 'অ্যাপয়েন্টমেন্ট বাতিলকরণ' : 'Cancel Appointment',
+          isDelayRefund
+              ? (lang == 'bn' ? 'বিলম্বের জন্য ১০০% রিফান্ড' : '100% Delay Refund')
+              : (lang == 'bn' ? 'অ্যাপয়েন্টমেন্ট বাতিলকরণ' : 'Cancel Appointment'),
           style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
         ),
         content: Column(
@@ -64,13 +67,15 @@ class _PatientAppointmentsTabState extends State<PatientAppointmentsTab>
             Container(
               padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
-                color: isOver24h
+                color: (isDelayRefund || isOver24h)
                     ? Colors.green.withValues(alpha: 0.1)
                     : Colors.red.withValues(alpha: 0.1),
                 borderRadius: BorderRadius.circular(8),
               ),
               child: Text(
-                isOver24h
+                isDelayRefund
+                    ? 'Delay Guarantee: Because the doctor delayed this visit (+${apt.delayMinutes}m), you get a 100% full refund (৳${apt.consultationFee}) with zero penalty.'
+                    : isOver24h
                     ? (lang == 'bn'
                           ? 'নীতিমালা: ২৪ ঘণ্টার বেশি পূর্বে বাতিল করায় ৮০% রিফান্ড (৳${(apt.consultationFee * 0.8).round()}) প্রদান করা হবে।'
                           : 'Policy: Cancelling >24 hours prior offers an 80% partial refund (৳${(apt.consultationFee * 0.8).round()}).')
@@ -80,7 +85,7 @@ class _PatientAppointmentsTabState extends State<PatientAppointmentsTab>
                 style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w600,
-                  color: isOver24h ? Colors.green[800] : Colors.red[800],
+                  color: (isDelayRefund || isOver24h) ? Colors.green[800] : Colors.red[800],
                 ),
               ),
             ),
@@ -91,9 +96,11 @@ class _PatientAppointmentsTabState extends State<PatientAppointmentsTab>
                 labelText: lang == 'bn'
                     ? 'বাতিলের কারণ'
                     : 'Reason for Cancellation',
-                hintText: lang == 'bn'
-                    ? 'জরুরি কারণ উল্লেখ করুন'
-                    : 'e.g. Schedule emergency',
+                hintText: isDelayRefund
+                    ? 'Doctor schedule delayed'
+                    : (lang == 'bn'
+                          ? 'জরুরি কারণ উল্লেখ করুন'
+                          : 'e.g. Schedule emergency'),
               ),
             ),
           ],
@@ -108,17 +115,20 @@ class _PatientAppointmentsTabState extends State<PatientAppointmentsTab>
             onPressed: () async {
               final reason = reasonController.text.trim().isNotEmpty
                   ? reasonController.text.trim()
-                  : 'Patient cancelled visit';
+                  : (isDelayRefund ? 'Patient opted for 100% delay refund' : 'Patient cancelled visit');
               Navigator.pop(context);
-              final res = await widget.state.cancelAppointment(apt.id, reason);
+              final res = isDelayRefund
+                  ? await widget.state.patientRefundDelayedAppointment(apt.id, reason: reason)
+                  : await widget.state.cancelAppointment(apt.id, reason);
               if (!mounted) return;
               ScaffoldMessenger.of(context).showSnackBar(
                 SnackBar(
                   content: Text(
                     res.success
-                        ? (lang == 'bn'
-                              ? 'অ্যাপয়েন্টমেন্ট বাতিল করা হয়েছে'
-                              : 'Appointment cancelled in Supabase.')
+                        ? (res.message ??
+                              (lang == 'bn'
+                                  ? 'অ্যাপয়েন্টমেন্ট বাতিল করা হয়েছে'
+                                  : 'Appointment cancelled in Supabase.'))
                         : (res.error ?? 'Cancellation failed.'),
                   ),
                   backgroundColor: res.success
@@ -127,7 +137,11 @@ class _PatientAppointmentsTabState extends State<PatientAppointmentsTab>
                 ),
               );
             },
-            child: Text(lang == 'bn' ? 'বাতিল নিশ্চিত করুন' : 'Confirm Cancel'),
+            child: Text(
+              isDelayRefund
+                  ? 'Confirm 100% Refund'
+                  : (lang == 'bn' ? 'বাতিল নিশ্চিত করুন' : 'Confirm Cancel'),
+            ),
           ),
         ],
       ),
@@ -138,7 +152,7 @@ class _PatientAppointmentsTabState extends State<PatientAppointmentsTab>
     final lang = widget.state.language;
     final aptDate = DateTime.tryParse(apt.date) ?? DateTime.now();
     final now = DateTime.now();
-    final canReschedule = aptDate.difference(now).inHours >= 24;
+    final canReschedule = apt.isDelayed || aptDate.difference(now).inHours >= 24;
 
     if (!canReschedule) {
       showDialog(
@@ -165,7 +179,7 @@ class _PatientAppointmentsTabState extends State<PatientAppointmentsTab>
       return;
     }
 
-    // Open Doctor Slot Picker with Reschedule flag
+    // Open Doctor Slot Picker with Reschedule flag (free + today included if delayed)
     final doctor = widget.state.doctors.firstWhere(
       (d) => d.id == apt.doctorId,
       orElse: () => widget.state.doctors.first,
@@ -178,13 +192,20 @@ class _PatientAppointmentsTabState extends State<PatientAppointmentsTab>
       builder: (_) => SlotPickerSheet(
         doctor: doctor,
         state: widget.state,
+        includeToday: apt.isDelayed,
         onBookingComplete: () {},
         onSlotPicked: (newDate, newTime) async {
-          final res = await widget.state.rescheduleAppointment(
-            appointmentId: apt.id,
-            newDate: newDate,
-            newTime: newTime,
-          );
+          final res = apt.isDelayed
+              ? await widget.state.patientRescheduleDelayedAppointment(
+                  appointmentId: apt.id,
+                  newDate: newDate,
+                  newTime: newTime,
+                )
+              : await widget.state.rescheduleAppointment(
+                  appointmentId: apt.id,
+                  newDate: newDate,
+                  newTime: newTime,
+                );
           if (!mounted) return;
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
@@ -530,12 +551,14 @@ class _PatientAppointmentsTabState extends State<PatientAppointmentsTab>
                         color: Colors.amber,
                       ),
                       const SizedBox(width: 6),
-                      Text(
-                        'Shifted by +${apt.delayMinutes} mins (${apt.delayReason ?? "Emergency"})',
-                        style: const TextStyle(
-                          fontSize: 11,
-                          color: Colors.amber,
-                          fontWeight: FontWeight.bold,
+                      Expanded(
+                        child: Text(
+                          'Shifted +${apt.delayMinutes}m${apt.originalTime != null ? " (was ${apt.originalTime})" : ""}${apt.delayOverflow ? " • Overflow" : apt.delayInGracePeriod ? " • Grace Period" : ""} (${apt.delayReason ?? "Delay"})',
+                          style: const TextStyle(
+                            fontSize: 11,
+                            color: Colors.amber,
+                            fontWeight: FontWeight.bold,
+                          ),
                         ),
                       ),
                     ],
@@ -620,21 +643,40 @@ class _PatientAppointmentsTabState extends State<PatientAppointmentsTab>
                         ),
                         onPressed: () => _showRescheduleDialog(apt),
                         child: Text(
-                          AppTranslations.get('reschedule', lang),
+                          apt.isDelayed
+                              ? (lang == 'bn' ? 'ফ্রি রিস্কেডিউল' : 'Free Resched')
+                              : AppTranslations.get('reschedule', lang),
                           style: const TextStyle(fontSize: 11),
                         ),
                       ),
                     ),
                     const SizedBox(width: 6),
-                    // Cancel Button
-                    IconButton(
-                      icon: const Icon(
-                        Icons.cancel_outlined,
-                        color: Colors.red,
-                        size: 20,
+                    // Cancel / 100% Delay Refund Button
+                    if (apt.isDelayed)
+                      OutlinedButton(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: Colors.red,
+                          side: const BorderSide(color: Colors.red),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 8,
+                          ),
+                        ),
+                        onPressed: () => _showCancelDialog(apt),
+                        child: const Text(
+                          '100% Refund',
+                          style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold),
+                        ),
+                      )
+                    else
+                      IconButton(
+                        icon: const Icon(
+                          Icons.cancel_outlined,
+                          color: Colors.red,
+                          size: 20,
+                        ),
+                        onPressed: () => _showCancelDialog(apt),
                       ),
-                      onPressed: () => _showCancelDialog(apt),
-                    ),
                   ],
                 ),
               ],

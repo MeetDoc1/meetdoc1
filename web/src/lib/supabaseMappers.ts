@@ -117,6 +117,8 @@ export function mapPublicDoctor(row: DbPublicDoctorRow): Doctor {
     bmdcRegNumber: row.bmdc_reg_number,
     about: row.about || '',
     aboutBn: row.about_bn || row.about || '',
+    graceStartTime: (row.grace_start_time || '22:00').substring(0, 5),
+    graceEndTime: (row.grace_end_time || '23:00').substring(0, 5),
   }
 }
 
@@ -153,6 +155,8 @@ export function mapDoctorRow(row: DbDoctorRow): Doctor {
     age: row.profiles?.age ?? undefined,
     about: row.about || '',
     aboutBn: row.about_bn || row.about || '',
+    graceStartTime: (row.grace_start_time || '22:00').substring(0, 5),
+    graceEndTime: (row.grace_end_time || '23:00').substring(0, 5),
   }
 }
 
@@ -223,6 +227,11 @@ export function mapAppointmentRow(row: DbAppointmentRow): Appointment {
     isDelayed: row.is_delayed,
     delayMinutes: row.delay_minutes,
     delayReason: row.delay_reason || undefined,
+    originalDate: row.original_appointment_date || undefined,
+    originalTime: row.original_start_time ? row.original_start_time.substring(0, 5) : undefined,
+    delayInGracePeriod: Boolean(row.delay_in_grace_period),
+    delayOverflow: Boolean(row.delay_overflow),
+    delayPushedAt: row.delay_pushed_at || undefined,
     cancellationReason: row.cancellation_reason || undefined,
     cancelledAt: row.cancelled_at ? formatTimestamp(row.cancelled_at) : undefined,
     rescheduledFromId: row.rescheduled_from_id || undefined,

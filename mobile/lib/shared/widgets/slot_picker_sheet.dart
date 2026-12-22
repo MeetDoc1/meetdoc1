@@ -10,6 +10,7 @@ class SlotPickerSheet extends StatefulWidget {
   final AppState state;
   final VoidCallback onBookingComplete;
   final Future<void> Function(String date, String time)? onSlotPicked;
+  final bool includeToday;
 
   const SlotPickerSheet({
     super.key,
@@ -17,6 +18,7 @@ class SlotPickerSheet extends StatefulWidget {
     required this.state,
     required this.onBookingComplete,
     this.onSlotPicked,
+    this.includeToday = false,
   });
 
   @override
@@ -33,7 +35,8 @@ class _SlotPickerSheetState extends State<SlotPickerSheet> {
     super.initState();
     // Booking window: Tomorrow (+1) through 7 days ahead (+7) in Asia/Dhaka clinic time
     final clinicNow = DateTime.now().toUtc().add(const Duration(hours: 6));
-    _dates = List.generate(7, (i) => clinicNow.add(Duration(days: i + 1)));
+    final offset = widget.includeToday ? 0 : 1;
+    _dates = List.generate(7, (i) => clinicNow.add(Duration(days: i + offset)));
     _selectedDateIndex = 0;
     widget.state.fetchDoctorBookedSlots(widget.doctor.id);
   }
@@ -52,7 +55,11 @@ class _SlotPickerSheetState extends State<SlotPickerSheet> {
   Widget build(BuildContext context) {
     final lang = widget.state.language;
     final selectedDateStr = _formatDate(_dates[_selectedDateIndex]);
-    final availableSlots = widget.state.getAvailableSlots(widget.doctor.id, selectedDateStr);
+    final availableSlots = widget.state.getAvailableSlots(
+      widget.doctor.id,
+      selectedDateStr,
+      includeGraceWindow: widget.includeToday,
+    );
     final isBlackout = widget.state.isDateBlackedOut(widget.doctor.id, selectedDateStr);
 
     return Container(
@@ -113,7 +120,13 @@ class _SlotPickerSheetState extends State<SlotPickerSheet> {
                 final d = _dates[idx];
                 final isSelected = _selectedDateIndex == idx;
                 final dStr = _formatDate(d);
-                final hasSlots = widget.state.getAvailableSlots(widget.doctor.id, dStr).isNotEmpty;
+                final hasSlots = widget.state
+                    .getAvailableSlots(
+                      widget.doctor.id,
+                      dStr,
+                      includeGraceWindow: widget.includeToday,
+                    )
+                    .isNotEmpty;
 
                 return GestureDetector(
                   onTap: () {

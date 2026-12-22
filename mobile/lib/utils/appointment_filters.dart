@@ -59,6 +59,13 @@ String effectiveAppointmentStatus(
     }
     return 'IN_PROGRESS';
   }
+  final clinicToday =
+      '${clinicNowUtc.year.toString().padLeft(4, '0')}-${clinicNowUtc.month.toString().padLeft(2, '0')}-${clinicNowUtc.day.toString().padLeft(2, '0')}';
+  if (appointment.isDelayed &&
+      appointment.date.compareTo(clinicToday) >= 0 &&
+      !appointment.delayOverflow) {
+    return appointment.status;
+  }
   return 'NO_SHOW';
 }
 
