@@ -148,6 +148,11 @@ export interface Appointment {
   isDelayed?: boolean
   delayMinutes?: number
   delayReason?: string
+  originalDate?: string
+  originalTime?: string
+  delayInGracePeriod?: boolean
+  delayOverflow?: boolean
+  delayPushedAt?: string
 }
 
 export interface TimeInterval {
@@ -277,7 +282,7 @@ export interface CallScreenshotRecord {
   appointmentCustomId?: string
   doctorName: string
   patientName: string
-  capturedByRole: 'doctor' | 'patient'
+  capturedByRole: 'doctor' | 'patient' | 'admin'
   presentParticipants: string
   doctorPresent: boolean
   patientPresent: boolean

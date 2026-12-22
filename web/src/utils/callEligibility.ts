@@ -42,6 +42,9 @@ export function resolveEffectiveAppointmentStatus(
     | 'date'
     | 'time'
     | 'durationMinutes'
+    | 'paymentStatus'
+    | 'isDelayed'
+    | 'delayOverflow'
     | 'callClosed'
     | 'doctorInCall'
     | 'patientInCall'
@@ -75,6 +78,13 @@ export function resolveEffectiveAppointmentStatus(
       }
     }
     return 'IN_PROGRESS'
+  }
+  // Paid same-day appointments whose doctor missed the 20m entry window are auto-pushed
+  // by reconcile_past_appointments (or remain accessible at their allotted slot until
+  // pushed/resolved unless explicitly marked NO_SHOW or past-day expired).
+  const clinicToday = new Date(nowMs + 6 * 60 * 60 * 1000).toISOString().slice(0, 10)
+  if (apt.isDelayed && apt.date >= clinicToday && !apt.delayOverflow) {
+    return apt.status
   }
   return 'NO_SHOW'
 }

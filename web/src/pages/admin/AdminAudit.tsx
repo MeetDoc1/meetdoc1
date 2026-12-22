@@ -3,15 +3,43 @@ import { Link } from 'react-router-dom'
 import {
   ShieldCheckIcon,
   CloseIcon,
+  VideoIcon,
 } from '../../components/Icons'
+import { ConsultationVideoRoom } from '../../components/common/ConsultationVideoRoom'
 import { useApp } from '../../context/AppContext'
 import { formatDisplayId } from '../../utils/displayId'
-import type { AuditSession } from '../../types/models'
+import type { Appointment, AuditSession } from '../../types/models'
 
 export const AdminAudit = () => {
-  const { auditSessions, auditLogs, appointments = [] } = useApp()
+  const {
+    auditSessions,
+    auditLogs,
+    appointments = [],
+    authUser,
+    enterConsultationCall,
+    heartbeatConsultationCall,
+    leaveConsultationCall,
+    uploadCallScreenshot,
+  } = useApp()
 
   const [activeSimulationSession, setActiveSimulationSession] = useState<AuditSession | null>(null)
+  const [activeAuditCallApt, setActiveAuditCallApt] = useState<Appointment | null>(null)
+  const [callEnterError, setCallEnterError] = useState<string | null>(null)
+
+  const handleEnterCallFromAudit = async (session: AuditSession) => {
+    setCallEnterError(null)
+    const matchedApt = appointments.find((a) => a.id === session.appointmentId)
+    if (!matchedApt) {
+      setCallEnterError('Appointment details unavailable for live call join.')
+      return
+    }
+    const res = await enterConsultationCall(matchedApt.id, 'admin')
+    if (!res.success) {
+      setCallEnterError(res.error || 'Unable to enter consultation call.')
+      return
+    }
+    setActiveAuditCallApt(matchedApt)
+  }
 
   return (
     <div>
@@ -129,14 +157,27 @@ export const AdminAudit = () => {
                     </span>
                   </td>
                   <td style={{ textAlign: 'right' }}>
-                    <button
-                      type="button"
-                      className="btn btn-secondary"
-                      onClick={() => setActiveSimulationSession(session)}
-                      style={{ padding: '4px 10px', fontSize: '0.75rem' }}
-                    >
-                      Inspect Telemetry
-                    </button>
+                    <div style={{ display: 'inline-flex', gap: '6px', justifyContent: 'flex-end' }}>
+                      {session.status !== 'ENDED' && (
+                        <button
+                          type="button"
+                          className="btn btn-primary"
+                          onClick={() => void handleEnterCallFromAudit(session)}
+                          style={{ padding: '4px 10px', fontSize: '0.75rem', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                        >
+                          <VideoIcon size={13} />
+                          <span>Enter Call</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        onClick={() => setActiveSimulationSession(session)}
+                        style={{ padding: '4px 10px', fontSize: '0.75rem' }}
+                      >
+                        Inspect Telemetry
+                      </button>
+                    </div>
                   </td>
                 </tr>
                 )
@@ -260,6 +301,20 @@ export const AdminAudit = () => {
             </div>
 
             <div className="modal-footer">
+              {activeSimulationSession.status !== 'ENDED' && (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => {
+                    const target = activeSimulationSession
+                    setActiveSimulationSession(null)
+                    void handleEnterCallFromAudit(target)
+                  }}
+                >
+                  <VideoIcon size={14} />
+                  <span>Enter Live Call</span>
+                </button>
+              )}
               <button
                 type="button"
                 className="btn btn-secondary"
@@ -270,6 +325,67 @@ export const AdminAudit = () => {
             </div>
           </div>
         </div>
+      )}
+
+      {callEnterError && (
+        <div
+          role="alert"
+          style={{
+            position: 'fixed',
+            bottom: '20px',
+            right: '20px',
+            zIndex: 130,
+            padding: '10px 14px',
+            backgroundColor: '#fee2e2',
+            borderRadius: '10px',
+            color: '#991b1b',
+            fontSize: '0.84rem',
+          }}
+        >
+          {callEnterError}
+        </div>
+      )}
+
+      {activeAuditCallApt && (
+        <ConsultationVideoRoom
+          variant="modal"
+          meetingRoomId={activeAuditCallApt.meetingRoomId || `meetdoc-${activeAuditCallApt.id}`}
+          appointmentRef={formatDisplayId(activeAuditCallApt.customId, activeAuditCallApt.id, 'Appointment')}
+          localUserId={authUser?.id || 'admin'}
+          localName={authUser?.fullName || 'Platform Administrator'}
+          localRole="admin"
+          remoteDisplayName={`${activeAuditCallApt.doctorName} ↔ ${activeAuditCallApt.patientName}`}
+          remoteSubtitle="Live Admin Quality Audit"
+          doctorName={activeAuditCallApt.doctorName}
+          patientName={activeAuditCallApt.patientName}
+          doctorPresent={activeAuditCallApt.doctorInCall}
+          patientPresent={activeAuditCallApt.patientInCall}
+          callStartedAt={activeAuditCallApt.callStartedAt}
+          showChatDrawer={true}
+          onHeartbeatCall={() => {
+            void heartbeatConsultationCall(activeAuditCallApt.id, 'admin')
+          }}
+          onCaptureScreenshot={({ blob, elapsedSeconds, doctorPresent, patientPresent, captureSource }) =>
+            uploadCallScreenshot({
+              appointmentId: activeAuditCallApt.id,
+              meetingRoomId: activeAuditCallApt.meetingRoomId || `meetdoc-${activeAuditCallApt.id}`,
+              appointmentCustomId: activeAuditCallApt.customId,
+              doctorName: activeAuditCallApt.doctorName,
+              patientName: activeAuditCallApt.patientName,
+              capturedByRole: 'admin',
+              doctorPresent,
+              patientPresent,
+              elapsedSeconds,
+              captureSource,
+              blob,
+            })
+          }
+          onLeaveCall={() => {
+            const leftId = activeAuditCallApt.id
+            setActiveAuditCallApt(null)
+            void leaveConsultationCall(leftId, 'admin')
+          }}
+        />
       )}
     </div>
   )

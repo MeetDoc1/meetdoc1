@@ -57,6 +57,9 @@
             android:name="flutterEmbedding"
             android:value="2" />
         <receiver
+            android:name=".MedicineReminderReceiver"
+            android:exported="false" />
+        <receiver
             android:name=".MedicationReminderReceiver"
             android:exported="false" />
         <receiver

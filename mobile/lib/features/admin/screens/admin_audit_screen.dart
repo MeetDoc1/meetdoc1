@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../../state/app_state.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../shared/widgets/consultation_room_view.dart';
 import '../../../utils/display_id.dart';
 import 'admin_call_records_screen.dart';
 
@@ -117,6 +118,43 @@ class AdminAuditScreen extends StatelessWidget {
                           Text(s.verifiedStatus, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: AppColors.primary)),
                         ],
                       ),
+                      if (s.status != 'ENDED') ...[
+                        const SizedBox(height: 10),
+                        Builder(
+                          builder: (ctx) {
+                            final matched = state.appointments
+                                .where((a) => a.id == s.appointmentId)
+                                .firstOrNull;
+                            if (matched == null || matched.callClosed) {
+                              return const SizedBox.shrink();
+                            }
+                            return SizedBox(
+                              width: double.infinity,
+                              child: FilledButton.tonalIcon(
+                                icon: const Icon(Icons.video_call_rounded, size: 18),
+                                label: const Text(
+                                  'Enter Live Call (Audit)',
+                                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
+                                ),
+                                onPressed: () {
+                                  Navigator.push(
+                                    ctx,
+                                    MaterialPageRoute(
+                                      builder: (_) => ConsultationRoomView(
+                                        appointment: matched,
+                                        role: 'admin',
+                                        state: state,
+                                        localDisplayName: 'Platform Administrator',
+                                        localEmail: state.authEmail,
+                                      ),
+                                    ),
+                                  );
+                                },
+                              ),
+                            );
+                          },
+                        ),
+                      ],
                     ],
                   ),
                 )),

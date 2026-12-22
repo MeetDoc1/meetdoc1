@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../core/constants/specialties.dart';
 import '../../../state/app_state.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../shared/widgets/consultation_room_view.dart';
 import '../../../shared/widgets/status_badge.dart';
 import '../../../utils/appointment_filters.dart';
 import '../../../utils/display_id.dart';
@@ -237,6 +238,41 @@ class _AdminAppointmentsTabState extends State<AdminAppointmentsTab> {
                         ),
                       ],
                     ),
+                    if ((effectiveAppointmentStatus(apt, clinicNow) == 'IN_PROGRESS' ||
+                            effectiveAppointmentStatus(apt, clinicNow) == 'UPCOMING' ||
+                            effectiveAppointmentStatus(apt, clinicNow) == 'RESCHEDULED') &&
+                        !apt.callClosed) ...[
+                      const SizedBox(height: 10),
+                      SizedBox(
+                        width: double.infinity,
+                        child: FilledButton.tonalIcon(
+                          icon: const Icon(Icons.video_call_rounded, size: 18),
+                          label: Text(
+                            effectiveAppointmentStatus(apt, clinicNow) == 'IN_PROGRESS'
+                                ? 'Enter Ongoing Call (Audit)'
+                                : 'Inspect Video Room',
+                            style: const TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 12,
+                            ),
+                          ),
+                          onPressed: () {
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => ConsultationRoomView(
+                                  appointment: apt,
+                                  role: 'admin',
+                                  state: widget.state,
+                                  localDisplayName: 'Platform Administrator',
+                                  localEmail: widget.state.authEmail,
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               );

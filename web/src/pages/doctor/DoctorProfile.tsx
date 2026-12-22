@@ -10,15 +10,42 @@ import { MedicationReminderSettingsCard } from '../../components/common/Medicati
 
 export const DoctorProfile = () => {
   const { language } = useLanguage()
-  const { currentDoctor, authUser, updateDoctorProfile, uploadUserAvatar, dataLoading } = useApp()
+  const {
+    currentDoctor,
+    authUser,
+    updateDoctorProfile,
+    updateDoctorGracePeriod,
+    uploadUserAvatar,
+    dataLoading,
+  } = useApp()
 
   const [about, setAbout] = useState(currentDoctor?.about || '')
   const [aboutBn, setAboutBn] = useState(currentDoctor?.aboutBn || '')
   const [phone, setPhone] = useState(currentDoctor?.phone || '')
   const [languages, setLanguages] = useState((currentDoctor?.languages || []).join(', '))
+  const [graceStart, setGraceStart] = useState(currentDoctor?.graceStartTime || '22:00')
+  const [graceEnd, setGraceEnd] = useState(currentDoctor?.graceEndTime || '23:00')
+  const [graceSaving, setGraceSaving] = useState(false)
+  const [graceFeedback, setGraceFeedback] = useState<string | null>(null)
   const [savedSuccess, setSavedSuccess] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
   const [isSaving, setIsSaving] = useState(false)
+
+  const handleSaveGracePeriod = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!currentDoctor) return
+    setSaveError(null)
+    setGraceFeedback(null)
+    setGraceSaving(true)
+    const res = await updateDoctorGracePeriod(currentDoctor.id, graceStart, graceEnd)
+    setGraceSaving(false)
+    if (!res.success) {
+      setSaveError(res.error || 'Failed to update grace period.')
+      return
+    }
+    setGraceFeedback(`Assigned grace period updated to ${graceStart} – ${graceEnd}.`)
+    setTimeout(() => setGraceFeedback(null), 3000)
+  }
 
   if (dataLoading && !currentDoctor) {
     return <div className="dashboard-card" style={{ padding: '2rem', textAlign: 'center' }}>Loading doctor profile from Supabase...</div>
@@ -240,6 +267,51 @@ export const DoctorProfile = () => {
           </div>
         </div>
       </form>
+
+      <div style={{ marginTop: '1.5rem' }}>
+        <form onSubmit={(e) => void handleSaveGracePeriod(e)} className="dashboard-card">
+          <h3 className="dashboard-card-title" style={{ fontSize: '1.05rem', marginBottom: '0.5rem' }}>
+            {language === 'bn'
+              ? 'জরুরি গ্রেস পিরিয়ড সময় (শিডিউল বিলম্ব বাফার)'
+              : 'Assigned Emergency Grace Period (Schedule Delay Buffer)'}
+          </h3>
+          <p style={{ fontSize: '0.82rem', color: 'var(--color-text-muted)', margin: '0 0 1rem' }}>
+            Default is 10:00 PM – 11:00 PM. If a consultation is delayed more than 20 minutes, subsequent appointments automatically cascade into your next open slots and this grace window.
+          </p>
+          <div className="responsive-modal-grid">
+            <div>
+              <label className="form-label" style={{ fontWeight: 600 }}>Grace Start Time:</label>
+              <input
+                type="time"
+                className="form-input"
+                value={graceStart}
+                onChange={(e) => setGraceStart(e.target.value)}
+                required
+              />
+            </div>
+            <div>
+              <label className="form-label" style={{ fontWeight: 600 }}>Grace End Time:</label>
+              <input
+                type="time"
+                className="form-input"
+                value={graceEnd}
+                onChange={(e) => setGraceEnd(e.target.value)}
+                required
+              />
+            </div>
+          </div>
+          {graceFeedback && (
+            <div style={{ marginTop: '10px', padding: '8px 12px', backgroundColor: '#dcfce7', color: '#166534', borderRadius: '8px', fontSize: '0.82rem' }}>
+              ✓ {graceFeedback}
+            </div>
+          )}
+          <div style={{ marginTop: '1rem', display: 'flex', justifyContent: 'flex-end' }}>
+            <button type="submit" disabled={graceSaving} className="btn btn-secondary">
+              {graceSaving ? 'Saving Grace Period...' : 'Save Grace Period'}
+            </button>
+          </div>
+        </form>
+      </div>
 
       <div style={{ marginTop: '1.5rem' }}>
         <MedicationReminderSettingsCard />

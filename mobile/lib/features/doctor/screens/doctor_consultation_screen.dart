@@ -228,7 +228,7 @@ class _DoctorConsultationScreenState extends State<DoctorConsultationScreen> wit
                           apt.callClosed
                               ? 'Call Ended'
                               : widget.state.canDoctorJoinCall(apt)
-                                  ? 'Open Jitsi Video Room'
+                                  ? 'Enter Live Video Room'
                                   : 'Unavailable',
                         ),
                         style: FilledButton.styleFrom(

@@ -211,6 +211,8 @@ export interface DbDoctorRow {
   about: string | null
   about_bn: string | null
   gender: DbDoctorGender
+  grace_start_time?: string | null
+  grace_end_time?: string | null
   created_at?: string
   updated_at?: string
   profiles?: Pick<
@@ -246,6 +248,8 @@ export interface DbPublicDoctorRow {
   about: string | null
   about_bn: string | null
   gender: DbDoctorGender
+  grace_start_time?: string | null
+  grace_end_time?: string | null
 }
 
 export interface DbDoctorScheduleRow {
@@ -299,6 +303,11 @@ export interface DbAppointmentRow {
   is_delayed: boolean
   delay_minutes: number
   delay_reason: string | null
+  original_appointment_date?: string | null
+  original_start_time?: string | null
+  delay_in_grace_period?: boolean
+  delay_overflow?: boolean
+  delay_pushed_at?: string | null
   cancellation_reason: string | null
   cancelled_at: string | null
   cancelled_by_role: DbRole | null

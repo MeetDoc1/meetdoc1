@@ -2,7 +2,7 @@
 
 export function getDefaultVideoEngine(): 'webrtc' | 'jitsi' {
   const raw = (import.meta.env.VITE_DEFAULT_VIDEO_ENGINE as string | undefined)?.trim().toLowerCase()
-  return raw === 'webrtc' ? 'webrtc' : 'jitsi'
+  return raw === 'jitsi' ? 'jitsi' : 'webrtc'
 }
 
 export function normalizeJitsiRoomName(meetingRoomId: string): string {

@@ -39,6 +39,8 @@ export interface ConsultationVideoRoomProps {
   localRole: CallParticipantRole
   remoteDisplayName: string
   remoteSubtitle?: string
+  doctorName?: string
+  patientName?: string
   /** 'embedded' fits inside DoctorConsultation workspace; 'modal' opens full overlay with chat */
   variant?: 'embedded' | 'modal'
   /** Optional external controller so parent (e.g. DoctorConsultation) shares live chat/state */
@@ -78,6 +80,8 @@ export const ConsultationVideoRoom = ({
   localRole,
   remoteDisplayName,
   remoteSubtitle,
+  doctorName,
+  patientName,
   variant = 'modal',
   callController,
   showChatDrawer = true,
@@ -107,8 +111,12 @@ export const ConsultationVideoRoom = ({
 
   const localVideoRef = useRef<HTMLVideoElement | null>(null)
   const remoteVideoRef = useRef<HTMLVideoElement | null>(null)
+  const secondaryRemoteVideoRef = useRef<HTMLVideoElement | null>(null)
   const chatEndRef = useRef<HTMLDivElement | null>(null)
   const sessionMountedAtRef = useRef<number>(0)
+  const adminDoctorPeer = call.remotePeers?.find((p) => p.role === 'doctor')
+  const adminPatientPeer = call.remotePeers?.find((p) => p.role === 'patient')
+  const adminObserverActive = Boolean(call.remotePeers?.some((p) => p.role === 'admin'))
   const captureStateRef = useRef({
     engine,
     doctorPresent,
@@ -117,6 +125,8 @@ export const ConsultationVideoRoom = ({
     localRole,
     localName,
     remoteDisplayName,
+    doctorName,
+    patientName,
     meetingRoomId,
     appointmentRef,
     onCaptureScreenshot,
@@ -134,6 +144,8 @@ export const ConsultationVideoRoom = ({
       localRole,
       localName,
       remoteDisplayName,
+      doctorName,
+      patientName,
       meetingRoomId,
       appointmentRef,
       onCaptureScreenshot,
@@ -152,10 +164,20 @@ export const ConsultationVideoRoom = ({
   useEffect(() => {
     const el = remoteVideoRef.current
     if (!el) return
-    if (el.srcObject !== call.remoteStream) {
-      el.srcObject = call.remoteStream
+    const stream = localRole === 'admin' ? (adminDoctorPeer?.stream ?? null) : call.remoteStream
+    if (el.srcObject !== stream) {
+      el.srcObject = stream
     }
-  }, [call.remoteStream, engine, isFullscreen])
+  }, [call.remoteStream, adminDoctorPeer?.stream, localRole, engine, isFullscreen])
+
+  useEffect(() => {
+    const el = secondaryRemoteVideoRef.current
+    if (!el) return
+    const stream = localRole === 'admin' ? (adminPatientPeer?.stream ?? null) : null
+    if (el.srcObject !== stream) {
+      el.srcObject = stream
+    }
+  }, [adminPatientPeer?.stream, localRole, engine, isFullscreen])
 
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' })
@@ -192,9 +214,11 @@ export const ConsultationVideoRoom = ({
         const snap = captureStateRef.current
         try {
           const doctorNameResolved =
-            snap.localRole === 'doctor' ? snap.localName : snap.remoteDisplayName
+            snap.doctorName ||
+            (snap.localRole === 'doctor' ? snap.localName : snap.remoteDisplayName)
           const patientNameResolved =
-            snap.localRole === 'patient' ? snap.localName : snap.remoteDisplayName
+            snap.patientName ||
+            (snap.localRole === 'patient' ? snap.localName : snap.remoteDisplayName)
           const docPresentResolved =
             snap.doctorPresent ??
             (snap.localRole === 'doctor' || snap.callState === 'connected')
@@ -207,6 +231,7 @@ export const ConsultationVideoRoom = ({
           )
           const captured = await captureCallScreenshotJpegBlob({
             remoteVideo: remoteVideoRef.current,
+            secondaryRemoteVideo: secondaryRemoteVideoRef.current,
             localVideo: localVideoRef.current,
             engine: snap.engine,
             meetingRoomId: snap.meetingRoomId,
@@ -276,7 +301,11 @@ export const ConsultationVideoRoom = ({
   )
 
   const statusText =
-    call.callState === 'connected'
+    localRole === 'admin'
+      ? call.callState === 'connected'
+        ? `Audit Live • ${call.formattedDuration}`
+        : 'Joining Live Audit Room...'
+      : call.callState === 'connected'
       ? `Live • ${call.formattedDuration}`
       : call.callState === 'connecting'
       ? 'Connecting Peer...'
@@ -335,6 +364,12 @@ export const ConsultationVideoRoom = ({
             <ShieldCheckIcon size={12} />
             <span>{call.hasTurnRelay ? 'Encrypted · Relay' : 'Encrypted'}</span>
           </span>
+
+          {adminObserverActive && (
+            <span className="rtc-e2ee-pill" style={{ backgroundColor: 'rgba(99, 102, 241, 0.2)', color: '#c7d2fe' }}>
+              <span>Admin Audit Active</span>
+            </span>
+          )}
 
           <button
             type="button"
@@ -446,6 +481,72 @@ export const ConsultationVideoRoom = ({
                 className="rtc-jitsi-frame"
               />
             )
+          ) : localRole === 'admin' ? (
+            <div
+              className="rtc-remote-stage"
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))',
+                gap: '10px',
+                padding: '10px',
+                alignItems: 'stretch',
+              }}
+            >
+              {[
+                {
+                  key: 'doctor',
+                  label: `${doctorName || adminDoctorPeer?.name || 'Doctor'} (Doctor)`,
+                  peer: adminDoctorPeer,
+                  refObj: remoteVideoRef,
+                },
+                {
+                  key: 'patient',
+                  label: `${patientName || adminPatientPeer?.name || 'Patient'} (Patient)`,
+                  peer: adminPatientPeer,
+                  refObj: secondaryRemoteVideoRef,
+                },
+              ].map((tile) => {
+                const tileHasVideo = Boolean(
+                  tile.peer?.stream &&
+                    tile.peer.stream.getVideoTracks().some((t) => t.readyState === 'live') &&
+                    !tile.peer.camOff
+                )
+                return (
+                  <div
+                    key={tile.key}
+                    style={{
+                      position: 'relative',
+                      backgroundColor: '#090f1d',
+                      borderRadius: '12px',
+                      overflow: 'hidden',
+                      border: '1px solid rgba(148,163,184,0.25)',
+                      minHeight: '220px',
+                    }}
+                  >
+                    <video
+                      ref={tile.refObj}
+                      autoPlay
+                      playsInline
+                      className="rtc-remote-video"
+                      style={{ display: tileHasVideo ? 'block' : 'none', width: '100%', height: '100%', objectFit: 'cover' }}
+                    />
+                    {!tileHasVideo && (
+                      <div className="rtc-remote-placeholder" style={{ height: '100%' }}>
+                        <div className="rtc-avatar-circle is-remote">{getInitials(tile.label)}</div>
+                        <strong style={{ fontSize: '0.95rem', color: '#f8fafc' }}>{tile.label}</strong>
+                        <span style={{ fontSize: '0.78rem', color: '#94a3b8' }}>
+                          {tile.peer?.connected ? 'Audio connected / Camera off' : 'Waiting for stream...'}
+                        </span>
+                      </div>
+                    )}
+                    <div className="rtc-remote-badge">
+                      <span>{tile.label}</span>
+                      {tile.peer?.micMuted && <span className="rtc-muted-chip">Muted</span>}
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
           ) : (
             <>
               {/* Remote Participant Stream Stage */}
@@ -489,14 +590,12 @@ export const ConsultationVideoRoom = ({
                   </div>
                 )}
 
-                {call.remotePeer.connected && (
-                  <div className="rtc-remote-badge">
-                    <span>{remoteDisplayName}</span>
-                    {call.remotePeer.micMuted && (
-                      <span className="rtc-muted-chip">Muted</span>
-                    )}
-                  </div>
-                )}
+                <div className="rtc-remote-badge">
+                  <span>{remoteDisplayName}</span>
+                  {call.remotePeer.micMuted && (
+                    <span className="rtc-muted-chip">Muted</span>
+                  )}
+                </div>
 
                 {/* Picture-in-Picture Local Self-View */}
                 <div className="rtc-local-pip">
@@ -518,7 +617,7 @@ export const ConsultationVideoRoom = ({
                   <span className="rtc-pip-label">
                     {call.isScreenSharing
                       ? 'Sharing Screen'
-                      : `You${call.micMuted ? ' (Muted)' : ''}`}
+                      : `You · ${localName}${call.micMuted ? ' (Muted)' : ''}`}
                   </span>
                 </div>
               </div>

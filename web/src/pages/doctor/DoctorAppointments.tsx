@@ -108,6 +108,13 @@ export const DoctorAppointments = () => {
     )
   }
 
+  const graceStart = currentDoctor?.graceStartTime || '22:00'
+  const graceEnd = currentDoctor?.graceEndTime || '23:00'
+  const [gStartH, gStartM] = graceStart.split(':').map(Number)
+  const [gEndH, gEndM] = graceEnd.split(':').map(Number)
+  const graceStartMins = (gStartH || 22) * 60 + (gStartM || 0)
+  const graceEndMins = (gEndH || 23) * 60 + (gEndM || 0)
+
   // Pre-calculate Proposed Before/After Schedule Preview
   const delayPreviewList = useMemo(() => {
     return selectedIds.map((id) => {
@@ -116,13 +123,12 @@ export const DoctorAppointments = () => {
 
       const [hStr, mStr] = apt.time.split(':')
       const totalM = parseInt(hStr, 10) * 60 + parseInt(mStr, 10) + delayMinutes
-      const newH = Math.floor(totalM / 60)
+      const newH = Math.floor(totalM / 60) % 24
       const newM = totalM % 60
       const newTimeFormatted = `${String(newH).padStart(2, '0')}:${String(newM).padStart(2, '0')}`
 
-      // Check 10:00 PM - 11:00 PM emergency buffer & overflow past 11:00 PM
-      const inSafetyBuffer = newH === 22 // 10 PM
-      const pastBufferConflict = newH >= 23 // past 11 PM -> cannot fit today
+      const inSafetyBuffer = totalM >= graceStartMins && totalM < graceEndMins
+      const pastBufferConflict = totalM >= graceEndMins
 
       return {
         apt,
@@ -138,7 +144,7 @@ export const DoctorAppointments = () => {
       inSafetyBuffer: boolean
       pastBufferConflict: boolean
     }>
-  }, [selectedIds, docAppointments, delayMinutes])
+  }, [selectedIds, docAppointments, delayMinutes, graceStartMins, graceEndMins])
 
   const handleApplySchedulePush = async () => {
     const res = await doctorDelayAppointments(selectedIds, delayMinutes, delayReason)
@@ -506,7 +512,7 @@ export const DoctorAppointments = () => {
                   color: '#9a3412',
                 }}
               >
-                <strong>Buffer Architecture:</strong> Shift operates into subsequent open slots. The <strong>10:00 PM – 11:00 PM</strong> window is the designated emergency safety buffer. Any slot pushed beyond 11:00 PM is automatically flagged as a conflict awaiting patient acceptance or full refund.
+                <strong>Assigned Grace Window ({graceStart} – {graceEnd}):</strong> Subsequent appointments automatically cascade to your next open slots and into your assigned grace period. Any slot pushed past {graceEnd} spills to your next open practice day, and affected patients are notified with options to keep the slot, reschedule free (৳0), or claim a 100% refund.
               </div>
 
               {/* Before / After Proposed Schedule Table */}
@@ -537,23 +543,23 @@ export const DoctorAppointments = () => {
                           <td>
                             {item.pastBufferConflict ? (
                               <span style={{ color: '#b91c1c', fontWeight: 700, fontSize: '0.78rem' }}>
-                                ❌ Exceeds 11:00 PM Buffer (Conflict)
+                                ❌ Exceeds {graceEnd} Grace Cutoff (Next-Day Overflow)
                               </span>
                             ) : item.inSafetyBuffer ? (
                               <span style={{ color: '#c2410c', fontWeight: 600, fontSize: '0.78rem' }}>
-                                ⚠️ Within 10-11 PM Safety Buffer
+                                ⚠️ Within {graceStart}–{graceEnd} Grace Period
                               </span>
                             ) : (
                               <span style={{ color: '#15803d', fontWeight: 600, fontSize: '0.78rem' }}>
-                                ✓ Safe Open Slot
+                                ✓ Next Open Slot
                               </span>
                             )}
                           </td>
                           <td>
                             <span style={{ fontSize: '0.78rem', color: 'var(--color-text-muted)' }}>
                               {item.pastBufferConflict
-                                ? 'Patient option: Accept next-day morning or 100% refund'
-                                : 'Auto-notified with updated join link'}
+                                ? 'Patient notified: Free Reschedule or 100% Refund'
+                                : 'Auto-notified (Join, Free Reschedule, or 100% Refund)'}
                             </span>
                           </td>
                         </tr>

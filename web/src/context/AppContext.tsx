@@ -229,6 +229,15 @@ interface AppContextType {
     newDate: string,
     newTime: string
   ) => Promise<ActionResult>
+  patientRescheduleDelayedAppointment: (
+    appointmentId: string,
+    newDate: string,
+    newTime: string
+  ) => Promise<ActionResult>
+  patientRefundDelayedAppointment: (
+    appointmentId: string,
+    reason?: string
+  ) => Promise<CancelAppointmentResult>
   cancelAppointment: (
     appointmentId: string,
     reason: string
@@ -259,6 +268,11 @@ interface AppContextType {
 
   // Doctor Actions
   updateSchedule: (newSchedule: DoctorScheduleDay[]) => Promise<ActionResult>
+  updateDoctorGracePeriod: (
+    doctorId: string,
+    graceStart: string,
+    graceEnd: string
+  ) => Promise<ActionResult>
   addBlackoutDate: (date: string, reason: string, reasonBn?: string) => Promise<ActionResult>
   removeBlackoutDate: (id: string) => Promise<ActionResult>
   doctorDelayAppointments: (
@@ -268,16 +282,16 @@ interface AppContextType {
   ) => Promise<DelayAppointmentsResult>
   doctorCancelAppointment: (appointmentId: string, reason: string) => Promise<ActionResult>
   updateAppointmentStatus: (appointmentId: string, status: AppointmentStatus) => Promise<ActionResult>
-  enterConsultationCall: (appointmentId: string, role: 'doctor' | 'patient') => Promise<ActionResult>
-  heartbeatConsultationCall: (appointmentId: string, role: 'doctor' | 'patient') => Promise<void>
-  leaveConsultationCall: (appointmentId: string, role: 'doctor' | 'patient') => Promise<ActionResult>
+  enterConsultationCall: (appointmentId: string, role: 'doctor' | 'patient' | 'admin') => Promise<ActionResult>
+  heartbeatConsultationCall: (appointmentId: string, role: 'doctor' | 'patient' | 'admin') => Promise<void>
+  leaveConsultationCall: (appointmentId: string, role: 'doctor' | 'patient' | 'admin') => Promise<ActionResult>
   uploadCallScreenshot: (input: {
     appointmentId: string
     meetingRoomId: string
     appointmentCustomId?: string
     doctorName: string
     patientName: string
-    capturedByRole: 'doctor' | 'patient'
+    capturedByRole: 'doctor' | 'patient' | 'admin'
     doctorPresent: boolean
     patientPresent: boolean
     elapsedSeconds: number
@@ -936,10 +950,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     lastReminderCheckRef.current = now
 
     try {
-      await Promise.all([
+      const [reconcileRes] = await Promise.all([
+        supabase.rpc('reconcile_past_appointments'),
         supabase.rpc('process_upcoming_1h_meeting_reminders'),
         supabase.rpc('process_due_medication_reminders'),
       ])
+
+      const recData = reconcileRes?.data as { auto_delayed_count?: number; no_show_count?: number } | null
+      if ((recData?.auto_delayed_count ?? 0) > 0 || (recData?.no_show_count ?? 0) > 0) {
+        await refreshAllData()
+        return
+      }
 
       // Refresh notifications inbox so newly inserted dashboard alerts appear immediately
       const { data: freshNotifs } = await supabase
@@ -1852,6 +1873,41 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return { success: true }
   }
 
+  const patientRescheduleDelayedAppointment = async (
+    appointmentId: string,
+    newDate: string,
+    newTime: string
+  ): Promise<ActionResult> => {
+    if (!isSupabaseConfigured) return { success: false, error: 'Supabase is not configured.' }
+    const { error } = await supabase.rpc('patient_reschedule_delayed_appointment', {
+      p_appointment_id: appointmentId,
+      p_new_date: newDate,
+      p_new_start_time: newTime.length === 5 ? `${newTime}:00` : newTime,
+    })
+    if (error) return { success: false, error: error.message }
+    await refreshAllData()
+    return { success: true, message: 'Rescheduled free of charge!' }
+  }
+
+  const patientRefundDelayedAppointment = async (
+    appointmentId: string,
+    reason?: string
+  ): Promise<CancelAppointmentResult> => {
+    if (!isSupabaseConfigured) return { success: false, error: 'Supabase is not configured.' }
+    const { data, error } = await supabase.rpc('patient_refund_delayed_appointment', {
+      p_appointment_id: appointmentId,
+      p_reason: reason?.trim() || 'Patient opted for 100% delay refund',
+    })
+    if (error) return { success: false, error: error.message }
+    const res = data as { refund_amount?: number } | null
+    await refreshAllData()
+    return {
+      success: true,
+      refundType: 'full',
+      refundAmount: res?.refund_amount ?? 0,
+    }
+  }
+
   const cancelAppointment = async (
     appointmentId: string,
     reason: string
@@ -2127,9 +2183,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return { success: true }
   }
 
+  const updateDoctorGracePeriod = async (
+    doctorId: string,
+    graceStart: string,
+    graceEnd: string
+  ): Promise<ActionResult> => {
+    if (!isSupabaseConfigured) return { success: false, error: 'Supabase is not configured.' }
+    const { error } = await supabase.rpc('update_doctor_grace_period', {
+      p_doctor_id: doctorId,
+      p_grace_start: graceStart.length === 5 ? `${graceStart}:00` : graceStart,
+      p_grace_end: graceEnd.length === 5 ? `${graceEnd}:00` : graceEnd,
+    })
+    if (error) return { success: false, error: error.message }
+    await refreshAllData()
+    return { success: true }
+  }
+
   const enterConsultationCall = async (
     appointmentId: string,
-    role: 'doctor' | 'patient'
+    role: 'doctor' | 'patient' | 'admin'
   ): Promise<ActionResult> => {
     if (!isSupabaseConfigured) return { success: false, error: 'Supabase is not configured.' }
     const { error } = await supabase.rpc('enter_consultation_call', {
@@ -2143,7 +2215,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const heartbeatConsultationCall = async (
     appointmentId: string,
-    role: 'doctor' | 'patient'
+    role: 'doctor' | 'patient' | 'admin'
   ): Promise<void> => {
     if (!isSupabaseConfigured) return
     await supabase.rpc('heartbeat_consultation_call', {
@@ -2154,7 +2226,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const leaveConsultationCall = async (
     appointmentId: string,
-    role: 'doctor' | 'patient'
+    role: 'doctor' | 'patient' | 'admin'
   ): Promise<ActionResult> => {
     if (!isSupabaseConfigured) return { success: false, error: 'Supabase is not configured.' }
     const { error } = await supabase.rpc('leave_consultation_call', {
@@ -2172,7 +2244,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     appointmentCustomId?: string
     doctorName: string
     patientName: string
-    capturedByRole: 'doctor' | 'patient'
+    capturedByRole: 'doctor' | 'patient' | 'admin'
     doctorPresent: boolean
     patientPresent: boolean
     elapsedSeconds: number
@@ -2877,6 +2949,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         fetchDoctorBookedSlots,
         bookAppointment,
         rescheduleAppointment,
+        patientRescheduleDelayedAppointment,
+        patientRefundDelayedAppointment,
         cancelAppointment,
         submitReview,
         createDispute,
@@ -2885,6 +2959,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         getMedicalRecordDownloadUrl,
         uploadUserAvatar,
         updateSchedule,
+        updateDoctorGracePeriod,
         addBlackoutDate,
         removeBlackoutDate,
         doctorDelayAppointments,

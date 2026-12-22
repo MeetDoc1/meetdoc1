@@ -159,61 +159,70 @@ class _DoctorAppointmentsTabState extends State<DoctorAppointmentsTab>
                   ),
                   const SizedBox(height: 14),
 
-                  // Safety Buffer Notice (10:00 PM – 11:00 PM)
-                  if (hasCriticalConflict)
-                    Container(
-                      padding: const EdgeInsets.all(10),
-                      margin: const EdgeInsets.only(bottom: 12),
-                      decoration: BoxDecoration(
-                        color: Colors.red.withValues(alpha: 0.1),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: const Row(
-                        children: [
-                          Icon(Icons.dangerous, color: Colors.red, size: 20),
-                          SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              'Warning: Shifted slot exceeds 11:00 PM cutoff! Patient will be offered next-day fallback or refund.',
-                              style: TextStyle(
-                                color: Colors.red,
-                                fontSize: 11,
-                                fontWeight: FontWeight.bold,
+                  // Safety Buffer Notice (Per-Doctor Assigned Grace Window)
+                  Builder(
+                    builder: (_) {
+                      final gStart = widget.state.currentDoctor.graceStartTime;
+                      final gEnd = widget.state.currentDoctor.graceEndTime;
+                      if (hasCriticalConflict) {
+                        return Container(
+                          padding: const EdgeInsets.all(10),
+                          margin: const EdgeInsets.only(bottom: 12),
+                          decoration: BoxDecoration(
+                            color: Colors.red.withValues(alpha: 0.1),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(Icons.dangerous, color: Colors.red, size: 20),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  'Warning: Shifted slot exceeds your $gEnd cutoff! Cascades to next open day and offers Free Reschedule or 100% Refund.',
+                                  style: const TextStyle(
+                                    color: Colors.red,
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
                               ),
-                            ),
+                            ],
                           ),
-                        ],
-                      ),
-                    )
-                  else if (hasBufferNotice)
-                    Container(
-                      padding: const EdgeInsets.all(10),
-                      margin: const EdgeInsets.only(bottom: 12),
-                      decoration: BoxDecoration(
-                        color: Colors.amber.withValues(alpha: 0.1),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Row(
-                        children: [
-                          const Icon(
-                            Icons.shield_outlined,
-                            color: Colors.amber,
-                            size: 20,
+                        );
+                      }
+                      if (hasBufferNotice) {
+                        return Container(
+                          padding: const EdgeInsets.all(10),
+                          margin: const EdgeInsets.only(bottom: 12),
+                          decoration: BoxDecoration(
+                            color: Colors.amber.withValues(alpha: 0.1),
+                            borderRadius: BorderRadius.circular(8),
                           ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              AppTranslations.get('safetyBufferNote', lang),
-                              style: const TextStyle(
+                          child: Row(
+                            children: [
+                              const Icon(
+                                Icons.shield_outlined,
                                 color: Colors.amber,
-                                fontSize: 11,
-                                fontWeight: FontWeight.bold,
+                                size: 20,
                               ),
-                            ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  'Within your assigned grace period ($gStart – $gEnd). Subsequent slots cascade automatically.',
+                                  style: const TextStyle(
+                                    color: Colors.amber,
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
-                        ],
-                      ),
-                    ),
+                        );
+                      }
+                      return const SizedBox.shrink();
+                    },
+                  ),
 
                   // Before / After Preview List
                   const Text(

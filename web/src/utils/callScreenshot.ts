@@ -119,9 +119,57 @@ function drawRoundedPill(
   ctx.restore()
 }
 
+function isPlayableVideo(el: HTMLVideoElement | null | undefined): el is HTMLVideoElement {
+  return (
+    Boolean(el) &&
+    (el?.readyState ?? 0) >= 2 &&
+    (el?.videoWidth ?? 0) > 0 &&
+    (el?.videoHeight ?? 0) > 0
+  )
+}
+
+function drawVideoCover(
+  ctx: CanvasRenderingContext2D,
+  video: HTMLVideoElement,
+  dx: number,
+  dy: number,
+  dw: number,
+  dh: number
+) {
+  const vw = video.videoWidth || dw
+  const vh = video.videoHeight || dh
+  const scale = Math.max(dw / vw, dh / vh)
+  const sw = dw / scale
+  const sh = dh / scale
+  const sx = Math.max(0, (vw - sw) / 2)
+  const sy = Math.max(0, (vh - sh) / 2)
+  ctx.drawImage(video, sx, sy, sw, sh, dx, dy, dw, dh)
+}
+
+function drawNameTag(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  x: number,
+  y: number,
+  active = true
+) {
+  ctx.save()
+  ctx.font = 'bold 14px system-ui, -apple-system, sans-serif'
+  const w = Math.min(340, Math.max(120, Math.ceil(ctx.measureText(text).width) + 34))
+  drawRoundedPill(ctx, x, y, w, 30, 15, 'rgba(2, 6, 23, 0.78)', 'rgba(255,255,255,0.22)')
+  ctx.fillStyle = active ? '#4ade80' : '#94a3b8'
+  ctx.beginPath()
+  ctx.arc(x + 15, y + 15, 4.5, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.fillStyle = '#f8fafc'
+  ctx.fillText(text, x + 26, y + 20, w - 34)
+  ctx.restore()
+}
+
 export interface CaptureCallScreenshotInput {
   remoteVideo: HTMLVideoElement | null
   localVideo: HTMLVideoElement | null
+  secondaryRemoteVideo?: HTMLVideoElement | null
   engine: 'webrtc' | 'jitsi'
   meetingRoomId: string
   appointmentRef?: string
@@ -129,7 +177,7 @@ export interface CaptureCallScreenshotInput {
   patientName: string
   doctorPresent: boolean
   patientPresent: boolean
-  capturedByRole: 'doctor' | 'patient'
+  capturedByRole: 'doctor' | 'patient' | 'admin'
   elapsedSeconds: number
   nowMs?: number
 }
@@ -142,8 +190,7 @@ export interface CapturedCallScreenshotResult {
 
 /**
  * Captures a genuine JPEG (image/jpeg) call-proof frame from active HTMLVideoElements
- * when available, or composes a live session-verification JPG snapshot when Jitsi runs
- * in an external cross-origin tab.
+ * with participant name badges overlaid directly on each video stream.
  */
 export async function captureCallScreenshotJpegBlob(
   input: CaptureCallScreenshotInput
@@ -159,40 +206,77 @@ export async function captureCallScreenshotJpegBlob(
 
   const width = canvas.width
   const height = canvas.height
+  const stageHeight = height - 84
 
-  const hasRemoteVideo =
-    Boolean(input.remoteVideo) &&
-    (input.remoteVideo?.readyState ?? 0) >= 2 &&
-    (input.remoteVideo?.videoWidth ?? 0) > 0 &&
-    (input.remoteVideo?.videoHeight ?? 0) > 0
-
-  const hasLocalVideo =
-    Boolean(input.localVideo) &&
-    (input.localVideo?.readyState ?? 0) >= 2 &&
-    (input.localVideo?.videoWidth ?? 0) > 0 &&
-    (input.localVideo?.videoHeight ?? 0) > 0
+  const hasRemoteVideo = isPlayableVideo(input.remoteVideo)
+  const hasSecondaryRemoteVideo = isPlayableVideo(input.secondaryRemoteVideo)
+  const hasLocalVideo = isPlayableVideo(input.localVideo)
 
   let captureSource: CallScreenshotCaptureSource =
     input.engine === 'jitsi' ? 'JITSI_CALL_SNAPSHOT' : 'CALL_ACTIVE_SNAPSHOT'
 
-  if (hasRemoteVideo && input.remoteVideo) {
+  const remoteLabel =
+    input.capturedByRole === 'doctor'
+      ? `${input.patientName} (Patient)`
+      : input.capturedByRole === 'patient'
+      ? `${input.doctorName} (Doctor)`
+      : `${input.doctorName} (Doctor)`
+  const localLabel =
+    input.capturedByRole === 'doctor'
+      ? `You · ${input.doctorName}`
+      : input.capturedByRole === 'patient'
+      ? `You · ${input.patientName}`
+      : 'Admin Audit'
+
+  if (input.capturedByRole === 'admin' && (hasRemoteVideo || hasSecondaryRemoteVideo)) {
+    // Admin split-screen view showing both Doctor & Patient video feeds with names
     ctx.fillStyle = '#090f1d'
-    ctx.fillRect(0, 0, width, height)
-    ctx.drawImage(input.remoteVideo, 0, 0, width, height)
+    ctx.fillRect(0, 0, width, stageHeight)
+    const tileW = width / 2 - 6
+    if (hasRemoteVideo && input.remoteVideo) {
+      drawVideoCover(ctx, input.remoteVideo, 0, 0, tileW, stageHeight)
+    }
+    drawNameTag(ctx, `${input.doctorName} · Doctor`, 16, stageHeight - 46, input.doctorPresent)
+
+    if (hasSecondaryRemoteVideo && input.secondaryRemoteVideo) {
+      drawVideoCover(ctx, input.secondaryRemoteVideo, width / 2 + 6, 0, tileW, stageHeight)
+    }
+    drawNameTag(
+      ctx,
+      `${input.patientName} · Patient`,
+      width / 2 + 22,
+      stageHeight - 46,
+      input.patientPresent
+    )
+    captureSource = 'WEBRTC_VIDEO_FRAME'
+  } else if (hasRemoteVideo && input.remoteVideo) {
+    ctx.fillStyle = '#090f1d'
+    ctx.fillRect(0, 0, width, stageHeight)
+    drawVideoCover(ctx, input.remoteVideo, 0, 0, width, stageHeight)
+    drawNameTag(ctx, remoteLabel, 20, stageHeight - 46, true)
     if (hasLocalVideo && input.localVideo) {
-      drawRoundedPill(ctx, width - 236, 20, 216, 128, 12, '#0f172a', 'rgba(255,255,255,0.45)')
+      drawRoundedPill(ctx, width - 252, 18, 232, 140, 12, '#0f172a', 'rgba(255,255,255,0.45)')
       ctx.save()
       ctx.beginPath()
-      ctx.roundRect(width - 234, 22, 212, 124, 10)
+      ctx.roundRect(width - 249, 21, 226, 134, 10)
       ctx.clip()
-      ctx.drawImage(input.localVideo, width - 234, 22, 212, 124)
+      drawVideoCover(ctx, input.localVideo, width - 249, 21, 226, 134)
       ctx.restore()
+      drawNameTag(ctx, localLabel, width - 244, 122, true)
     }
     captureSource = 'WEBRTC_VIDEO_FRAME'
   } else if (hasLocalVideo && input.localVideo) {
     ctx.fillStyle = '#090f1d'
-    ctx.fillRect(0, 0, width, height)
-    ctx.drawImage(input.localVideo, 0, 0, width, height)
+    ctx.fillRect(0, 0, width, stageHeight)
+    drawVideoCover(ctx, input.localVideo, 0, 0, width, stageHeight)
+    drawNameTag(ctx, localLabel, 20, stageHeight - 46, true)
+    drawNameTag(
+      ctx,
+      `${remoteLabel} · ${input.doctorPresent && input.patientPresent ? 'Cam Off' : 'Waiting / Audio'}`,
+      20,
+      20,
+      input.capturedByRole === 'doctor' ? input.patientPresent : input.doctorPresent
+    )
     captureSource = 'WEBRTC_VIDEO_FRAME'
   } else {
     // External Jitsi tab or audio-only fallback: crisp visual verification frame

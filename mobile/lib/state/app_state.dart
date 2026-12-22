@@ -10,8 +10,10 @@ import '../models/models.dart';
 import '../utils/appointment_filters.dart';
 import '../utils/email_validation.dart';
 import '../utils/medication_schedule_parser.dart';
+import '../utils/medicine_reminders.dart';
 import '../utils/schedule_utils.dart';
 import '../services/medication_reminder_service.dart';
+import '../services/medicine_notification_service.dart';
 import '../core/constants/specialties.dart';
 import '../core/payments/bkash_payment_service.dart';
 import '../core/supabase/supabase_config.dart';
@@ -103,6 +105,7 @@ class AppState extends ChangeNotifier {
           notifyListeners();
           if (_eligibilityTickCount % 4 == 0 && isAuthenticated) {
             unawaited(processUpcoming1hMeetingReminders());
+            unawaited(_reconcileScheduleDelaysInBackground());
           } else if (_eligibilityTickCount % 2 == 0 && isAuthenticated) {
             unawaited(processDueMedicineReminders());
           }
@@ -1286,7 +1289,31 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  List<String> getAvailableSlots(String doctorId, String date) {
+  Future<void> _reconcileScheduleDelaysInBackground() async {
+    if (!SupabaseConfig.isConfigured ||
+        !SupabaseConfig.isInitialized ||
+        !isAuthenticated) {
+      return;
+    }
+    try {
+      final res = await SupabaseConfig.client.rpc('reconcile_past_appointments');
+      if (res is Map) {
+        final delayed = (res['auto_delayed_count'] as num?)?.toInt() ?? 0;
+        final noshow = (res['no_show_count'] as num?)?.toInt() ?? 0;
+        if (delayed > 0 || noshow > 0) {
+          await refreshAllData();
+        }
+      }
+    } catch (_) {
+      // Safe no-op on transient network blip
+    }
+  }
+
+  List<String> getAvailableSlots(
+    String doctorId,
+    String date, {
+    bool includeGraceWindow = false,
+  }) {
     if (isDateBlackedOut(doctorId, date)) return [];
     final parsedDate = DateTime.tryParse(date);
     if (parsedDate == null) return [];
@@ -1299,7 +1326,8 @@ class AppState extends ChangeNotifier {
           DoctorScheduleDay(day: dayName, isAvailable: false, intervals: []),
     );
 
-    if (!daySched.isAvailable || daySched.intervals.isEmpty) return [];
+    final regularIntervals = daySched.isAvailable ? daySched.intervals : <TimeInterval>[];
+    if (regularIntervals.isEmpty && !includeGraceWindow) return [];
 
     final booked = <String>{
       ...(_remoteBookedSlots[doctorId]?[date] ?? const <String>{}),
@@ -1313,8 +1341,23 @@ class AppState extends ChangeNotifier {
           .map((a) => a.time),
     };
 
-    final allSlots = generateSlotsForIntervals(daySched.intervals);
-    return allSlots.where((slot) => !booked.contains(slot)).toList();
+    final slots = <String>{...generateSlotsForIntervals(regularIntervals)};
+    if (includeGraceWindow) {
+      final doc = _doctors.where((d) => d.id == doctorId).firstOrNull;
+      final gStart = doc?.graceStartTime ?? '22:00';
+      final gEnd = doc?.graceEndTime ?? '23:00';
+      slots.addAll(
+        generateSlotsForIntervals([TimeInterval(startTime: gStart, endTime: gEnd)]),
+      );
+    }
+    final sorted = slots.where((slot) => !booked.contains(slot)).toList()..sort();
+    if (includeGraceWindow && date == SupabaseConfig.clinicDateIso()) {
+      final now = _nowProvider();
+      final nowHm =
+          '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
+      return sorted.where((s) => s.compareTo(nowHm) > 0).toList();
+    }
+    return sorted;
   }
 
   // --- 1. Atomic Book Appointment (Exact SQL Signature + Honest PENDING Payment) ---
@@ -1449,7 +1492,103 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  // --- 3. Atomic Patient Cancellation ---
+  Future<ActionResult> patientRescheduleDelayedAppointment({
+    required String appointmentId,
+    required String newDate,
+    required String newTime,
+  }) async {
+    if (!SupabaseConfig.isConfigured) {
+      return const ActionResult(
+        success: false,
+        error: 'Supabase is not configured.',
+      );
+    }
+    try {
+      await SupabaseConfig.client.rpc(
+        'patient_reschedule_delayed_appointment',
+        params: {
+          'p_appointment_id': appointmentId,
+          'p_new_date': newDate,
+          'p_new_start_time': newTime.length == 5 ? '$newTime:00' : newTime,
+        },
+      );
+      await refreshAllData();
+      return ActionResult(
+        success: true,
+        message: 'Delayed appointment rescheduled free of charge to $newDate at $newTime.',
+      );
+    } on PostgrestException catch (e) {
+      return ActionResult(success: false, error: e.message);
+    } catch (e) {
+      return ActionResult(success: false, error: e.toString());
+    }
+  }
+
+  Future<ActionResult> patientRefundDelayedAppointment(
+    String appointmentId, {
+    String? reason,
+  }) async {
+    if (!SupabaseConfig.isConfigured) {
+      return const ActionResult(
+        success: false,
+        error: 'Supabase is not configured.',
+      );
+    }
+    try {
+      final res = await SupabaseConfig.client.rpc(
+        'patient_refund_delayed_appointment',
+        params: {
+          'p_appointment_id': appointmentId,
+          'p_reason': (reason ?? '').trim().isNotEmpty
+              ? reason!.trim()
+              : 'Patient opted for 100% delay refund',
+        },
+      );
+      await refreshAllData();
+      final map = res is Map ? Map<String, dynamic>.from(res) : <String, dynamic>{};
+      final amount = (map['refund_amount'] as num?)?.toInt() ?? 0;
+      return ActionResult(
+        success: true,
+        message: '100% refund of ৳$amount processed.',
+      );
+    } on PostgrestException catch (e) {
+      return ActionResult(success: false, error: e.message);
+    } catch (e) {
+      return ActionResult(success: false, error: e.toString());
+    }
+  }
+
+  Future<ActionResult> updateDoctorGracePeriod({
+    required String doctorId,
+    required String graceStart,
+    required String graceEnd,
+  }) async {
+    if (!SupabaseConfig.isConfigured) {
+      return const ActionResult(
+        success: false,
+        error: 'Supabase is not configured.',
+      );
+    }
+    try {
+      await SupabaseConfig.client.rpc(
+        'update_doctor_grace_period',
+        params: {
+          'p_doctor_id': doctorId,
+          'p_grace_start': graceStart.length == 5 ? '$graceStart:00' : graceStart,
+          'p_grace_end': graceEnd.length == 5 ? '$graceEnd:00' : graceEnd,
+        },
+      );
+      await refreshAllData();
+      return const ActionResult(
+        success: true,
+        message: 'Assigned grace period saved.',
+      );
+    } on PostgrestException catch (e) {
+      return ActionResult(success: false, error: e.message);
+    } catch (e) {
+      return ActionResult(success: false, error: e.toString());
+    }
+  }
   Future<ActionResult> cancelAppointment(
     String appointmentId,
     String reason, [
