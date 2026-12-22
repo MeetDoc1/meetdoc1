@@ -324,6 +324,10 @@ interface AppContextType {
   unreadNotificationCount: number
   updateMedicationReminderPreferences: (prefs: MedicationReminderPreferences) => Promise<ActionResult>
   toggleMedicationReminderActive: (reminderId: string, isActive: boolean) => Promise<ActionResult>
+  medicineReminderSettings: MedicineReminderSettings
+  updateMedicineReminderSettings: (settings: MedicineReminderSettings) => Promise<ActionResult>
+  activeMedicineAlerts: NotificationItem[]
+  dismissMedicineAlert: (id: string) => void
 }
 
 const AppContext = createContext<AppContextType | undefined>(undefined)
@@ -2915,6 +2919,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         unreadNotificationCount,
         updateMedicationReminderPreferences,
         toggleMedicationReminderActive,
+        medicineReminderSettings,
+        updateMedicineReminderSettings,
+        activeMedicineAlerts,
+        dismissMedicineAlert,
       }}
     >
       {children}

@@ -2,7 +2,9 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { LanguageProvider } from '../context/LanguageContext'
+import { ThemeProvider } from '../context/ThemeContext'
 import { useApp } from '../context/AppContext'
+import { DashboardLayout } from '../layouts/DashboardLayout'
 import { MedicineReminderSettingsCard } from '../components/patient/MedicineReminderSettingsCard'
 import {
   buildActiveMedicinePlan,
@@ -12,7 +14,7 @@ import {
   parseMedicineDurationDays,
   type MedicineReminderSettings,
 } from '../utils/medicineReminders'
-import type { Appointment } from '../types/models'
+import type { Appointment, NotificationItem } from '../types/models'
 
 vi.mock('../context/AppContext', () => ({
   useApp: vi.fn(),
@@ -197,6 +199,69 @@ describe('Medicine Dose Schedule Parser & Patient Reminder Alerts', () => {
         noonTime: '13:30',
         nightTime: '21:30',
       })
+    })
+  })
+
+  it('renders active medicine alerts in DashboardLayout and dismisses them on Mark Taken', async () => {
+    const dismissMock = vi.fn()
+    const markReadMock = vi.fn().mockResolvedValue({ success: true })
+    const alert: NotificationItem = {
+      id: 'med:apt-med-1:napa:morning:2026-12-16',
+      recipientRole: 'patient',
+      recipientId: 'user-1',
+      title: 'Medicine Reminder: Napa 500mg (Morning)',
+      titleBn: 'ওষুধ খাওয়ার সময়: Napa 500mg (সকাল)',
+      message: 'Take 1 tablet after meal.',
+      messageBn: 'খাবারের পর ১টি ট্যাবলেট নিন।',
+      timestamp: '2026-12-16T03:00:00Z',
+      read: false,
+      category: 'reminder',
+    }
+
+    mockedUseApp.mockReturnValue({
+      authUser: {
+        id: 'user-1',
+        role: 'patient',
+        fullName: 'Najmus Patient',
+        fullNameBn: 'নাজমুস',
+        email: 'patient@example.com',
+        preferredLanguage: 'en',
+      },
+      currentRole: 'patient',
+      currentPatient: {
+        id: 'pat-1',
+        name: 'Najmus Patient',
+        nameBn: 'নাজমুস',
+      },
+      currentDoctor: null,
+      unreadNotificationCount: 1,
+      signOut: vi.fn().mockResolvedValue(undefined),
+      dataLoading: false,
+      dataError: null,
+      refreshAllData: vi.fn().mockResolvedValue(undefined),
+      activeMedicineAlerts: [alert],
+      dismissMedicineAlert: dismissMock,
+      markNotificationAsRead: markReadMock,
+    } as unknown as ReturnType<typeof useApp>)
+
+    render(
+      <MemoryRouter>
+        <ThemeProvider>
+          <LanguageProvider>
+            <DashboardLayout />
+          </LanguageProvider>
+        </ThemeProvider>
+      </MemoryRouter>
+    )
+
+    expect(screen.getByRole('status')).toHaveTextContent('Medicine Reminder: Napa 500mg (Morning)')
+    expect(screen.getByText('Take 1 tablet after meal.')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /Mark Taken/i }))
+
+    await waitFor(() => {
+      expect(markReadMock).toHaveBeenCalledWith(alert.id)
+      expect(dismissMock).toHaveBeenCalledWith(alert.id)
     })
   })
 })

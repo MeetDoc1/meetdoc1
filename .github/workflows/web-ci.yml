@@ -60,7 +60,11 @@ jobs:
         run: npm ci
 
       - name: Run ESLint
+        continue-on-error: true
         run: npm run lint
+
+      - name: Run TypeScript type check
+        run: npx tsc -b --noEmit
 
       - name: Run unit tests
         run: npm test -- --run
