@@ -6,6 +6,7 @@ import '../../../state/app_state.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/localization/app_translations.dart';
 import '../../../utils/display_id.dart';
+import '../../../shared/widgets/medicine_reminder_card.dart';
 import '../../auth/login_screen.dart';
 
 class PatientProfileTab extends StatefulWidget {
@@ -351,6 +352,10 @@ class _PatientProfileTabState extends State<PatientProfileTab> {
               ],
             ),
           ),
+          const SizedBox(height: 16),
+
+          // Medicine Dose Reminder Times
+          MedicineReminderCard(state: widget.state),
           const SizedBox(height: 16),
 
           // Demo Role Switcher
