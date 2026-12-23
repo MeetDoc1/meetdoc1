@@ -84,6 +84,7 @@ export interface Appointment {
   reschedulingFee?: number
   status: AppointmentStatus
   paymentStatus: PaymentStatus
+  paymentExpiresAt?: string
   reasonForVisit: string
   symptoms?: string[]
   notes?: string

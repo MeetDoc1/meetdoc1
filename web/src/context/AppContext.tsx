@@ -446,6 +446,7 @@ function mapAppointmentRow(row: DbAppointmentRow): Appointment {
     reschedulingFee: row.rescheduling_fee || 0,
     status: row.status,
     paymentStatus: row.payment_status,
+    paymentExpiresAt: row.payment_expires_at || undefined,
     reasonForVisit: row.reason_for_visit,
     symptoms: row.symptoms || [],
     notes: row.clinical_notes || undefined,
@@ -698,6 +699,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (!activeProfile) {
           clearPrivateCollections()
           return
+        }
+
+        // Best-effort cleanup of any expired (>30 min) unpaid booking/reschedule holds
+        try {
+          await supabase.rpc('expire_unpaid_appointments')
+        } catch {
+          // Safe before Migration 12 is applied
         }
 
         // 5. Authenticated RLS-protected collections

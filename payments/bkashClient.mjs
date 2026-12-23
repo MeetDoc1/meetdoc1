@@ -410,6 +410,28 @@ export async function settleAppointmentInSupabase(
       throw new Error(errMsg)
     }
 
+    // Also clear 30-min hold rollback metadata once reschedule fee is settled
+    try {
+      await fetchImpl(
+        `${config.supabaseUrl}/rest/v1/appointments?id=eq.${encodeURIComponent(appointmentId)}&payment_status=eq.PAID`,
+        {
+          method: 'PATCH',
+          headers: buildSupabaseServerHeaders(config.supabaseSecretKey, {
+            'Content-Type': 'application/json',
+          }),
+          body: JSON.stringify({
+            payment_expires_at: null,
+            pending_reschedule_prev_date: null,
+            pending_reschedule_prev_time: null,
+            pending_reschedule_prev_end_time: null,
+            pending_reschedule_prev_status: null,
+          }),
+        }
+      )
+    } catch {
+      // Best-effort hold cleanup when Migration 12 columns exist
+    }
+
     return {
       settled: true,
       data: {

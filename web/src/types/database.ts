@@ -251,6 +251,7 @@ export interface DbAppointmentRow {
   rescheduling_fee: number
   status: DbAppointmentStatus
   payment_status: DbPaymentStatus
+  payment_expires_at?: string | null
   reason_for_visit: string
   symptoms: string[] | null
   clinical_notes: string | null

@@ -16,6 +16,7 @@ import { BkashBirdMark, BkashLogo } from '../components/common/BkashLogo'
 import {
   createBkashPaymentSession,
   executeBkashPaymentSession,
+  publishBkashResultToOpener,
   type BkashPaymentPurpose,
 } from '../lib/paymentGateway'
 import { useApp } from '../context/AppContext'
@@ -83,6 +84,10 @@ export const BkashCallbackPage = () => {
   const [isRetrying, setIsRetrying] = useState(false)
   const [retryError, setRetryError] = useState<string | null>(null)
 
+  const isPopupWindow =
+    typeof window !== 'undefined' &&
+    (Boolean(window.opener && !window.opener.closed) || window.name === 'meetdoc_bkash_checkout')
+
   const [viewState, setViewState] = useState<CallbackViewState>(() => {
     const nowLabel = new Date().toLocaleString('en-BD', {
       dateStyle: 'medium',
@@ -103,7 +108,7 @@ export const BkashCallbackPage = () => {
         kind: 'cancelled',
         customId,
         message:
-          'You cancelled the bKash checkout. Your appointment slot remains safely reserved with payment status PENDING.',
+          'You cancelled the bKash checkout. Your appointment remains held in Overview & My Appointments for 30 minutes.',
       }
     }
     if (status === 'failure' || status === 'failed') {
@@ -112,7 +117,7 @@ export const BkashCallbackPage = () => {
         customId,
         message:
           queryMessage ||
-          'bKash could not authorize this payment. Your appointment slot remains reserved with payment status PENDING.',
+          'bKash could not authorize this payment. Your appointment remains held in Overview & My Appointments for 30 minutes.',
       }
     }
     if (!paymentID) {
@@ -147,7 +152,7 @@ export const BkashCallbackPage = () => {
           paymentPurpose,
         })
         await refreshAllData()
-        setViewState({
+        const nextSuccess: CallbackViewState = {
           kind: 'success',
           trxID: res.trxID,
           amount: res.amount || queryAmount,
@@ -158,19 +163,58 @@ export const BkashCallbackPage = () => {
             dateStyle: 'medium',
             timeStyle: 'short',
           }),
+        }
+        setViewState(nextSuccess)
+        publishBkashResultToOpener({
+          status: 'success',
+          appointmentId: appointmentId || undefined,
+          customId: nextSuccess.customId,
+          paymentPurpose,
+          trxID: res.trxID,
+          amount: nextSuccess.amount,
         })
       } catch (err) {
+        const msg =
+          err instanceof Error
+            ? err.message
+            : 'Unable to verify bKash payment execution. Please check your appointments.'
         setViewState({
           kind: 'error',
           customId,
-          message:
-            err instanceof Error
-              ? err.message
-              : 'Unable to verify bKash payment execution. Please check your appointments.',
+          message: msg,
+        })
+        publishBkashResultToOpener({
+          status: 'error',
+          appointmentId: appointmentId || undefined,
+          customId,
+          paymentPurpose,
+          message: msg,
         })
       }
     })()
   }, [appointmentId, customId, paymentID, paymentPurpose, queryAmount, refreshAllData, viewState.kind])
+
+  // Notify opener immediately when bKash returned cancelled / failed synchronously
+  useEffect(() => {
+    if (viewState.kind === 'cancelled' || viewState.kind === 'error') {
+      publishBkashResultToOpener({
+        status: viewState.kind,
+        appointmentId: appointmentId || undefined,
+        customId,
+        paymentPurpose,
+        message: viewState.message,
+      })
+    } else if (viewState.kind === 'success' && existingTrxId) {
+      publishBkashResultToOpener({
+        status: 'success',
+        appointmentId: appointmentId || undefined,
+        customId,
+        paymentPurpose,
+        trxID: viewState.trxID,
+        amount: viewState.amount,
+      })
+    }
+  }, [appointmentId, customId, existingTrxId, paymentPurpose, viewState])
 
   const matchedAppointment = useMemo(() => {
     if (!appointmentId && !customId) return null
@@ -677,6 +721,16 @@ export const BkashCallbackPage = () => {
                   )}
 
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '9px' }}>
+                    {isPopupWindow && (
+                      <button
+                        type="button"
+                        className="btn btn-bkash w-full"
+                        style={{ minHeight: '46px' }}
+                        onClick={() => window.close()}
+                      >
+                        <span>{language === 'bn' ? 'পপ-আপ বন্ধ করুন এবং ফিরে যান' : 'Done — Close Popup Window'}</span>
+                      </button>
+                    )}
                     <Link
                       to="/patient/appointments"
                       className="btn btn-primary w-full"
@@ -883,13 +937,24 @@ export const BkashCallbackPage = () => {
                 )}
 
                 <div className="bkash-pass-secondary-row">
-                  <Link
-                    to="/patient/appointments"
-                    className="btn btn-primary w-full"
-                    style={{ minHeight: '44px' }}
-                  >
-                    <span>{language === 'bn' ? 'অ্যাপয়েন্টমেন্ট দেখুন' : 'My Appointments'}</span>
-                  </Link>
+                  {isPopupWindow ? (
+                    <button
+                      type="button"
+                      className="btn btn-primary w-full"
+                      style={{ minHeight: '44px' }}
+                      onClick={() => window.close()}
+                    >
+                      <span>{language === 'bn' ? 'উইন্ডো বন্ধ করুন' : 'Close Popup'}</span>
+                    </button>
+                  ) : (
+                    <Link
+                      to="/patient/appointments"
+                      className="btn btn-primary w-full"
+                      style={{ minHeight: '44px' }}
+                    >
+                      <span>{language === 'bn' ? 'অ্যাপয়েন্টমেন্ট দেখুন' : 'My Appointments'}</span>
+                    </Link>
+                  )}
                   <Link to="/doctors" className="btn btn-secondary w-full" style={{ minHeight: '44px' }}>
                     <span>{language === 'bn' ? 'চিকিৎসক খুঁজুন' : 'Browse Doctors'}</span>
                   </Link>

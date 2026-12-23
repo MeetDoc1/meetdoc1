@@ -13,11 +13,13 @@ import type { Doctor } from '../../types/doctor'
 import { useLanguage } from '../../context/useLanguage'
 import { useApp } from '../../context/AppContext'
 import {
-  createBkashPaymentSession,
   fetchBkashStatus,
   isPaymentGatewayConfigured,
+  openBkashCheckoutWindow,
   type BkashGatewayStatus,
 } from '../../lib/paymentGateway'
+import { useBkashPopupCheckout } from '../../hooks/useBkashPopupCheckout'
+import { BkashPopupCheckoutModal } from './BkashPopupCheckoutModal'
 import { formatTime12Hour } from '../../utils/scheduleUtils'
 
 const SANDBOX_TEST_WALLETS = ['01929918378'] as const
@@ -38,7 +40,7 @@ export const BookingPaymentModal: React.FC<BookingPaymentModalProps> = ({
   onSuccess,
 }) => {
   const { language } = useLanguage()
-  const { bookAppointment, currentPatient } = useApp()
+  const { bookAppointment, currentPatient, refreshAllData } = useApp()
 
   const [reason, setReason] = useState('')
   const [selectedSymptoms, setSelectedSymptoms] = useState<string[]>([])
@@ -47,11 +49,22 @@ export const BookingPaymentModal: React.FC<BookingPaymentModalProps> = ({
   const [error, setError] = useState<string | null>(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [handoffState, setHandoffState] = useState<'idle' | 'reserving' | 'redirecting'>('idle')
+  const [bookedRef, setBookedRef] = useState<string | null>(null)
   const [bkashStatus, setBkashStatus] = useState<BkashGatewayStatus>({
     provider: 'bKash',
     configured: false,
     settlementConfigured: false,
     mode: 'sandbox',
+  })
+
+  const {
+    popupSession,
+    startPopupCheckout,
+    focusOrReopenPopup,
+    retryNewCheckout,
+    dismissPopupSession,
+  } = useBkashPopupCheckout({
+    refreshAllData,
   })
 
   useEffect(() => {
@@ -89,6 +102,11 @@ export const BookingPaymentModal: React.FC<BookingPaymentModalProps> = ({
     setHandoffState('reserving')
     setError(null)
 
+    const shouldTryBkashPopup = paymentMethod === 'bKash'
+    const preopened = shouldTryBkashPopup
+      ? openBkashCheckoutWindow(`bKash Checkout — ${doctor.name}`)
+      : null
+
     const res = await bookAppointment({
       doctorId: doctor.id,
       date,
@@ -100,32 +118,38 @@ export const BookingPaymentModal: React.FC<BookingPaymentModalProps> = ({
     })
 
     if (res.success && (res.customId || res.appointmentId)) {
-      if (isBkashReady && res.appointmentId) {
-        try {
-          setHandoffState('redirecting')
-          const checkout = await createBkashPaymentSession({
-            appointmentId: res.appointmentId,
-            customId: res.customId,
-            amount: doctor.consultationFee,
-            payerReference: phoneNumber.trim() || currentPatient?.phone || undefined,
-            callbackOrigin: window.location.origin,
-          })
-          window.location.assign(checkout.bkashURL)
-          return
-        } catch (bkashErr) {
-          setIsSubmitting(false)
-          setHandoffState('idle')
+      const refLabel = res.customId || res.appointmentId || ''
+      setBookedRef(refLabel)
+
+      if (shouldTryBkashPopup && res.appointmentId) {
+        const launch = await startPopupCheckout({
+          appointmentId: res.appointmentId,
+          customId: res.customId,
+          doctorName: doctor.name,
+          amount: doctor.consultationFee,
+          paymentPurpose: 'ALL',
+          payerReference: phoneNumber.trim() || currentPatient?.phone || undefined,
+          preopenedWindow: preopened,
+        })
+
+        setIsSubmitting(false)
+        setHandoffState('idle')
+
+        if (!launch.launched) {
           setError(
-            `${bkashErr instanceof Error ? bkashErr.message : 'Unable to launch bKash checkout.'} ` +
-              `Your slot (${res.customId || res.appointmentId}) is reserved with payment status PENDING.`
+            `${launch.error || 'Unable to launch bKash popup.'} ` +
+              `Your appointment (${refLabel}) is held for 30 minutes in Patient Overview & My Appointments so you can complete payment anytime.`
           )
-          return
         }
+        return
       }
+
+      if (preopened && !preopened.closed) preopened.close()
       setIsSubmitting(false)
       setHandoffState('idle')
-      onSuccess(res.customId || res.appointmentId || '', res.paymentNotice)
+      onSuccess(refLabel, res.paymentNotice)
     } else {
+      if (preopened && !preopened.closed) preopened.close()
       setIsSubmitting(false)
       setHandoffState('idle')
       setError(res.error || 'Failed to complete booking.')
@@ -548,8 +572,8 @@ export const BookingPaymentModal: React.FC<BookingPaymentModalProps> = ({
                 <ShieldCheckIcon size={15} className="text-teal" />
                 <span>
                   {language === 'bn'
-                    ? 'এনক্রিপ্টেড পেমেন্ট ও অ্যাটমিক স্লট লক'
-                    : 'Atomic PostgreSQL slot lock • Encrypted checkout'}
+                    ? 'এনক্রিপ্টেড বিকাশ পপ-আপ ও ৩০ মিনিট স্লট সুরক্ষা'
+                    : 'bKash Popup Checkout • 30-min payment hold guarantee'}
                 </span>
               </div>
 
@@ -565,17 +589,17 @@ export const BookingPaymentModal: React.FC<BookingPaymentModalProps> = ({
                 </button>
                 <button
                   type="submit"
-                  className={isBkashReady ? 'btn btn-bkash' : 'btn btn-primary'}
+                  className={paymentMethod === 'bKash' ? 'btn btn-bkash' : 'btn btn-primary'}
                   disabled={isSubmitting}
                   style={{ minHeight: '44px', paddingInline: '20px' }}
                 >
-                  {isBkashReady && <BkashBirdMark size={20} tone="white" />}
+                  {paymentMethod === 'bKash' && <BkashBirdMark size={20} tone="white" />}
                   <span>
                     {isSubmitting
                       ? language === 'bn'
                         ? 'স্লট সংরক্ষণ হচ্ছে...'
                         : 'Reserving Slot...'
-                      : isBkashReady
+                      : paymentMethod === 'bKash'
                       ? language === 'bn'
                         ? `বিকাশে ৳${formattedFee} পেমেন্ট`
                         : `Pay ${doctor.currency}${formattedFee} with bKash`
@@ -583,13 +607,33 @@ export const BookingPaymentModal: React.FC<BookingPaymentModalProps> = ({
                       ? `Pay & Book (${doctor.currency}${formattedFee})`
                       : `Reserve Slot (Pending)`}
                   </span>
-                  {isBkashReady && !isSubmitting && <ArrowRightIcon size={15} />}
+                  {paymentMethod === 'bKash' && !isSubmitting && <ArrowRightIcon size={15} />}
                 </button>
               </div>
             </div>
           </form>
         )}
       </div>
+
+      {popupSession && (
+        <BkashPopupCheckoutModal
+          session={popupSession}
+          language={language}
+          onRetryOpen={focusOrReopenPopup}
+          onRetryNewCheckout={retryNewCheckout}
+          onCheckStatus={refreshAllData}
+          onClose={() => {
+            const wasSuccess = popupSession.phase === 'success'
+            const settledRef = popupSession.customId || bookedRef || popupSession.appointmentId
+            dismissPopupSession()
+            if (wasSuccess && settledRef) {
+              onSuccess(settledRef, 'Payment verified with bKash.')
+            } else {
+              onClose()
+            }
+          }}
+        />
+      )}
     </div>
   )
 }

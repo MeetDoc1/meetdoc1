@@ -200,7 +200,7 @@ test('computeAuthoritativePaymentAmount includes rescheduling fee for both PENDI
   assert.equal(fullyPaid.alreadyPaid, true)
 })
 
-test('settleAppointmentInSupabase with RESCHEDULING_FEE patches only pending rescheduling fee rows', async () => {
+test('settleAppointmentInSupabase with RESCHEDULING_FEE patches pending rescheduling fee rows and clears 30-min hold', async () => {
   const calls = []
   const mockFetch = async (url, opts) => {
     calls.push({ url, method: opts.method, body: JSON.parse(opts.body) })
@@ -228,9 +228,12 @@ test('settleAppointmentInSupabase with RESCHEDULING_FEE patches only pending res
   )
 
   assert.equal(res.settled, true)
-  assert.equal(calls.length, 1)
+  assert.equal(calls.length, 2)
   assert.equal(calls[0].method, 'PATCH')
-  assert.match(calls[0].url, /event_type=eq\.RESCHEDULING_FEE&status=eq\.PENDING/)
+  assert.match(calls[0].url, /payments_and_refunds\?appointment_id=eq\.apt-resched-1&event_type=eq\.RESCHEDULING_FEE&status=eq\.PENDING/)
   assert.equal(calls[0].body.status, 'PAID')
   assert.equal(calls[0].body.transaction_reference, 'BKA_RESCHED_99')
+  assert.equal(calls[1].method, 'PATCH')
+  assert.match(calls[1].url, /appointments\?id=eq\.apt-resched-1/)
+  assert.equal(calls[1].body.payment_expires_at, null)
 })

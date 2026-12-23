@@ -1,3 +1,4 @@
+import { useState, useEffect, useMemo } from 'react'
 import { Link } from 'react-router-dom'
 import {
   CalendarIcon,
@@ -12,12 +13,98 @@ import {
   InfoIcon,
 } from '../../components/Icons'
 import { StatusBadge } from '../../components/common/StatusBadge'
+import { BkashBirdMark } from '../../components/common/BkashLogo'
+import { BkashPopupCheckoutModal } from '../../components/common/BkashPopupCheckoutModal'
 import { useLanguage } from '../../context/useLanguage'
 import { useApp } from '../../context/AppContext'
+import { openBkashCheckoutWindow } from '../../lib/paymentGateway'
+import { useBkashPopupCheckout } from '../../hooks/useBkashPopupCheckout'
+import {
+  formatHoldCountdown,
+  getAppointmentPaymentDue,
+  isAppointmentVisibleToPatient,
+} from '../../utils/paymentHold'
+import type { Appointment } from '../../types/models'
 
 export const PatientDashboard = () => {
   const { t, language } = useLanguage()
-  const { currentPatient, appointments, notifications, medicalRecords, dataLoading } = useApp()
+  const {
+    currentPatient,
+    appointments,
+    transactions,
+    notifications,
+    medicalRecords,
+    dataLoading,
+    refreshAllData,
+  } = useApp()
+
+  const [nowMs, setNowMs] = useState<number>(() => Date.now())
+  const [payingAptId, setPayingAptId] = useState<string | null>(null)
+  const [paymentActionError, setPaymentActionError] = useState<string | null>(null)
+
+  useEffect(() => {
+    const id = window.setInterval(() => setNowMs(Date.now()), 1000)
+    return () => window.clearInterval(id)
+  }, [])
+
+  const {
+    popupSession,
+    startPopupCheckout,
+    focusOrReopenPopup,
+    retryNewCheckout,
+    dismissPopupSession,
+  } = useBkashPopupCheckout({
+    refreshAllData,
+    onSettled: () => {
+      setPayingAptId(null)
+      setPaymentActionError(null)
+    },
+    onCancelledOrError: (_kind, _aptId, msg) => {
+      setPayingAptId(null)
+      setPaymentActionError(msg)
+    },
+  })
+
+  const visiblePatientApts = useMemo(() => {
+    if (!currentPatient) return []
+    return appointments.filter(
+      (a) =>
+        a.patientId === currentPatient.id &&
+        isAppointmentVisibleToPatient(a, transactions, nowMs)
+    )
+  }, [appointments, currentPatient, transactions, nowMs])
+
+  const pendingHoldItems = useMemo(() => {
+    return visiblePatientApts
+      .filter((a) => a.status === 'UPCOMING' || a.status === 'RESCHEDULED' || a.status === 'PENDING')
+      .map((apt) => ({
+        apt,
+        due: getAppointmentPaymentDue(apt, transactions, nowMs),
+      }))
+      .filter(({ due }) => due.isHoldActive && due.totalDue > 0)
+  }, [visiblePatientApts, transactions, nowMs])
+
+  const handlePayWithBkash = async (apt: Appointment) => {
+    setPaymentActionError(null)
+    setPayingAptId(apt.id)
+    const due = getAppointmentPaymentDue(apt, transactions, nowMs)
+    const preopened = openBkashCheckoutWindow(`bKash Checkout — ${apt.doctorName}`)
+    const launch = await startPopupCheckout({
+      appointmentId: apt.id,
+      customId: apt.customId,
+      doctorName: apt.doctorName,
+      amount: due.totalDue > 0 ? due.totalDue : apt.consultationFee,
+      paymentPurpose: due.purpose,
+      payerReference: currentPatient?.phone || undefined,
+      preopenedWindow: preopened,
+    })
+    setPayingAptId(null)
+    if (!launch.launched) {
+      setPaymentActionError(
+        `${launch.error || 'Unable to launch bKash checkout.'} Your slot remains held in Overview & My Appointments for 30 minutes.`
+      )
+    }
+  }
 
   if (dataLoading && !currentPatient) {
     return (
@@ -35,11 +122,14 @@ export const PatientDashboard = () => {
     )
   }
 
-  // Filter appointments for this patient
-  const patientApts = appointments.filter((a) => a.patientId === currentPatient.id)
-  const upcomingApt = patientApts.find(
-    (a) => a.status === 'UPCOMING' || a.status === 'RESCHEDULED' || a.status === 'IN_PROGRESS'
-  )
+  // Filter appointments for this patient (including active 30-min pending payment holds)
+  const patientApts = visiblePatientApts
+  const upcomingApt =
+    pendingHoldItems[0]?.apt ||
+    patientApts.find(
+      (a) => a.status === 'UPCOMING' || a.status === 'RESCHEDULED' || a.status === 'IN_PROGRESS'
+    )
+  const upcomingDue = upcomingApt ? getAppointmentPaymentDue(upcomingApt, transactions, nowMs) : null
   const recentCompleted = patientApts.filter((a) => a.status === 'COMPLETED').slice(0, 3)
   const patientNotifs = notifications.slice(0, 4)
 
@@ -196,6 +286,117 @@ export const PatientDashboard = () => {
         </Link>
       </div>
 
+      {/* 30-Minute Pending Payment Holds (First-time & Reschedule Charges) */}
+      {(pendingHoldItems.length > 0 || paymentActionError) && (
+        <div
+          className="dashboard-card"
+          style={{
+            marginBottom: '1.5rem',
+            borderColor: 'rgba(226, 19, 110, 0.28)',
+            background: 'var(--color-bg-card)',
+          }}
+        >
+          <div className="dashboard-card-header" style={{ marginBottom: '0.85rem' }}>
+            <h3 className="dashboard-card-title" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <ClockIcon size={19} style={{ color: '#e2136e' }} />
+              <span>
+                {language === 'bn'
+                  ? 'অপেক্ষমাণ পেমেন্ট (৩০ মিনিট সংরক্ষিত)'
+                  : 'Pending Payment Holds (30-Min Window)'}
+              </span>
+            </h3>
+            <Link
+              to="/patient/appointments"
+              style={{ fontSize: '0.8rem', color: 'var(--color-primary)', textDecoration: 'none', fontWeight: 600 }}
+            >
+              {language === 'bn' ? 'সব দেখুন →' : 'Open My Appointments →'}
+            </Link>
+          </div>
+
+          {paymentActionError && (
+            <div
+              role="alert"
+              style={{
+                padding: '9px 12px',
+                borderRadius: '8px',
+                backgroundColor: '#fee2e2',
+                border: '1px solid #fca5a5',
+                color: '#991b1b',
+                fontSize: '0.82rem',
+                marginBottom: '10px',
+              }}
+            >
+              {paymentActionError}
+            </div>
+          )}
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+            {pendingHoldItems.map(({ apt, due }) => (
+              <div
+                key={apt.id}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  flexWrap: 'wrap',
+                  gap: '12px',
+                  padding: '12px 14px',
+                  borderRadius: '12px',
+                  backgroundColor: 'var(--color-bg-card-alt)',
+                  border: '1px solid var(--color-border)',
+                }}
+              >
+                <div style={{ minWidth: '200px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                    <strong style={{ fontSize: '0.94rem', color: 'var(--color-text-title)' }}>
+                      {language === 'bn' ? apt.doctorNameBn : apt.doctorName}
+                    </strong>
+                    <span
+                      style={{
+                        fontSize: '0.72rem',
+                        fontWeight: 700,
+                        padding: '2px 8px',
+                        borderRadius: '9999px',
+                        backgroundColor: '#fce7f3',
+                        color: '#be185d',
+                        fontVariantNumeric: 'tabular-nums',
+                      }}
+                    >
+                      {due.remainingMs !== null
+                        ? `${formatHoldCountdown(due.remainingMs)} left`
+                        : '30m hold'}
+                    </span>
+                  </div>
+                  <div style={{ fontSize: '0.8rem', color: 'var(--color-text-muted)', marginTop: '3px' }}>
+                    {apt.date} at {apt.time} •{' '}
+                    {due.purpose === 'RESCHEDULING_FEE'
+                      ? `৳${due.totalDue} Rescheduling Charge Due`
+                      : `৳${due.totalDue} Consultation Payment Due`}
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  className="btn btn-bkash"
+                  disabled={payingAptId === apt.id}
+                  onClick={() => void handlePayWithBkash(apt)}
+                  style={{ padding: '7px 14px', fontSize: '0.8rem', gap: '6px' }}
+                >
+                  <BkashBirdMark size={15} tone="white" />
+                  <span>
+                    {payingAptId === apt.id
+                      ? 'Opening bKash...'
+                      : due.purpose === 'RESCHEDULING_FEE'
+                      ? `Pay ৳${due.totalDue} Resched`
+                      : `Pay ৳${due.totalDue} with bKash`}
+                  </span>
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* Main Grid: Upcoming Card & Notifications */}
       <div className="dash-two-col-grid">
         {/* Next Upcoming Appointment Card */}
@@ -260,16 +461,33 @@ export const PatientDashboard = () => {
                   <strong>{language === 'bn' ? 'পরামর্শের বিষয়:' : 'Reason for visit:'}</strong> {upcomingApt.reasonForVisit}
                 </p>
 
-                {/* Call actions */}
+                {/* Call & Payment actions */}
                 <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                  <Link
-                    to="/patient/appointments"
-                    className="btn btn-primary"
-                    style={{ flex: 1, justifyContent: 'center', gap: '6px', fontSize: '0.85rem' }}
-                  >
-                    <VideoIcon size={16} />
-                    <span>{language === 'bn' ? 'ভিডিও কলে যুক্ত হোন' : 'Join Video Call'}</span>
-                  </Link>
+                  {upcomingDue && upcomingDue.totalDue > 0 ? (
+                    <button
+                      type="button"
+                      className="btn btn-bkash"
+                      disabled={payingAptId === upcomingApt.id}
+                      onClick={() => void handlePayWithBkash(upcomingApt)}
+                      style={{ flex: 1, justifyContent: 'center', gap: '6px', fontSize: '0.85rem' }}
+                    >
+                      <BkashBirdMark size={15} tone="white" />
+                      <span>
+                        {payingAptId === upcomingApt.id
+                          ? 'Opening bKash...'
+                          : `Pay ৳${upcomingDue.totalDue} with bKash`}
+                      </span>
+                    </button>
+                  ) : (
+                    <Link
+                      to="/patient/appointments"
+                      className="btn btn-primary"
+                      style={{ flex: 1, justifyContent: 'center', gap: '6px', fontSize: '0.85rem' }}
+                    >
+                      <VideoIcon size={16} />
+                      <span>{language === 'bn' ? 'ভিডিও কলে যুক্ত হোন' : 'Join Video Call'}</span>
+                    </Link>
+                  )}
                   <Link
                     to="/patient/appointments"
                     className="btn btn-secondary"
@@ -447,6 +665,17 @@ export const PatientDashboard = () => {
           </div>
         )}
       </div>
+
+      {popupSession && (
+        <BkashPopupCheckoutModal
+          session={popupSession}
+          language={language}
+          onRetryOpen={focusOrReopenPopup}
+          onRetryNewCheckout={retryNewCheckout}
+          onCheckStatus={refreshAllData}
+          onClose={dismissPopupSession}
+        />
+      )}
     </div>
   )
 }
