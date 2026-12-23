@@ -56,9 +56,11 @@ class AppState extends ChangeNotifier {
   RealtimeChannel? _syncChannel;
   StreamSubscription<AuthState>? _authSub;
 
-  // Live Supabase collections (all 14 tables)
+  // Live Supabase collections
   List<Map<String, dynamic>> _specialties = [];
   List<Doctor> _doctors = [];
+  List<DoctorApplicationItem> _doctorApplications = [];
+  DoctorApplicationItem? _pendingInfoRequestApp;
   List<PatientProfile> _patients = [];
   List<Appointment> _appointments = [];
   final Map<String, List<DoctorScheduleDay>> _doctorSchedules = {};
@@ -158,6 +160,10 @@ class AppState extends ChangeNotifier {
       _authAvatarUrl = profile['avatar_url']?.toString();
       _currentRole = profile['role']?.toString() ?? 'patient';
       _authAccountStatus = profile['account_status']?.toString() ?? 'active';
+      if (_authAccountStatus != 'active') {
+        _authUserId = null;
+        return false;
+      }
       final prefLang = profile['preferred_language']?.toString();
       if (prefLang == 'en' || prefLang == 'bn') {
         _language = prefLang!;
@@ -173,6 +179,7 @@ class AppState extends ChangeNotifier {
 
   void _clearPrivateData() {
     _patients = [];
+    _doctorApplications = [];
     _appointments = [];
     _transactions = [];
     _notifications = [];
@@ -241,6 +248,12 @@ class AppState extends ChangeNotifier {
           .onPostgresChanges(
             event: PostgresChangeEvent.all,
             schema: 'public',
+            table: 'doctor_applications',
+            callback: (_) => refreshAllData(),
+          )
+          .onPostgresChanges(
+            event: PostgresChangeEvent.all,
+            schema: 'public',
             table: 'notifications',
             callback: (_) => refreshAllData(),
           )
@@ -276,6 +289,8 @@ class AppState extends ChangeNotifier {
 
   List<Map<String, dynamic>> get specialties => _specialties;
   List<Doctor> get doctors => _doctors;
+  List<DoctorApplicationItem> get doctorApplications => _doctorApplications;
+  DoctorApplicationItem? get pendingInfoRequestApp => _pendingInfoRequestApp;
   List<PatientProfile> get patients => _patients;
   List<Appointment> get appointments => _appointments;
   List<BlackoutDate> get blackoutDates => _blackoutDates;
@@ -383,6 +398,51 @@ class AppState extends ChangeNotifier {
 
   String t(String key) => key;
 
+  DoctorApplicationItem _mapDoctorApplication(Map<String, dynamic> r) {
+    String? fmt(dynamic raw) {
+      final s = raw?.toString().replaceAll('T', ' ');
+      if (s == null || s.isEmpty) return null;
+      return s.length >= 16 ? s.substring(0, 16) : s;
+    }
+
+    final docsRaw = (r['documents'] as List?) ?? const [];
+    final docs = docsRaw
+        .whereType<Map>()
+        .map(
+          (m) => DoctorCredentialDocument.fromJson(
+            Map<String, dynamic>.from(m),
+          ),
+        )
+        .toList();
+
+    return DoctorApplicationItem(
+      id: r['id'].toString(),
+      userId: r['user_id'].toString(),
+      fullName: r['full_name']?.toString() ?? '',
+      fullNameBn:
+          r['full_name_bn']?.toString() ?? r['full_name']?.toString() ?? '',
+      email: r['email']?.toString() ?? '',
+      phone: r['phone']?.toString() ?? '',
+      bmdcRegNumber: r['bmdc_reg_number']?.toString() ?? '',
+      nidNumber: r['nid_number']?.toString(),
+      degrees: r['degrees']?.toString() ?? 'MBBS',
+      specialty: r['specialty']?.toString() ?? '',
+      affiliation: r['affiliation']?.toString() ?? 'Independent Practice',
+      gender: r['gender']?.toString() ?? 'male',
+      consultationFee: (r['consultation_fee'] as num?)?.toInt() ?? 800,
+      documents: docs,
+      status: r['status']?.toString() ?? 'PENDING',
+      rejectionReason: r['rejection_reason']?.toString(),
+      infoRequestMessage: r['info_request_message']?.toString(),
+      infoRequestedAt: fmt(r['info_requested_at']),
+      applicantResponse: r['applicant_response']?.toString(),
+      resubmittedAt: fmt(r['resubmitted_at']),
+      adminNotes: r['admin_notes']?.toString(),
+      reviewedAt: fmt(r['reviewed_at']),
+      createdAt: fmt(r['created_at']) ?? '',
+    );
+  }
+
   // --- Auth Actions ---
   Future<ActionResult> signIn(String email, String password) async {
     if (!SupabaseConfig.isConfigured) {
@@ -411,13 +471,57 @@ class AppState extends ChangeNotifier {
       _session = res.session;
       final loaded = await _loadAuthenticatedProfile(res.user!.id);
       if (!loaded) {
+        String denialMessage = _errorMessage ?? 'Profile not found.';
+        if (_authAccountStatus == 'suspended') {
+          denialMessage =
+              'Your account has been suspended by platform administration.';
+        } else if (_authAccountStatus == 'inactive') {
+          denialMessage =
+              'Your account is currently inactive. Please contact platform administration.';
+          try {
+            final appRow = await SupabaseConfig.client
+                .from('doctor_applications')
+                .select('*')
+                .eq('user_id', res.user!.id)
+                .maybeSingle();
+            if (appRow != null) {
+              final mapped = _mapDoctorApplication(
+                Map<String, dynamic>.from(appRow),
+              );
+              if (mapped.status == 'INFO_REQUESTED') {
+                // Keep session alive ONLY for the inline resubmit form (authUserId stays null)
+                _pendingInfoRequestApp = mapped;
+                _isLoading = false;
+                notifyListeners();
+                return ActionResult(
+                  success: false,
+                  message: 'info_requested',
+                  error: mapped.infoRequestMessage ??
+                      'Admin requested additional details for your doctor application.',
+                );
+              } else if (mapped.status == 'PENDING') {
+                denialMessage =
+                    'Your doctor registration request is pending Admin approval. You can sign in once an administrator approves your credentials.';
+              } else if (mapped.status == 'REJECTED') {
+                denialMessage = (mapped.rejectionReason != null &&
+                        mapped.rejectionReason!.isNotEmpty)
+                    ? 'Your doctor registration request was declined: ${mapped.rejectionReason}'
+                    : 'Your doctor registration request was declined by platform administration.';
+              }
+            }
+          } catch (_) {}
+        }
+        try {
+          await SupabaseConfig.client.auth.signOut();
+        } catch (_) {}
+        _session = null;
+        _authUserId = null;
+        _pendingInfoRequestApp = null;
         _isLoading = false;
         notifyListeners();
-        return ActionResult(
-          success: false,
-          error: _errorMessage ?? 'Profile not found.',
-        );
+        return ActionResult(success: false, error: denialMessage);
       }
+      _pendingInfoRequestApp = null;
       await refreshAllData();
       _subscribeRealtime();
       _isLoading = false;
@@ -523,6 +627,177 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  Future<ActionResult> signUpDoctor({
+    required String email,
+    required String password,
+    required String fullName,
+    required String bmdcRegNumber,
+    required String specialty,
+    String? nidNumber,
+    String? phone,
+    String degrees = 'MBBS',
+    String affiliation = 'Independent Practice',
+    String gender = 'male',
+    int consultationFee = 800,
+  }) async {
+    if (!SupabaseConfig.isConfigured) {
+      return const ActionResult(
+        success: false,
+        error: 'Supabase is not configured.',
+      );
+    }
+    try {
+      _isLoading = true;
+      notifyListeners();
+
+      final res = await SupabaseConfig.client.auth.signUp(
+        email: email.trim(),
+        password: password,
+        data: {
+          'full_name': fullName.trim(),
+          if (phone != null && phone.trim().isNotEmpty) 'phone': phone.trim(),
+          'preferred_language': _language,
+          'signup_intent': 'doctor',
+        },
+      );
+
+      final user = res.user;
+      if (user == null) {
+        _isLoading = false;
+        notifyListeners();
+        return const ActionResult(
+          success: false,
+          error: 'Unable to create applicant account. Please try again.',
+        );
+      }
+
+      if (user.identities != null && user.identities!.isEmpty) {
+        _isLoading = false;
+        notifyListeners();
+        return const ActionResult(
+          success: false,
+          error:
+              'An account with this email already exists. Please sign in or use a different email address.',
+        );
+      }
+
+      try {
+        await SupabaseConfig.client.rpc(
+          'submit_doctor_application',
+          params: {
+            'p_user_id': user.id,
+            'p_email': email.trim(),
+            'p_full_name': fullName.trim(),
+            'p_bmdc_reg_number': bmdcRegNumber.trim(),
+            'p_specialty': specialty.trim(),
+            'p_phone': (phone != null && phone.trim().isNotEmpty)
+                ? phone.trim()
+                : null,
+            'p_degrees': degrees.trim().isEmpty ? 'MBBS' : degrees.trim(),
+            'p_affiliation': affiliation.trim().isEmpty
+                ? 'Independent Practice'
+                : affiliation.trim(),
+            'p_gender': gender == 'female' ? 'female' : 'male',
+            'p_consultation_fee': consultationFee > 0 ? consultationFee : 800,
+            'p_full_name_bn': fullName.trim(),
+            'p_nid_number': (nidNumber != null && nidNumber.trim().isNotEmpty)
+                ? nidNumber.trim()
+                : null,
+            'p_documents': const <Map<String, dynamic>>[],
+          },
+        );
+      } finally {
+        if (res.session != null) {
+          try {
+            await SupabaseConfig.client.auth.signOut();
+          } catch (_) {}
+          _session = null;
+          _authUserId = null;
+        }
+      }
+
+      _isLoading = false;
+      notifyListeners();
+      return const ActionResult(
+        success: true,
+        message: 'pending_approval',
+      );
+    } on AuthException catch (e) {
+      _isLoading = false;
+      notifyListeners();
+      return ActionResult(success: false, error: e.message);
+    } on PostgrestException catch (e) {
+      _isLoading = false;
+      notifyListeners();
+      return ActionResult(success: false, error: e.message);
+    } catch (e) {
+      _isLoading = false;
+      notifyListeners();
+      return ActionResult(success: false, error: e.toString());
+    }
+  }
+
+  Future<ActionResult> resubmitDoctorApplication({
+    required String applicationId,
+    required String applicantResponse,
+    String? phone,
+    String? bmdcRegNumber,
+    String? nidNumber,
+    String? degrees,
+    String? specialty,
+    String? affiliation,
+  }) async {
+    if (!SupabaseConfig.isConfigured) {
+      return const ActionResult(
+        success: false,
+        error: 'Supabase is not configured.',
+      );
+    }
+    try {
+      await SupabaseConfig.client.rpc(
+        'resubmit_doctor_application',
+        params: {
+          'p_application_id': applicationId,
+          'p_applicant_response': applicantResponse.trim().isNotEmpty
+              ? applicantResponse.trim()
+              : null,
+          'p_phone': phone?.trim(),
+          'p_bmdc_reg_number':
+              (bmdcRegNumber != null && bmdcRegNumber.trim().isNotEmpty)
+                  ? bmdcRegNumber.trim()
+                  : null,
+          'p_nid_number': nidNumber?.trim(),
+          'p_degrees': (degrees != null && degrees.trim().isNotEmpty)
+              ? degrees.trim()
+              : null,
+          'p_specialty': (specialty != null && specialty.trim().isNotEmpty)
+              ? specialty.trim()
+              : null,
+          'p_affiliation':
+              (affiliation != null && affiliation.trim().isNotEmpty)
+                  ? affiliation.trim()
+                  : null,
+          'p_documents': null,
+        },
+      );
+      try {
+        await SupabaseConfig.client.auth.signOut();
+      } catch (_) {}
+      _session = null;
+      _authUserId = null;
+      _pendingInfoRequestApp = null;
+      notifyListeners();
+      return const ActionResult(
+        success: true,
+        message: 'resubmitted',
+      );
+    } on PostgrestException catch (e) {
+      return ActionResult(success: false, error: e.message);
+    } catch (e) {
+      return ActionResult(success: false, error: e.toString());
+    }
+  }
+
   Future<void> signOut() async {
     _unsubscribeRealtime();
     if (SupabaseConfig.isConfigured) {
@@ -538,6 +813,7 @@ class AppState extends ChangeNotifier {
     _authFullNameBn = null;
     _authEmail = null;
     _authAvatarUrl = null;
+    _pendingInfoRequestApp = null;
     _currentRole = 'patient';
     _clearPrivateData();
     notifyListeners();
@@ -1094,7 +1370,7 @@ class AppState extends ChangeNotifier {
         _medicalRecords = [];
       }
 
-      // 12. Audit Logs (Admin only)
+      // 12. Audit Logs & Doctor Applications (Admin only)
       if (_currentRole == 'admin') {
         final logRows = await client
             .from('audit_logs')
@@ -1116,8 +1392,26 @@ class AppState extends ChangeNotifier {
                 .substring(0, 16),
           );
         }).toList();
+
+        try {
+          final appRows = await client
+              .from('doctor_applications')
+              .select('*')
+              .order('created_at', ascending: false);
+          _doctorApplications = (appRows as List)
+              .map(
+                (raw) => _mapDoctorApplication(
+                  Map<String, dynamic>.from(raw as Map),
+                ),
+              )
+              .toList();
+        } catch (e) {
+          debugPrint('[Supabase Mobile] doctor_applications load notice: $e');
+          _doctorApplications = [];
+        }
       } else {
         _auditLogs = [];
+        _doctorApplications = [];
       }
     } catch (e) {
       _errorMessage = 'Supabase sync failed: $e';
@@ -1652,8 +1946,9 @@ class AppState extends ChangeNotifier {
     try {
       final patUpdate = <String, dynamic>{};
       if (address != null) patUpdate['address'] = address;
-      if (bloodGroup != null && bloodGroup.isNotEmpty)
+      if (bloodGroup != null && bloodGroup.isNotEmpty) {
         patUpdate['blood_group'] = bloodGroup;
+      }
       if (age != null) patUpdate['age'] = age;
       if (patUpdate.isNotEmpty) {
         await SupabaseConfig.client
@@ -1679,8 +1974,9 @@ class AppState extends ChangeNotifier {
   // --- 8. Admin & Doctor Controls ---
   Future<ActionResult> toggleDoctorVerification(String doctorId) async {
     final doc = _doctors.where((d) => d.id == doctorId).firstOrNull;
-    if (doc == null)
+    if (doc == null) {
       return const ActionResult(success: false, error: 'Doctor not found.');
+    }
     try {
       await SupabaseConfig.client
           .from('doctors')
@@ -1695,8 +1991,9 @@ class AppState extends ChangeNotifier {
 
   Future<ActionResult> toggleDoctorStatus(String doctorId) async {
     final doc = _doctors.where((d) => d.id == doctorId).firstOrNull;
-    if (doc == null)
+    if (doc == null) {
       return const ActionResult(success: false, error: 'Doctor not found.');
+    }
     final nextStatus = doc.status == 'active' ? 'inactive' : 'active';
     try {
       await SupabaseConfig.client
@@ -1743,6 +2040,152 @@ class AppState extends ChangeNotifier {
       return ActionResult(success: false, error: e.message);
     } catch (e) {
       return ActionResult(success: false, error: e.toString());
+    }
+  }
+
+  Future<ActionResult> approveDoctorApplication(
+    String applicationId, {
+    int? consultationFee,
+  }) async {
+    if (!SupabaseConfig.isConfigured) {
+      return const ActionResult(
+        success: false,
+        error: 'Supabase is not configured.',
+      );
+    }
+    try {
+      await SupabaseConfig.client.rpc(
+        'admin_approve_doctor_application',
+        params: {
+          'p_application_id': applicationId,
+          'p_consultation_fee':
+              (consultationFee != null && consultationFee > 0)
+                  ? consultationFee
+                  : null,
+        },
+      );
+      await refreshAllData();
+      return const ActionResult(success: true);
+    } on PostgrestException catch (e) {
+      return ActionResult(success: false, error: e.message);
+    } catch (e) {
+      return ActionResult(success: false, error: e.toString());
+    }
+  }
+
+  Future<ActionResult> rejectDoctorApplication(
+    String applicationId, {
+    String? reason,
+  }) async {
+    if (!SupabaseConfig.isConfigured) {
+      return const ActionResult(
+        success: false,
+        error: 'Supabase is not configured.',
+      );
+    }
+    try {
+      await SupabaseConfig.client.rpc(
+        'admin_reject_doctor_application',
+        params: {
+          'p_application_id': applicationId,
+          'p_reason':
+              (reason != null && reason.trim().isNotEmpty) ? reason.trim() : null,
+        },
+      );
+      await refreshAllData();
+      return const ActionResult(success: true);
+    } on PostgrestException catch (e) {
+      return ActionResult(success: false, error: e.message);
+    } catch (e) {
+      return ActionResult(success: false, error: e.toString());
+    }
+  }
+
+  Future<ActionResult> requestMoreInfoDoctorApplication(
+    String applicationId,
+    String message,
+  ) async {
+    if (!SupabaseConfig.isConfigured) {
+      return const ActionResult(
+        success: false,
+        error: 'Supabase is not configured.',
+      );
+    }
+    if (message.trim().isEmpty) {
+      return const ActionResult(
+        success: false,
+        error: 'Please enter the details needed from the doctor.',
+      );
+    }
+    try {
+      await SupabaseConfig.client.rpc(
+        'admin_request_more_info',
+        params: {
+          'p_application_id': applicationId,
+          'p_message': message.trim(),
+        },
+      );
+      await refreshAllData();
+      return const ActionResult(success: true);
+    } on PostgrestException catch (e) {
+      return ActionResult(success: false, error: e.message);
+    } catch (e) {
+      return ActionResult(success: false, error: e.toString());
+    }
+  }
+
+  Future<ActionResult> updateDoctorApplication({
+    required String applicationId,
+    String? fullName,
+    String? phone,
+    String? bmdcRegNumber,
+    String? nidNumber,
+    String? degrees,
+    String? specialty,
+    String? affiliation,
+    int? consultationFee,
+    String? adminNotes,
+  }) async {
+    if (!SupabaseConfig.isConfigured) {
+      return const ActionResult(
+        success: false,
+        error: 'Supabase is not configured.',
+      );
+    }
+    try {
+      await SupabaseConfig.client.rpc(
+        'admin_update_doctor_application',
+        params: {
+          'p_application_id': applicationId,
+          'p_full_name': fullName?.trim(),
+          'p_phone': phone?.trim(),
+          'p_bmdc_reg_number': bmdcRegNumber?.trim(),
+          'p_nid_number': nidNumber?.trim(),
+          'p_degrees': degrees?.trim(),
+          'p_specialty': specialty?.trim(),
+          'p_affiliation': affiliation?.trim(),
+          'p_consultation_fee': consultationFee,
+          'p_admin_notes': adminNotes?.trim(),
+        },
+      );
+      await refreshAllData();
+      return const ActionResult(success: true);
+    } on PostgrestException catch (e) {
+      return ActionResult(success: false, error: e.message);
+    } catch (e) {
+      return ActionResult(success: false, error: e.toString());
+    }
+  }
+
+  Future<String?> getDoctorCredentialUrl(String storagePath) async {
+    if (!SupabaseConfig.isConfigured || storagePath.isEmpty) return null;
+    try {
+      return await SupabaseConfig.client.storage
+          .from('doctor_credentials')
+          .createSignedUrl(storagePath, 300);
+    } catch (e) {
+      debugPrint('[Supabase Mobile] Credential signed URL error: $e');
+      return null;
     }
   }
 

@@ -57,6 +57,17 @@ export type DbNotificationCategory =
   | 'reminder'
   | 'system'
 export type DbAuditSessionStatus = 'PENDING' | 'ACTIVE' | 'ENDED'
+export type DbDoctorApplicationStatus = 'PENDING' | 'INFO_REQUESTED' | 'APPROVED' | 'REJECTED'
+export type DbDoctorCredentialDocType = 'bmdc_certificate' | 'nid' | 'medical_degree' | 'other'
+
+export interface DbDoctorCredentialDocument {
+  type: DbDoctorCredentialDocType
+  label: string
+  fileName: string
+  fileSize: string
+  storagePath: string
+  uploadedAt: string
+}
 
 export interface DbTimeInterval {
   startTime: string
@@ -385,6 +396,34 @@ export interface DbAuditSessionRow {
   created_at: string
 }
 
+export interface DbDoctorApplicationRow {
+  id: string
+  user_id: string
+  full_name: string
+  full_name_bn: string | null
+  email: string
+  phone: string | null
+  bmdc_reg_number: string
+  nid_number: string | null
+  degrees: string
+  specialty: string
+  affiliation: string
+  gender: DbDoctorGender
+  consultation_fee: number
+  documents: DbDoctorCredentialDocument[] | null
+  status: DbDoctorApplicationStatus
+  rejection_reason: string | null
+  info_request_message: string | null
+  info_requested_at: string | null
+  applicant_response: string | null
+  resubmitted_at: string | null
+  admin_notes: string | null
+  reviewed_by: string | null
+  reviewed_at: string | null
+  created_at: string
+  updated_at: string
+}
+
 export interface DbBookedSlotRow {
   appointment_date: string
   start_time: string
@@ -443,4 +482,63 @@ export interface RpcAdminCreateDoctorParams {
   p_consultation_fee: number
   p_affiliation: string
   p_gender: DbDoctorGender
+}
+
+export interface RpcSubmitDoctorApplicationParams {
+  p_user_id: string
+  p_email: string
+  p_full_name: string
+  p_bmdc_reg_number: string
+  p_specialty: string
+  p_phone: string | null
+  p_degrees: string
+  p_affiliation: string
+  p_gender: DbDoctorGender
+  p_consultation_fee: number
+  p_full_name_bn: string | null
+  p_nid_number: string | null
+  p_documents: DbDoctorCredentialDocument[]
+}
+
+export interface RpcAdminApproveDoctorApplicationParams {
+  p_application_id: string
+  p_consultation_fee: number | null
+}
+
+export interface RpcAdminRejectDoctorApplicationParams {
+  p_application_id: string
+  p_reason: string | null
+}
+
+export interface RpcAdminRequestMoreInfoParams {
+  p_application_id: string
+  p_message: string
+}
+
+export interface RpcAdminUpdateDoctorApplicationParams {
+  p_application_id: string
+  p_full_name?: string | null
+  p_full_name_bn?: string | null
+  p_phone?: string | null
+  p_bmdc_reg_number?: string | null
+  p_nid_number?: string | null
+  p_degrees?: string | null
+  p_specialty?: string | null
+  p_affiliation?: string | null
+  p_gender?: DbDoctorGender | null
+  p_consultation_fee?: number | null
+  p_admin_notes?: string | null
+  p_documents?: DbDoctorCredentialDocument[] | null
+}
+
+export interface RpcResubmitDoctorApplicationParams {
+  p_application_id: string
+  p_applicant_response: string | null
+  p_phone: string | null
+  p_bmdc_reg_number: string | null
+  p_nid_number: string | null
+  p_degrees: string | null
+  p_specialty: string | null
+  p_affiliation: string | null
+  p_documents: DbDoctorCredentialDocument[] | null
 }

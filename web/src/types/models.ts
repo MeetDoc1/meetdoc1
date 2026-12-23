@@ -254,3 +254,43 @@ export interface MedicalRecordItem {
     }>
   }
 }
+
+export type DoctorApplicationStatus = 'PENDING' | 'INFO_REQUESTED' | 'APPROVED' | 'REJECTED'
+
+export type DoctorCredentialDocType = 'bmdc_certificate' | 'nid' | 'medical_degree' | 'other'
+
+export interface DoctorCredentialDocument {
+  type: DoctorCredentialDocType
+  label: string
+  fileName: string
+  fileSize: string
+  storagePath: string
+  uploadedAt: string
+}
+
+export interface DoctorApplicationItem {
+  id: string
+  userId: string
+  fullName: string
+  fullNameBn: string
+  email: string
+  phone: string
+  bmdcRegNumber: string
+  nidNumber?: string
+  degrees: string
+  specialty: string
+  affiliation: string
+  gender: 'male' | 'female'
+  consultationFee: number
+  documents: DoctorCredentialDocument[]
+  status: DoctorApplicationStatus
+  rejectionReason?: string
+  infoRequestMessage?: string
+  infoRequestedAt?: string
+  applicantResponse?: string
+  resubmittedAt?: string
+  adminNotes?: string
+  reviewedBy?: string
+  reviewedAt?: string
+  createdAt: string
+}

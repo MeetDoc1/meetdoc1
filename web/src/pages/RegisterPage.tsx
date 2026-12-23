@@ -12,7 +12,7 @@ import {
   PhoneIcon,
 } from '../components/Icons'
 import { useLanguage } from '../context/useLanguage'
-import { useApp } from '../context/AppContext'
+import { useApp, type DoctorCredentialFileInput } from '../context/AppContext'
 
 export const RegisterPage = () => {
   const { t, language } = useLanguage()
@@ -20,6 +20,7 @@ export const RegisterPage = () => {
     isAuthenticated,
     authUser,
     signUpPatient,
+    signUpDoctor,
     signInWithGoogle,
     specialties,
   } = useApp()
@@ -35,7 +36,14 @@ export const RegisterPage = () => {
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
   const [licenseId, setLicenseId] = useState('')
+  const [nidNumber, setNidNumber] = useState('')
   const [specialty, setSpecialty] = useState('Family Medicine & Primary Care')
+  const [degrees, setDegrees] = useState('')
+  const [affiliation, setAffiliation] = useState('')
+  const [gender, setGender] = useState<'male' | 'female'>('male')
+  const [bmdcCertFile, setBmdcCertFile] = useState<File | null>(null)
+  const [nidFile, setNidFile] = useState<File | null>(null)
+  const [degreeCertFile, setDegreeCertFile] = useState<File | null>(null)
   const [agreedToTerms, setAgreedToTerms] = useState(false)
   const [showPassword, setShowPassword] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
@@ -87,12 +95,73 @@ export const RegisterPage = () => {
       return
     }
 
-    // POLICY ENFORCEMENT: Doctors cannot self-register via public signup;
-    // database trigger `handle_new_user()` forces all public signups to role = 'patient'.
     if (role === 'doctor') {
+      if (!licenseId.trim()) {
+        setErrorStatus('Please enter your BMDC registration / license number.')
+        return
+      }
+      const credentialFiles: DoctorCredentialFileInput[] = []
+      if (bmdcCertFile) {
+        credentialFiles.push({
+          type: 'bmdc_certificate',
+          label: 'BMDC Certificate',
+          file: bmdcCertFile,
+        })
+      }
+      if (nidFile) {
+        credentialFiles.push({
+          type: 'nid',
+          label: 'National ID (NID)',
+          file: nidFile,
+        })
+      }
+      if (degreeCertFile) {
+        credentialFiles.push({
+          type: 'medical_degree',
+          label: 'Medical Degree Certificate',
+          file: degreeCertFile,
+        })
+      }
+
+      setIsSubmitting(true)
+      const result = await signUpDoctor({
+        email: email.trim(),
+        password,
+        fullName: fullName.trim(),
+        phone: phone.trim() || undefined,
+        bmdcRegNumber: licenseId.trim(),
+        nidNumber: nidNumber.trim() || undefined,
+        specialty,
+        degrees: degrees.trim() || 'MBBS',
+        affiliation: affiliation.trim() || 'Independent Practice',
+        gender,
+        preferredLanguage: language,
+        credentialFiles,
+      })
+      setIsSubmitting(false)
+
+      if (!result.success) {
+        setErrorStatus(result.error || 'Could not submit doctor registration request. Please try again.')
+        return
+      }
+
       setSubmittedStatus(
-        'Doctor accounts require BMDC credential verification and are provisioned exclusively by a Platform Administrator via Admin → Doctor Management.'
+        result.message ||
+          'Doctor registration request submitted! Your credentials have been sent to Admin for verification. You can sign in once approved.'
       )
+      setFullName('')
+      setPhone('')
+      setEmail('')
+      setPassword('')
+      setConfirmPassword('')
+      setLicenseId('')
+      setNidNumber('')
+      setDegrees('')
+      setAffiliation('')
+      setBmdcCertFile(null)
+      setNidFile(null)
+      setDegreeCertFile(null)
+      setAgreedToTerms(false)
       return
     }
 
@@ -181,7 +250,11 @@ export const RegisterPage = () => {
               <div className="supabase-readiness-pill">
                 <InfoIcon size={16} style={{ flexShrink: 0 }} />
                 <div className="readiness-text">
-                  <span>Doctor accounts are verified and provisioned by Admin.</span>
+                  <span>
+                    {language === 'bn'
+                      ? 'ডাক্তার নিবন্ধন আবেদন অ্যাডমিন যাচাই ও অনুমোদনের পর সক্রিয় হবে।'
+                      : 'Your doctor request will be sent to Admin for BMDC approval before login.'}
+                  </span>
                 </div>
               </div>
             )}
@@ -221,48 +294,107 @@ export const RegisterPage = () => {
                 </div>
               </div>
 
-              {role === 'patient' && (
-                <div className="form-group">
-                  <label htmlFor="reg-phone" className="sr-only">
-                    Phone Number
-                  </label>
-                  <div className="auth-input-wrap">
-                    <span className="auth-input-icon" aria-hidden="true">
-                      <PhoneIcon size={17} />
-                    </span>
-                    <input
-                      id="reg-phone"
-                      type="tel"
-                      autoComplete="tel"
-                      className="form-input has-left-icon"
-                      placeholder="Phone (optional)"
-                      value={phone}
-                      onChange={(e) => setPhone(e.target.value)}
-                    />
-                  </div>
+              <div className="form-group">
+                <label htmlFor="reg-phone" className="sr-only">
+                  Phone Number
+                </label>
+                <div className="auth-input-wrap">
+                  <span className="auth-input-icon" aria-hidden="true">
+                    <PhoneIcon size={17} />
+                  </span>
+                  <input
+                    id="reg-phone"
+                    type="tel"
+                    autoComplete="tel"
+                    className="form-input has-left-icon"
+                    placeholder="Phone (optional)"
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                  />
                 </div>
-              )}
+              </div>
 
               {role === 'doctor' && (
                 <>
-                  <div className="form-group">
-                    <label htmlFor="reg-license" className="sr-only">
-                      {t.auth.licenseLabel}
-                    </label>
-                    <div className="auth-input-wrap">
-                      <span className="auth-input-icon" aria-hidden="true">
-                        <ShieldCheckIcon size={17} />
-                      </span>
+                  <div className="form-grid-two">
+                    <div className="form-group">
+                      <label htmlFor="reg-license" className="sr-only">
+                        {t.auth.licenseLabel}
+                      </label>
+                      <div className="auth-input-wrap">
+                        <span className="auth-input-icon" aria-hidden="true">
+                          <ShieldCheckIcon size={17} />
+                        </span>
+                        <input
+                          id="reg-license"
+                          type="text"
+                          required
+                          className="form-input has-left-icon"
+                          placeholder="BMDC License ID (e.g. A-58210)"
+                          value={licenseId}
+                          onChange={(e) => setLicenseId(e.target.value)}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="form-group">
+                      <label htmlFor="reg-nid" className="sr-only">
+                        NID / Passport Number
+                      </label>
                       <input
-                        id="reg-license"
+                        id="reg-nid"
                         type="text"
-                        required
-                        className="form-input has-left-icon"
-                        placeholder="BMDC License ID"
-                        value={licenseId}
-                        onChange={(e) => setLicenseId(e.target.value)}
+                        className="form-input"
+                        placeholder="NID Number (e.g. 1990123456789)"
+                        value={nidNumber}
+                        onChange={(e) => setNidNumber(e.target.value)}
                       />
                     </div>
+                  </div>
+
+                  <div className="form-grid-two">
+                    <div className="form-group">
+                      <label htmlFor="reg-degrees" className="sr-only">
+                        Degrees
+                      </label>
+                      <input
+                        id="reg-degrees"
+                        type="text"
+                        className="form-input"
+                        placeholder="Degrees (e.g. MBBS, FCPS)"
+                        value={degrees}
+                        onChange={(e) => setDegrees(e.target.value)}
+                      />
+                    </div>
+
+                    <div className="form-group">
+                      <label htmlFor="reg-gender" className="sr-only">
+                        Gender
+                      </label>
+                      <select
+                        id="reg-gender"
+                        className="form-select"
+                        value={gender}
+                        onChange={(e) => setGender(e.target.value as 'male' | 'female')}
+                      >
+                        <option value="male">{language === 'bn' ? 'পুরুষ' : 'Male'}</option>
+                        <option value="female">{language === 'bn' ? 'মহিলা' : 'Female'}</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="form-group">
+                    <label htmlFor="reg-affiliation" className="sr-only">
+                      Hospital or Clinic Affiliation
+                    </label>
+                    <input
+                      id="reg-affiliation"
+                      type="text"
+                      className="form-input"
+                      placeholder="Hospital / Clinic Affiliation (optional)"
+                      value={affiliation}
+                      onChange={(e) => setAffiliation(e.target.value)}
+                    />
                   </div>
 
                   <div className="form-group">
@@ -294,6 +426,83 @@ export const RegisterPage = () => {
                         </>
                       )}
                     </select>
+                  </div>
+
+                  {/* Verification Document Uploads (BMDC Certificate, NID, Degree) */}
+                  <div
+                    style={{
+                      padding: '12px',
+                      borderRadius: '12px',
+                      border: '1px solid var(--color-border)',
+                      backgroundColor: 'var(--color-bg-subtle, rgba(148,163,184,0.08))',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '10px',
+                      marginBottom: '4px',
+                    }}
+                  >
+                    <div style={{ fontSize: '0.82rem', fontWeight: 600, color: 'var(--color-text-title)' }}>
+                      {language === 'bn'
+                        ? 'যাচাইকরণ নথি আপলোড করুন (PDF, JPG, PNG — সর্বোচ্চ ১০ এমবি)'
+                        : 'Verification Documents (PDF, JPG, PNG — max 10 MB)'}
+                    </div>
+
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                      <label htmlFor="doc-bmdc-cert" style={{ fontSize: '0.78rem', fontWeight: 500 }}>
+                        BMDC Registration Certificate
+                      </label>
+                      <input
+                        id="doc-bmdc-cert"
+                        type="file"
+                        accept=".pdf,image/jpeg,image/png,image/webp"
+                        className="form-input"
+                        style={{ padding: '6px 10px', fontSize: '0.8rem' }}
+                        onChange={(e) => setBmdcCertFile(e.target.files?.[0] || null)}
+                      />
+                      {bmdcCertFile && (
+                        <span style={{ fontSize: '0.74rem', color: 'var(--color-primary)' }}>
+                          Selected: {bmdcCertFile.name}
+                        </span>
+                      )}
+                    </div>
+
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                      <label htmlFor="doc-nid" style={{ fontSize: '0.78rem', fontWeight: 500 }}>
+                        National ID (NID / Passport)
+                      </label>
+                      <input
+                        id="doc-nid"
+                        type="file"
+                        accept=".pdf,image/jpeg,image/png,image/webp"
+                        className="form-input"
+                        style={{ padding: '6px 10px', fontSize: '0.8rem' }}
+                        onChange={(e) => setNidFile(e.target.files?.[0] || null)}
+                      />
+                      {nidFile && (
+                        <span style={{ fontSize: '0.74rem', color: 'var(--color-primary)' }}>
+                          Selected: {nidFile.name}
+                        </span>
+                      )}
+                    </div>
+
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                      <label htmlFor="doc-degree" style={{ fontSize: '0.78rem', fontWeight: 500 }}>
+                        Medical Degree Certificate (MBBS / FCPS / MD)
+                      </label>
+                      <input
+                        id="doc-degree"
+                        type="file"
+                        accept=".pdf,image/jpeg,image/png,image/webp"
+                        className="form-input"
+                        style={{ padding: '6px 10px', fontSize: '0.8rem' }}
+                        onChange={(e) => setDegreeCertFile(e.target.files?.[0] || null)}
+                      />
+                      {degreeCertFile && (
+                        <span style={{ fontSize: '0.74rem', color: 'var(--color-primary)' }}>
+                          Selected: {degreeCertFile.name}
+                        </span>
+                      )}
+                    </div>
                   </div>
                 </>
               )}
@@ -394,7 +603,15 @@ export const RegisterPage = () => {
                 disabled={isSubmitting}
                 className="btn-auth-primary"
               >
-                <span>{isSubmitting ? 'Creating...' : 'Create Account'}</span>
+                <span>
+                  {isSubmitting
+                    ? role === 'doctor'
+                      ? 'Submitting Request...'
+                      : 'Creating...'
+                    : role === 'doctor'
+                      ? 'Submit Doctor Request'
+                      : 'Create Account'}
+                </span>
               </button>
             </form>
 

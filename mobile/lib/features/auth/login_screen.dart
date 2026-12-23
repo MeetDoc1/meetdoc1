@@ -17,6 +17,7 @@ class LoginScreen extends StatefulWidget {
 
 class _LoginScreenState extends State<LoginScreen> {
   bool _isRegisterMode = false;
+  String _registerRole = 'patient'; // 'patient' | 'doctor'
   bool _isLoading = false;
   bool _isGoogleLoading = false;
   bool _obscurePassword = true;
@@ -30,6 +31,14 @@ class _LoginScreenState extends State<LoginScreen> {
   final _phoneController = TextEditingController();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
+  final _bmdcController = TextEditingController();
+  final _nidController = TextEditingController();
+  final _degreesController = TextEditingController();
+  final _affiliationController = TextEditingController();
+  final _responseController = TextEditingController();
+  String _selectedSpecialty = 'Family Medicine & Primary Care';
+  String _selectedGender = 'male';
+  bool _isInfoRequestMode = false;
 
   @override
   void didChangeDependencies() {
@@ -62,6 +71,11 @@ class _LoginScreenState extends State<LoginScreen> {
     _phoneController.dispose();
     _emailController.dispose();
     _passwordController.dispose();
+    _bmdcController.dispose();
+    _nidController.dispose();
+    _degreesController.dispose();
+    _affiliationController.dispose();
+    _responseController.dispose();
     super.dispose();
   }
 
@@ -116,6 +130,54 @@ class _LoginScreenState extends State<LoginScreen> {
         return;
       }
 
+      if (_registerRole == 'doctor') {
+        if (_bmdcController.text.trim().isEmpty) {
+          setState(() {
+            _isLoading = false;
+            _errorText = 'Please enter your BMDC registration number.';
+          });
+          return;
+        }
+
+        final res = await state.signUpDoctor(
+          email: email,
+          password: password,
+          fullName: _fullNameController.text.trim(),
+          phone: _phoneController.text.trim(),
+          bmdcRegNumber: _bmdcController.text.trim(),
+          nidNumber: _nidController.text.trim(),
+          specialty: _selectedSpecialty,
+          degrees: _degreesController.text.trim(),
+          affiliation: _affiliationController.text.trim(),
+          gender: _selectedGender,
+        );
+
+        if (!mounted) return;
+        setState(() => _isLoading = false);
+
+        if (!res.success) {
+          setState(
+            () => _errorText = res.error ?? 'Doctor registration request failed.',
+          );
+          return;
+        }
+
+        _fullNameController.clear();
+        _phoneController.clear();
+        _emailController.clear();
+        _passwordController.clear();
+        _bmdcController.clear();
+        _nidController.clear();
+        _degreesController.clear();
+        _affiliationController.clear();
+        setState(() {
+          _statusText =
+              'Doctor registration request submitted! An administrator will verify your BMDC credentials and approve your account before login.';
+          _isRegisterMode = false;
+        });
+        return;
+      }
+
       final res = await state.signUpPatient(
         email: email,
         password: password,
@@ -145,6 +207,22 @@ class _LoginScreenState extends State<LoginScreen> {
       if (!mounted) return;
       setState(() => _isLoading = false);
 
+      if (res.message == 'info_requested' &&
+          state.pendingInfoRequestApp != null) {
+        final app = state.pendingInfoRequestApp!;
+        _phoneController.text = app.phone;
+        _bmdcController.text = app.bmdcRegNumber;
+        _nidController.text = app.nidNumber ?? '';
+        _degreesController.text = app.degrees;
+        _affiliationController.text = app.affiliation;
+        _responseController.clear();
+        setState(() {
+          _isInfoRequestMode = true;
+          _errorText = null;
+        });
+        return;
+      }
+
       if (!res.success) {
         setState(() => _errorText = res.error ?? 'Authentication failed.');
         return;
@@ -152,6 +230,41 @@ class _LoginScreenState extends State<LoginScreen> {
 
       _navigateByRole(state.currentRole);
     }
+  }
+
+  Future<void> _handleResubmitInfoRequest() async {
+    final state = AppStateProvider.of(context);
+    final app = state.pendingInfoRequestApp;
+    if (app == null) return;
+
+    setState(() {
+      _isLoading = true;
+      _errorText = null;
+    });
+
+    final res = await state.resubmitDoctorApplication(
+      applicationId: app.id,
+      applicantResponse: _responseController.text.trim(),
+      phone: _phoneController.text.trim(),
+      bmdcRegNumber: _bmdcController.text.trim(),
+      nidNumber: _nidController.text.trim(),
+      degrees: _degreesController.text.trim(),
+      affiliation: _affiliationController.text.trim(),
+    );
+
+    if (!mounted) return;
+    setState(() => _isLoading = false);
+
+    if (!res.success) {
+      setState(() => _errorText = res.error ?? 'Failed to resubmit application.');
+      return;
+    }
+
+    setState(() {
+      _isInfoRequestMode = false;
+      _statusText =
+          'Your updated information has been sent back to Admin for verification.';
+    });
   }
 
   Future<void> _handleGoogleSignIn() async {
@@ -426,12 +539,255 @@ class _LoginScreenState extends State<LoginScreen> {
                             ),
                           ),
 
+                        if (_isInfoRequestMode &&
+                            state.pendingInfoRequestApp != null) ...[
+                          Container(
+                            padding: const EdgeInsets.all(12),
+                            margin: const EdgeInsets.only(bottom: 12),
+                            decoration: BoxDecoration(
+                              color: AppColors.warning.withValues(alpha: 0.14),
+                              border: Border.all(color: AppColors.warning),
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text(
+                                  'Additional Information Requested by Admin',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 13,
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  state.pendingInfoRequestApp!
+                                          .infoRequestMessage ??
+                                      'Please update the requested details below.',
+                                  style: const TextStyle(fontSize: 12.5),
+                                ),
+                              ],
+                            ),
+                          ),
+                          TextField(
+                            controller: _bmdcController,
+                            style: TextStyle(color: titleColor, fontSize: 14),
+                            decoration: _pillDecoration(
+                              hint: 'BMDC License ID',
+                              icon: Icons.verified_user_outlined,
+                              isDark: isDark,
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          TextField(
+                            controller: _nidController,
+                            style: TextStyle(color: titleColor, fontSize: 14),
+                            decoration: _pillDecoration(
+                              hint: 'NID Number',
+                              icon: Icons.badge_outlined,
+                              isDark: isDark,
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          TextField(
+                            controller: _phoneController,
+                            keyboardType: TextInputType.phone,
+                            style: TextStyle(color: titleColor, fontSize: 14),
+                            decoration: _pillDecoration(
+                              hint: 'Phone',
+                              icon: Icons.phone_outlined,
+                              isDark: isDark,
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          TextField(
+                            controller: _degreesController,
+                            style: TextStyle(color: titleColor, fontSize: 14),
+                            decoration: _pillDecoration(
+                              hint: 'Degrees',
+                              icon: Icons.school_outlined,
+                              isDark: isDark,
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          TextField(
+                            controller: _affiliationController,
+                            style: TextStyle(color: titleColor, fontSize: 14),
+                            decoration: _pillDecoration(
+                              hint: 'Hospital / Clinic Affiliation',
+                              icon: Icons.business_outlined,
+                              isDark: isDark,
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          TextField(
+                            controller: _responseController,
+                            maxLines: 3,
+                            style: TextStyle(color: titleColor, fontSize: 14),
+                            decoration: InputDecoration(
+                              hintText: 'Your response to Admin...',
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(16),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 14),
+                          SizedBox(
+                            height: 48,
+                            child: FilledButton(
+                              onPressed: _isLoading
+                                  ? null
+                                  : _handleResubmitInfoRequest,
+                              child: Text(
+                                _isLoading
+                                    ? 'Submitting...'
+                                    : 'Resubmit for Admin Review',
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          TextButton(
+                            onPressed: () async {
+                              await state.signOut();
+                              if (!mounted) return;
+                              setState(() => _isInfoRequestMode = false);
+                            },
+                            child: const Text('Cancel & Sign Out'),
+                          ),
+                        ] else ...[
                         if (_isRegisterMode) ...[
+                          // Role Selector: Patient vs Doctor
+                          Container(
+                            padding: const EdgeInsets.all(4),
+                            margin: const EdgeInsets.only(bottom: 12),
+                            decoration: BoxDecoration(
+                              color: isDark
+                                  ? AppColors.darkCardAlt
+                                  : AppColors.lightBg,
+                              borderRadius: BorderRadius.circular(999),
+                              border: Border.all(color: borderColor),
+                            ),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: GestureDetector(
+                                    onTap: () => setState(() {
+                                      _registerRole = 'patient';
+                                      _errorText = null;
+                                      _statusText = null;
+                                    }),
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        vertical: 9,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: _registerRole == 'patient'
+                                            ? primaryColor
+                                            : Colors.transparent,
+                                        borderRadius: BorderRadius.circular(999),
+                                      ),
+                                      child: Row(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.center,
+                                        children: [
+                                          Icon(
+                                            Icons.person_outline,
+                                            size: 16,
+                                            color: _registerRole == 'patient'
+                                                ? Colors.white
+                                                : mutedColor,
+                                          ),
+                                          const SizedBox(width: 6),
+                                          Text(
+                                            lang == 'bn' ? 'রোগী' : 'Patient',
+                                            style: TextStyle(
+                                              fontSize: 13,
+                                              fontWeight: FontWeight.w600,
+                                              color: _registerRole == 'patient'
+                                                  ? Colors.white
+                                                  : mutedColor,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                Expanded(
+                                  child: GestureDetector(
+                                    onTap: () => setState(() {
+                                      _registerRole = 'doctor';
+                                      _errorText = null;
+                                      _statusText = null;
+                                    }),
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        vertical: 9,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: _registerRole == 'doctor'
+                                            ? primaryColor
+                                            : Colors.transparent,
+                                        borderRadius: BorderRadius.circular(999),
+                                      ),
+                                      child: Row(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.center,
+                                        children: [
+                                          Icon(
+                                            Icons.medical_services_outlined,
+                                            size: 16,
+                                            color: _registerRole == 'doctor'
+                                                ? Colors.white
+                                                : mutedColor,
+                                          ),
+                                          const SizedBox(width: 6),
+                                          Text(
+                                            lang == 'bn' ? 'ডাক্তার' : 'Doctor',
+                                            style: TextStyle(
+                                              fontSize: 13,
+                                              fontWeight: FontWeight.w600,
+                                              color: _registerRole == 'doctor'
+                                                  ? Colors.white
+                                                  : mutedColor,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          if (_registerRole == 'doctor')
+                            Container(
+                              padding: const EdgeInsets.all(10),
+                              margin: const EdgeInsets.only(bottom: 12),
+                              decoration: BoxDecoration(
+                                color: primaryColor.withValues(alpha: 0.08),
+                                border: Border.all(
+                                  color: primaryColor.withValues(alpha: 0.3),
+                                ),
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                              child: Text(
+                                lang == 'bn'
+                                    ? 'ডাক্তার নিবন্ধন আবেদন অ্যাডমিন যাচাই ও অনুমোদনের পর সক্রিয় হবে।'
+                                    : 'Your doctor request will be sent to Admin for BMDC approval before login.',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: titleColor,
+                                ),
+                              ),
+                            ),
                           TextField(
                             controller: _fullNameController,
                             style: TextStyle(color: titleColor, fontSize: 14),
                             decoration: _pillDecoration(
-                              hint: 'Full name',
+                              hint: _registerRole == 'doctor'
+                                  ? 'Dr. Full name'
+                                  : 'Full name',
                               icon: Icons.person_outline,
                               isDark: isDark,
                             ),
@@ -448,6 +804,115 @@ class _LoginScreenState extends State<LoginScreen> {
                             ),
                           ),
                           const SizedBox(height: 10),
+                          if (_registerRole == 'doctor') ...[
+                            TextField(
+                              controller: _bmdcController,
+                              style: TextStyle(color: titleColor, fontSize: 14),
+                              decoration: _pillDecoration(
+                                hint: 'BMDC License ID (e.g. A-58210)',
+                                icon: Icons.verified_user_outlined,
+                                isDark: isDark,
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            TextField(
+                              controller: _nidController,
+                              style: TextStyle(color: titleColor, fontSize: 14),
+                              decoration: _pillDecoration(
+                                hint: 'NID Number (e.g. 1990123456789)',
+                                icon: Icons.badge_outlined,
+                                isDark: isDark,
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            DropdownButtonFormField<String>(
+                              initialValue: _selectedSpecialty,
+                              isExpanded: true,
+                              style: TextStyle(color: titleColor, fontSize: 14),
+                              decoration: _pillDecoration(
+                                hint: 'Specialty',
+                                icon: Icons.local_hospital_outlined,
+                                isDark: isDark,
+                              ),
+                              items: (state.specialties.isNotEmpty
+                                      ? state.specialties
+                                          .map((s) => s['name']?.toString() ?? '')
+                                          .where((s) => s.isNotEmpty)
+                                          .toSet()
+                                          .toList()
+                                      : const [
+                                          'Family Medicine & Primary Care',
+                                          'Pediatrics (Child Health)',
+                                          'Dermatology & Skin Care',
+                                          'Mental Health & Therapy',
+                                          'Cardiology & Heart Health',
+                                          'Women’s Health & OB-GYN',
+                                          'Urgent Care & Infections',
+                                          'Neurology',
+                                        ])
+                                  .map(
+                                    (spec) => DropdownMenuItem(
+                                      value: spec,
+                                      child: Text(
+                                        spec,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                  )
+                                  .toList(),
+                              onChanged: (val) {
+                                if (val != null) {
+                                  setState(() => _selectedSpecialty = val);
+                                }
+                              },
+                            ),
+                            const SizedBox(height: 10),
+                            TextField(
+                              controller: _degreesController,
+                              style: TextStyle(color: titleColor, fontSize: 14),
+                              decoration: _pillDecoration(
+                                hint: 'Degrees (e.g. MBBS, FCPS)',
+                                icon: Icons.school_outlined,
+                                isDark: isDark,
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            TextField(
+                              controller: _affiliationController,
+                              style: TextStyle(color: titleColor, fontSize: 14),
+                              decoration: _pillDecoration(
+                                hint: 'Hospital / Clinic Affiliation (optional)',
+                                icon: Icons.business_outlined,
+                                isDark: isDark,
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            DropdownButtonFormField<String>(
+                              initialValue: _selectedGender,
+                              style: TextStyle(color: titleColor, fontSize: 14),
+                              decoration: _pillDecoration(
+                                hint: 'Gender',
+                                icon: Icons.wc_outlined,
+                                isDark: isDark,
+                              ),
+                              items: const [
+                                DropdownMenuItem(
+                                  value: 'male',
+                                  child: Text('Male'),
+                                ),
+                                DropdownMenuItem(
+                                  value: 'female',
+                                  child: Text('Female'),
+                                ),
+                              ],
+                              onChanged: (val) {
+                                if (val != null) {
+                                  setState(() => _selectedGender = val);
+                                }
+                              },
+                            ),
+                            const SizedBox(height: 10),
+                          ],
                         ],
 
                         TextField(
@@ -534,7 +999,9 @@ class _LoginScreenState extends State<LoginScreen> {
                                       )
                                     : Text(
                                         _isRegisterMode
-                                            ? 'Create Account'
+                                            ? (_registerRole == 'doctor'
+                                                  ? 'Submit Doctor Request'
+                                                  : 'Create Account')
                                             : 'Sign In',
                                         style: const TextStyle(
                                           fontSize: 15,
@@ -548,68 +1015,70 @@ class _LoginScreenState extends State<LoginScreen> {
                         ),
                         const SizedBox(height: 12),
 
-                        Row(
-                          children: [
-                            Expanded(child: Divider(color: borderColor)),
-                            Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
+                        if (!_isRegisterMode || _registerRole == 'patient') ...[
+                          Row(
+                            children: [
+                              Expanded(child: Divider(color: borderColor)),
+                              Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                ),
+                                child: Text(
+                                  lang == 'bn' ? 'অথবা' : 'OR',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600,
+                                    letterSpacing: 0.8,
+                                    color: mutedColor,
+                                  ),
+                                ),
                               ),
-                              child: Text(
-                                lang == 'bn' ? 'অথবা' : 'OR',
+                              Expanded(child: Divider(color: borderColor)),
+                            ],
+                          ),
+                          const SizedBox(height: 12),
+
+                          // Clean Neutral Pill Google OAuth Button
+                          SizedBox(
+                            width: double.infinity,
+                            height: 48,
+                            child: OutlinedButton.icon(
+                              onPressed: primaryDisabled
+                                  ? null
+                                  : _handleGoogleSignIn,
+                              icon: _isGoogleLoading
+                                  ? SizedBox(
+                                      width: 18,
+                                      height: 18,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                        color: primaryColor,
+                                      ),
+                                    )
+                                  : const _GoogleLogoMark(size: 18),
+                              label: Text(
+                                lang == 'bn'
+                                    ? 'গুগল দিয়ে চালিয়ে যান'
+                                    : 'Continue with Google',
                                 style: TextStyle(
-                                  fontSize: 11,
+                                  fontSize: 14,
                                   fontWeight: FontWeight.w600,
-                                  letterSpacing: 0.8,
-                                  color: mutedColor,
+                                  color: titleColor,
+                                ),
+                              ),
+                              style: OutlinedButton.styleFrom(
+                                backgroundColor: isDark
+                                    ? AppColors.darkCardAlt
+                                    : Colors.white,
+                                side: BorderSide(color: borderColor, width: 1.2),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(999),
                                 ),
                               ),
                             ),
-                            Expanded(child: Divider(color: borderColor)),
-                          ],
-                        ),
-                        const SizedBox(height: 12),
-
-                        // Clean Neutral Pill Google OAuth Button
-                        SizedBox(
-                          width: double.infinity,
-                          height: 48,
-                          child: OutlinedButton.icon(
-                            onPressed: primaryDisabled
-                                ? null
-                                : _handleGoogleSignIn,
-                            icon: _isGoogleLoading
-                                ? SizedBox(
-                                    width: 18,
-                                    height: 18,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                      color: primaryColor,
-                                    ),
-                                  )
-                                : const _GoogleLogoMark(size: 18),
-                            label: Text(
-                              lang == 'bn'
-                                  ? 'গুগল দিয়ে চালিয়ে যান'
-                                  : 'Continue with Google',
-                              style: TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w600,
-                                color: titleColor,
-                              ),
-                            ),
-                            style: OutlinedButton.styleFrom(
-                              backgroundColor: isDark
-                                  ? AppColors.darkCardAlt
-                                  : Colors.white,
-                              side: BorderSide(color: borderColor, width: 1.2),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(999),
-                              ),
-                            ),
                           ),
-                        ),
-                        const SizedBox(height: 12),
+                          const SizedBox(height: 12),
+                        ],
 
                         Center(
                           child: TextButton(
@@ -632,6 +1101,7 @@ class _LoginScreenState extends State<LoginScreen> {
                             ),
                           ),
                         ),
+                        ],
                       ],
                     ),
                   ),

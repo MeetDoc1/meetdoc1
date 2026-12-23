@@ -8,24 +8,54 @@ import {
   StarIcon,
   ExternalLinkIcon,
 } from '../../components/Icons'
-import { useApp } from '../../context/AppContext'
+import { useApp, type DoctorCredentialFileInput } from '../../context/AppContext'
 import type { Doctor } from '../../types/doctor'
+import type { DoctorApplicationItem, DoctorCredentialDocument } from '../../types/models'
+
+const INFO_REQUEST_PRESETS = [
+  'Please upload a clearer scan/photo of your BMDC Registration Certificate.',
+  'Please upload your National ID (NID) front and back copy.',
+  'Please attach your MBBS / postgraduate medical degree certificate.',
+  'Please clarify your current hospital/clinic affiliation and contact phone number.',
+]
 
 export const AdminDoctors = () => {
   const {
     doctors,
+    doctorApplications,
     addDoctor,
+    approveDoctorApplication,
+    rejectDoctorApplication,
+    requestMoreInfoDoctorApplication,
+    updateDoctorApplication,
+    getDoctorCredentialUrl,
     updateDoctor,
     toggleDoctorStatus,
     toggleDoctorVerification,
   } = useApp()
 
+  const [activeTab, setActiveTab] = useState<'doctors' | 'requests'>('doctors')
+  const [requestStatusFilter, setRequestStatusFilter] = useState<
+    'NEEDS_ACTION' | 'PENDING' | 'INFO_REQUESTED' | 'ALL' | 'APPROVED' | 'REJECTED'
+  >('NEEDS_ACTION')
   const [searchTerm, setSearchTerm] = useState('')
   const [selectedSpecialty, setSelectedSpecialty] = useState('all')
 
   // Modals state
   const [showAddModal, setShowAddModal] = useState(false)
   const [editingDoctor, setEditingDoctor] = useState<Doctor | null>(null)
+  const [approvingApp, setApprovingApp] = useState<DoctorApplicationItem | null>(null)
+  const [approveFee, setApproveFee] = useState<number>(800)
+  const [rejectingApp, setRejectingApp] = useState<DoctorApplicationItem | null>(null)
+  const [rejectReason, setRejectReason] = useState('')
+  const [requestingInfoApp, setRequestingInfoApp] = useState<DoctorApplicationItem | null>(null)
+  const [infoRequestText, setInfoRequestText] = useState('')
+  const [editingApp, setEditingApp] = useState<DoctorApplicationItem | null>(null)
+  const [editAppDocs, setEditAppDocs] = useState<DoctorCredentialDocument[]>([])
+  const [editAppNewCertFile, setEditAppNewCertFile] = useState<File | null>(null)
+  const [editAppNewNidFile, setEditAppNewNidFile] = useState<File | null>(null)
+  const [openingDocPath, setOpeningDocPath] = useState<string | null>(null)
+  const [actionBanner, setActionBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
 
   // New Doctor Form State
   const [newName, setNewName] = useState('')
@@ -40,6 +70,163 @@ export const AdminDoctors = () => {
   const [newBmdc, setNewBmdc] = useState('')
   const [formError, setFormError] = useState<string | null>(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
+
+  const pendingApplicationsCount = useMemo(
+    () =>
+      doctorApplications.filter((a) => a.status === 'PENDING' || a.status === 'INFO_REQUESTED')
+        .length,
+    [doctorApplications]
+  )
+
+  const filteredApplications = useMemo(() => {
+    return doctorApplications.filter((app) => {
+      if (requestStatusFilter === 'NEEDS_ACTION') {
+        if (app.status !== 'PENDING' && app.status !== 'INFO_REQUESTED') return false
+      } else if (requestStatusFilter !== 'ALL' && app.status !== requestStatusFilter) {
+        return false
+      }
+      if (searchTerm.trim()) {
+        const q = searchTerm.toLowerCase()
+        const matchesName = app.fullName.toLowerCase().includes(q)
+        const matchesEmail = app.email.toLowerCase().includes(q)
+        const matchesBmdc = app.bmdcRegNumber.toLowerCase().includes(q)
+        const matchesNid = (app.nidNumber || '').toLowerCase().includes(q)
+        const matchesSpec = app.specialty.toLowerCase().includes(q)
+        if (!matchesName && !matchesEmail && !matchesBmdc && !matchesNid && !matchesSpec) return false
+      }
+      return true
+    })
+  }, [doctorApplications, requestStatusFilter, searchTerm])
+
+  const handleOpenCredentialDoc = async (doc: DoctorCredentialDocument) => {
+    setActionBanner(null)
+    setOpeningDocPath(doc.storagePath)
+    try {
+      const signedUrl = await getDoctorCredentialUrl(doc.storagePath)
+      window.open(signedUrl, '_blank', 'noopener,noreferrer')
+    } catch (err) {
+      setActionBanner({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Unable to open verification document.',
+      })
+    } finally {
+      setOpeningDocPath(null)
+    }
+  }
+
+  const handleRequestMoreInfo = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!requestingInfoApp) return
+    setActionBanner(null)
+    if (!infoRequestText.trim()) {
+      setActionBanner({
+        type: 'error',
+        text: 'Please specify what additional information or documents you need from the doctor.',
+      })
+      return
+    }
+    setIsSubmitting(true)
+    const res = await requestMoreInfoDoctorApplication(requestingInfoApp.id, infoRequestText)
+    setIsSubmitting(false)
+    if (!res.success) {
+      setActionBanner({ type: 'error', text: res.error || 'Failed to send info request.' })
+      return
+    }
+    setActionBanner({
+      type: 'success',
+      text: `Additional information request sent to ${requestingInfoApp.fullName}. They can sign in to upload/update the requested details.`,
+    })
+    setRequestingInfoApp(null)
+    setInfoRequestText('')
+  }
+
+  const handleUpdateApplication = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!editingApp) return
+    setActionBanner(null)
+
+    const newFiles: DoctorCredentialFileInput[] = []
+    if (editAppNewCertFile) {
+      newFiles.push({
+        type: 'bmdc_certificate',
+        label: 'BMDC Certificate (Admin Uploaded)',
+        file: editAppNewCertFile,
+      })
+    }
+    if (editAppNewNidFile) {
+      newFiles.push({
+        type: 'nid',
+        label: 'NID Copy (Admin Uploaded)',
+        file: editAppNewNidFile,
+      })
+    }
+
+    setIsSubmitting(true)
+    const res = await updateDoctorApplication(editingApp.id, {
+      fullName: editingApp.fullName,
+      phone: editingApp.phone,
+      bmdcRegNumber: editingApp.bmdcRegNumber,
+      nidNumber: editingApp.nidNumber || '',
+      degrees: editingApp.degrees,
+      specialty: editingApp.specialty,
+      affiliation: editingApp.affiliation,
+      gender: editingApp.gender,
+      consultationFee: Number(editingApp.consultationFee),
+      adminNotes: editingApp.adminNotes || '',
+      existingDocuments: editAppDocs,
+      newCredentialFiles: newFiles,
+    })
+    setIsSubmitting(false)
+
+    if (!res.success) {
+      setActionBanner({ type: 'error', text: res.error || 'Failed to update doctor application.' })
+      return
+    }
+    setActionBanner({
+      type: 'success',
+      text: `Updated registration details for ${editingApp.fullName}.`,
+    })
+    setEditingApp(null)
+    setEditAppNewCertFile(null)
+    setEditAppNewNidFile(null)
+  }
+
+  const handleApproveApplication = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!approvingApp) return
+    setActionBanner(null)
+    setIsSubmitting(true)
+    const res = await approveDoctorApplication(approvingApp.id, Number(approveFee))
+    setIsSubmitting(false)
+    if (!res.success) {
+      setActionBanner({ type: 'error', text: res.error || 'Failed to approve doctor application.' })
+      return
+    }
+    setActionBanner({
+      type: 'success',
+      text: `${approvingApp.fullName} has been approved and added to Active Doctors.`,
+    })
+    setApprovingApp(null)
+  }
+
+  const handleRejectApplication = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!rejectingApp) return
+    setActionBanner(null)
+    setIsSubmitting(true)
+    const res = await rejectDoctorApplication(rejectingApp.id, rejectReason)
+    setIsSubmitting(false)
+    if (!res.success) {
+      setActionBanner({ type: 'error', text: res.error || 'Failed to reject doctor application.' })
+      return
+    }
+    setActionBanner({
+      type: 'success',
+      text: `${rejectingApp.fullName}'s registration request has been marked as rejected.`,
+    })
+    setRejectingApp(null)
+    setRejectReason('')
+  }
 
   // Filtered doctors
   const filteredDoctors = useMemo(() => {
@@ -141,6 +328,60 @@ export const AdminDoctors = () => {
         </button>
       </div>
 
+      {/* Tabs: Active Doctors vs Pending Requests */}
+      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '1rem' }}>
+        <button
+          type="button"
+          className={`btn ${activeTab === 'doctors' ? 'btn-primary' : 'btn-secondary'}`}
+          onClick={() => {
+            setActiveTab('doctors')
+            setActionBanner(null)
+          }}
+        >
+          Active Doctors ({doctors.length})
+        </button>
+        <button
+          type="button"
+          className={`btn ${activeTab === 'requests' ? 'btn-primary' : 'btn-secondary'}`}
+          onClick={() => {
+            setActiveTab('requests')
+            setActionBanner(null)
+          }}
+          style={{ gap: '8px' }}
+        >
+          <span>Pending Requests</span>
+          <span
+            style={{
+              padding: '1px 8px',
+              borderRadius: '9999px',
+              fontSize: '0.75rem',
+              fontWeight: 700,
+              backgroundColor: pendingApplicationsCount > 0 ? '#ef4444' : 'rgba(100,116,139,0.2)',
+              color: pendingApplicationsCount > 0 ? '#ffffff' : 'inherit',
+            }}
+          >
+            {pendingApplicationsCount}
+          </span>
+        </button>
+      </div>
+
+      {actionBanner && (
+        <div
+          role={actionBanner.type === 'error' ? 'alert' : 'status'}
+          style={{
+            padding: '12px 14px',
+            borderRadius: '10px',
+            marginBottom: '1rem',
+            fontSize: '0.88rem',
+            fontWeight: 500,
+            backgroundColor: actionBanner.type === 'error' ? '#fee2e2' : '#dcfce7',
+            color: actionBanner.type === 'error' ? '#991b1b' : '#166534',
+          }}
+        >
+          {actionBanner.text}
+        </div>
+      )}
+
       {/* Filter and Search */}
       <div className="dashboard-card" style={{ marginBottom: '1.5rem', padding: '1rem' }}>
         <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', alignItems: 'center' }}>
@@ -149,30 +390,315 @@ export const AdminDoctors = () => {
             <input
               type="text"
               className="search-input"
-              placeholder="Search doctor by name, BMDC number, or ID..."
+              placeholder={
+                activeTab === 'doctors'
+                  ? 'Search doctor by name, BMDC number, or ID...'
+                  : 'Search applicant by name, email, BMDC number, or specialty...'
+              }
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
             />
           </div>
 
-          <select
-            className="form-input"
-            value={selectedSpecialty}
-            onChange={(e) => setSelectedSpecialty(e.target.value)}
-            style={{ width: '220px' }}
-          >
-            <option value="all">All Specialties</option>
-            <option value="family">Family Medicine</option>
-            <option value="pediatrics">Pediatrics</option>
-            <option value="dermatology">Dermatology</option>
-            <option value="mental health">Mental Health</option>
-            <option value="cardiology">Cardiology</option>
-            <option value="neurology">Neurology</option>
-          </select>
+          {activeTab === 'doctors' ? (
+            <select
+              className="form-input"
+              value={selectedSpecialty}
+              onChange={(e) => setSelectedSpecialty(e.target.value)}
+              style={{ width: '220px' }}
+            >
+              <option value="all">All Specialties</option>
+              <option value="family">Family Medicine</option>
+              <option value="pediatrics">Pediatrics</option>
+              <option value="dermatology">Dermatology</option>
+              <option value="mental health">Mental Health</option>
+              <option value="cardiology">Cardiology</option>
+              <option value="neurology">Neurology</option>
+            </select>
+          ) : (
+            <select
+              className="form-input"
+              value={requestStatusFilter}
+              onChange={(e) =>
+                setRequestStatusFilter(
+                  e.target.value as
+                    | 'NEEDS_ACTION'
+                    | 'PENDING'
+                    | 'INFO_REQUESTED'
+                    | 'ALL'
+                    | 'APPROVED'
+                    | 'REJECTED'
+                )
+              }
+              style={{ width: '240px' }}
+            >
+              <option value="NEEDS_ACTION">Pending &amp; Info Requested</option>
+              <option value="PENDING">Pending Only</option>
+              <option value="INFO_REQUESTED">Info Requested</option>
+              <option value="ALL">All Requests</option>
+              <option value="APPROVED">Approved</option>
+              <option value="REJECTED">Rejected</option>
+            </select>
+          )}
         </div>
       </div>
 
-      {/* Doctor Table */}
+      {activeTab === 'requests' ? (
+        <div className="dashboard-card">
+          {filteredApplications.length === 0 ? (
+            <div style={{ padding: '2.5rem 1rem', textAlign: 'center', color: 'var(--color-text-muted)' }}>
+              <strong>No doctor registration requests found.</strong>
+              <p style={{ marginTop: '6px', fontSize: '0.85rem' }}>
+                New doctor signups from Web or Mobile will appear here automatically for BMDC verification.
+              </p>
+            </div>
+          ) : (
+            <div className="responsive-table-wrap">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Applicant</th>
+                    <th>Contact</th>
+                    <th>BMDC &amp; NID</th>
+                    <th>Specialty &amp; Documents</th>
+                    <th>Status &amp; Notes</th>
+                    <th style={{ textAlign: 'right' }}>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredApplications.map((app) => {
+                    const badgeStyle =
+                      app.status === 'PENDING'
+                        ? { backgroundColor: '#fef3c7', color: '#92400e' }
+                        : app.status === 'INFO_REQUESTED'
+                          ? { backgroundColor: '#e0f2fe', color: '#075985' }
+                          : app.status === 'APPROVED'
+                            ? { backgroundColor: '#dcfce7', color: '#166534' }
+                            : { backgroundColor: '#fee2e2', color: '#991b1b' }
+
+                    const statusLabel =
+                      app.status === 'INFO_REQUESTED' ? 'INFO REQUESTED' : app.status
+
+                    return (
+                      <tr key={app.id}>
+                        <td>
+                          <strong>{app.fullName}</strong>
+                          <div style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)' }}>
+                            {app.affiliation}
+                          </div>
+                          <div style={{ fontSize: '0.72rem', color: 'var(--color-text-muted)' }}>
+                            Submitted: {app.createdAt}
+                          </div>
+                        </td>
+                        <td>
+                          <div style={{ fontSize: '0.84rem' }}>{app.email}</div>
+                          {app.phone && (
+                            <div style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)' }}>
+                              {app.phone}
+                            </div>
+                          )}
+                        </td>
+                        <td>
+                          <div style={{ fontFamily: 'monospace', fontWeight: 600 }}>
+                            BMDC: {app.bmdcRegNumber}
+                          </div>
+                          <div
+                            style={{
+                              fontFamily: 'monospace',
+                              fontSize: '0.75rem',
+                              color: app.nidNumber ? 'var(--color-text-muted)' : '#b45309',
+                            }}
+                          >
+                            NID: {app.nidNumber || 'Not provided'}
+                          </div>
+                        </td>
+                        <td>
+                          <div style={{ fontWeight: 600 }}>{app.specialty}</div>
+                          <div style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)' }}>
+                            {app.degrees} • ৳{app.consultationFee}
+                          </div>
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', marginTop: '6px' }}>
+                            {app.documents.length > 0 ? (
+                              app.documents.map((doc) => (
+                                <button
+                                  key={doc.storagePath}
+                                  type="button"
+                                  className="btn btn-ghost"
+                                  disabled={openingDocPath === doc.storagePath}
+                                  onClick={() => void handleOpenCredentialDoc(doc)}
+                                  style={{
+                                    padding: '2px 7px',
+                                    fontSize: '0.72rem',
+                                    border: '1px solid var(--color-border)',
+                                    borderRadius: '6px',
+                                  }}
+                                  title={`${doc.fileName} (${doc.fileSize})`}
+                                >
+                                  <ExternalLinkIcon size={12} />
+                                  <span>{openingDocPath === doc.storagePath ? 'Opening...' : doc.label}</span>
+                                </button>
+                              ))
+                            ) : (
+                              <span style={{ fontSize: '0.72rem', color: '#b45309' }}>
+                                No documents uploaded
+                              </span>
+                            )}
+                          </div>
+                        </td>
+                        <td>
+                          <span
+                            style={{
+                              ...badgeStyle,
+                              padding: '3px 9px',
+                              borderRadius: '9999px',
+                              fontSize: '0.74rem',
+                              fontWeight: 600,
+                              display: 'inline-block',
+                            }}
+                          >
+                            {statusLabel}
+                          </span>
+                          {app.resubmittedAt && app.status === 'PENDING' && (
+                            <div style={{ fontSize: '0.72rem', color: '#0369a1', marginTop: '4px', fontWeight: 600 }}>
+                              Resubmitted {app.resubmittedAt}
+                            </div>
+                          )}
+                          {app.infoRequestMessage && (
+                            <div
+                              style={{
+                                fontSize: '0.74rem',
+                                color: '#075985',
+                                marginTop: '4px',
+                                maxWidth: '220px',
+                              }}
+                            >
+                              <strong>Info asked:</strong> {app.infoRequestMessage}
+                            </div>
+                          )}
+                          {app.applicantResponse && (
+                            <div
+                              style={{
+                                fontSize: '0.74rem',
+                                color: '#166534',
+                                marginTop: '4px',
+                                maxWidth: '220px',
+                              }}
+                            >
+                              <strong>Doctor reply:</strong> {app.applicantResponse}
+                            </div>
+                          )}
+                          {app.rejectionReason && (
+                            <div
+                              style={{
+                                fontSize: '0.74rem',
+                                color: '#991b1b',
+                                marginTop: '4px',
+                                maxWidth: '220px',
+                              }}
+                            >
+                              {app.rejectionReason}
+                            </div>
+                          )}
+                          {app.adminNotes && (
+                            <div
+                              style={{
+                                fontSize: '0.72rem',
+                                color: 'var(--color-text-muted)',
+                                marginTop: '4px',
+                                maxWidth: '220px',
+                              }}
+                            >
+                              <strong>Note:</strong> {app.adminNotes}
+                            </div>
+                          )}
+                        </td>
+                        <td style={{ textAlign: 'right' }}>
+                          {app.status !== 'APPROVED' ? (
+                            <div
+                              style={{
+                                display: 'inline-flex',
+                                flexWrap: 'wrap',
+                                justifyContent: 'flex-end',
+                                gap: '6px',
+                              }}
+                            >
+                              <button
+                                type="button"
+                                className="btn btn-primary"
+                                style={{ padding: '4px 10px', fontSize: '0.76rem' }}
+                                onClick={() => {
+                                  setApprovingApp(app)
+                                  setApproveFee(app.consultationFee || 800)
+                                  setActionBanner(null)
+                                }}
+                              >
+                                Approve
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-secondary"
+                                style={{
+                                  padding: '4px 10px',
+                                  fontSize: '0.76rem',
+                                  color: '#075985',
+                                  borderColor: '#7dd3fc',
+                                }}
+                                onClick={() => {
+                                  setRequestingInfoApp(app)
+                                  setInfoRequestText(app.infoRequestMessage || '')
+                                  setActionBanner(null)
+                                }}
+                              >
+                                Request Info
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-secondary"
+                                style={{ padding: '4px 9px', fontSize: '0.76rem' }}
+                                onClick={() => {
+                                  setEditingApp({ ...app })
+                                  setEditAppDocs([...app.documents])
+                                  setEditAppNewCertFile(null)
+                                  setEditAppNewNidFile(null)
+                                  setActionBanner(null)
+                                }}
+                              >
+                                <EditIcon size={13} />
+                                <span>Update</span>
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-secondary"
+                                style={{
+                                  padding: '4px 10px',
+                                  fontSize: '0.76rem',
+                                  color: '#991b1b',
+                                }}
+                                onClick={() => {
+                                  setRejectingApp(app)
+                                  setRejectReason('')
+                                  setActionBanner(null)
+                                }}
+                              >
+                                Reject
+                              </button>
+                            </div>
+                          ) : (
+                            <span style={{ fontSize: '0.78rem', color: 'var(--color-text-muted)' }}>
+                              {app.reviewedAt || 'Approved'}
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      ) : (
+      /* Doctor Table */
       <div className="dashboard-card">
         <div className="responsive-table-wrap">
           <table className="data-table">
@@ -293,6 +819,7 @@ export const AdminDoctors = () => {
           </table>
         </div>
       </div>
+      )}
 
       {/* MODAL 1: Add New Doctor */}
       {showAddModal && (
@@ -498,6 +1025,366 @@ export const AdminDoctors = () => {
                 </button>
                 <button type="submit" className="btn btn-primary">
                   Save Doctor Profile
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL 3: Approve Doctor Application */}
+      {approvingApp && (
+        <div className="modal-overlay" onClick={() => setApprovingApp(null)}>
+          <div className="modal-dialog" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h3 className="modal-title">Approve Doctor Request</h3>
+              <button type="button" className="btn btn-ghost" onClick={() => setApprovingApp(null)}>
+                <CloseIcon size={20} />
+              </button>
+            </div>
+            <form onSubmit={(e) => void handleApproveApplication(e)}>
+              <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+                <div style={{ fontSize: '0.9rem' }}>
+                  <strong>{approvingApp.fullName}</strong> ({approvingApp.email})
+                  <div style={{ fontSize: '0.8rem', color: 'var(--color-text-muted)', marginTop: '4px' }}>
+                    BMDC: <strong>{approvingApp.bmdcRegNumber}</strong> • {approvingApp.specialty} • {approvingApp.degrees}
+                  </div>
+                </div>
+                <div>
+                  <label className="form-label" style={{ fontWeight: 600 }}>
+                    Consultation Fee (BDT ৳):
+                  </label>
+                  <input
+                    type="number"
+                    min="200"
+                    max="10000"
+                    step="50"
+                    required
+                    className="form-input"
+                    value={approveFee}
+                    onChange={(e) => setApproveFee(Number(e.target.value))}
+                  />
+                </div>
+                <p style={{ fontSize: '0.8rem', color: 'var(--color-text-muted)', margin: 0 }}>
+                  Approving will activate the doctor account, verify their BMDC profile, create default consultation schedules, and allow them to sign in immediately.
+                </p>
+              </div>
+              <div className="modal-footer">
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => setApprovingApp(null)}
+                  disabled={isSubmitting}
+                >
+                  Cancel
+                </button>
+                <button type="submit" className="btn btn-primary" disabled={isSubmitting}>
+                  {isSubmitting ? 'Approving...' : 'Approve & Activate Doctor'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL 4: Reject Doctor Application */}
+      {rejectingApp && (
+        <div className="modal-overlay" onClick={() => setRejectingApp(null)}>
+          <div className="modal-dialog" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h3 className="modal-title">Reject Doctor Request</h3>
+              <button type="button" className="btn btn-ghost" onClick={() => setRejectingApp(null)}>
+                <CloseIcon size={20} />
+              </button>
+            </div>
+            <form onSubmit={(e) => void handleRejectApplication(e)}>
+              <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+                <div style={{ fontSize: '0.9rem' }}>
+                  Rejecting application for <strong>{rejectingApp.fullName}</strong> (BMDC: {rejectingApp.bmdcRegNumber})
+                </div>
+                <div>
+                  <label className="form-label" style={{ fontWeight: 600 }}>
+                    Reason for rejection (optional):
+                  </label>
+                  <textarea
+                    rows={3}
+                    className="form-input"
+                    placeholder="e.g. BMDC registration number could not be verified."
+                    value={rejectReason}
+                    onChange={(e) => setRejectReason(e.target.value)}
+                  />
+                </div>
+              </div>
+              <div className="modal-footer">
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => setRejectingApp(null)}
+                  disabled={isSubmitting}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="btn btn-primary"
+                  style={{ backgroundColor: '#dc2626', borderColor: '#dc2626' }}
+                  disabled={isSubmitting}
+                >
+                  {isSubmitting ? 'Rejecting...' : 'Confirm Rejection'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL 5: Request More Information from Doctor */}
+      {requestingInfoApp && (
+        <div className="modal-overlay" onClick={() => setRequestingInfoApp(null)}>
+          <div className="modal-dialog" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h3 className="modal-title">Request Additional Information</h3>
+              <button type="button" className="btn btn-ghost" onClick={() => setRequestingInfoApp(null)}>
+                <CloseIcon size={20} />
+              </button>
+            </div>
+            <form onSubmit={(e) => void handleRequestMoreInfo(e)}>
+              <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+                <div style={{ fontSize: '0.9rem' }}>
+                  Requesting more details from <strong>{requestingInfoApp.fullName}</strong> (BMDC:{' '}
+                  {requestingInfoApp.bmdcRegNumber})
+                </div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                  {INFO_REQUEST_PRESETS.map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      className="btn btn-ghost"
+                      style={{
+                        fontSize: '0.73rem',
+                        padding: '4px 8px',
+                        border: '1px solid var(--color-border)',
+                        borderRadius: '8px',
+                        textAlign: 'left',
+                      }}
+                      onClick={() =>
+                        setInfoRequestText((prev) => (prev.trim() ? `${prev.trim()}\n${preset}` : preset))
+                      }
+                    >
+                      + {preset}
+                    </button>
+                  ))}
+                </div>
+                <div>
+                  <label className="form-label" style={{ fontWeight: 600 }}>
+                    Message to Doctor (required):
+                  </label>
+                  <textarea
+                    rows={4}
+                    required
+                    className="form-input"
+                    placeholder="Specify which certification, NID copy, or details are missing..."
+                    value={infoRequestText}
+                    onChange={(e) => setInfoRequestText(e.target.value)}
+                  />
+                </div>
+                <p style={{ fontSize: '0.78rem', color: 'var(--color-text-muted)', margin: 0 }}>
+                  The application status will change to <strong>INFO REQUESTED</strong>. When the doctor signs in, they will see your message and can upload the requested documents and resubmit.
+                </p>
+              </div>
+              <div className="modal-footer">
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => setRequestingInfoApp(null)}
+                  disabled={isSubmitting}
+                >
+                  Cancel
+                </button>
+                <button type="submit" className="btn btn-primary" disabled={isSubmitting}>
+                  {isSubmitting ? 'Sending...' : 'Send Info Request'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL 6: Update Doctor Application Details & Documents */}
+      {editingApp && (
+        <div className="modal-overlay" onClick={() => setEditingApp(null)}>
+          <div className="modal-dialog modal-dialog-lg" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h3 className="modal-title">Update Application — {editingApp.fullName}</h3>
+              <button type="button" className="btn btn-ghost" onClick={() => setEditingApp(null)}>
+                <CloseIcon size={20} />
+              </button>
+            </div>
+            <form onSubmit={(e) => void handleUpdateApplication(e)}>
+              <div className="modal-body" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.85rem' }}>
+                <div>
+                  <label className="form-label" style={{ fontWeight: 600 }}>Full Name:</label>
+                  <input
+                    type="text"
+                    required
+                    className="form-input"
+                    value={editingApp.fullName}
+                    onChange={(e) => setEditingApp({ ...editingApp, fullName: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <label className="form-label" style={{ fontWeight: 600 }}>Phone:</label>
+                  <input
+                    type="tel"
+                    className="form-input"
+                    value={editingApp.phone}
+                    onChange={(e) => setEditingApp({ ...editingApp, phone: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <label className="form-label" style={{ fontWeight: 600 }}>BMDC Registration Number:</label>
+                  <input
+                    type="text"
+                    required
+                    className="form-input"
+                    value={editingApp.bmdcRegNumber}
+                    onChange={(e) => setEditingApp({ ...editingApp, bmdcRegNumber: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <label className="form-label" style={{ fontWeight: 600 }}>NID Number:</label>
+                  <input
+                    type="text"
+                    className="form-input"
+                    value={editingApp.nidNumber || ''}
+                    onChange={(e) => setEditingApp({ ...editingApp, nidNumber: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <label className="form-label" style={{ fontWeight: 600 }}>Specialty:</label>
+                  <input
+                    type="text"
+                    required
+                    className="form-input"
+                    value={editingApp.specialty}
+                    onChange={(e) => setEditingApp({ ...editingApp, specialty: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <label className="form-label" style={{ fontWeight: 600 }}>Degrees:</label>
+                  <input
+                    type="text"
+                    required
+                    className="form-input"
+                    value={editingApp.degrees}
+                    onChange={(e) => setEditingApp({ ...editingApp, degrees: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <label className="form-label" style={{ fontWeight: 600 }}>Affiliation:</label>
+                  <input
+                    type="text"
+                    className="form-input"
+                    value={editingApp.affiliation}
+                    onChange={(e) => setEditingApp({ ...editingApp, affiliation: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <label className="form-label" style={{ fontWeight: 600 }}>Consultation Fee (BDT ৳):</label>
+                  <input
+                    type="number"
+                    min="200"
+                    max="10000"
+                    step="50"
+                    required
+                    className="form-input"
+                    value={editingApp.consultationFee}
+                    onChange={(e) =>
+                      setEditingApp({ ...editingApp, consultationFee: Number(e.target.value) })
+                    }
+                  />
+                </div>
+                <div style={{ gridColumn: '1 / -1' }}>
+                  <label className="form-label" style={{ fontWeight: 600 }}>Admin Review Notes:</label>
+                  <textarea
+                    rows={2}
+                    className="form-input"
+                    placeholder="Internal verification notes..."
+                    value={editingApp.adminNotes || ''}
+                    onChange={(e) => setEditingApp({ ...editingApp, adminNotes: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <label className="form-label" style={{ fontWeight: 600 }}>
+                    Attach Verified BMDC Certificate (optional):
+                  </label>
+                  <input
+                    type="file"
+                    accept=".pdf,image/jpeg,image/png,image/webp"
+                    className="form-input"
+                    style={{ padding: '6px 8px' }}
+                    onChange={(e) => setEditAppNewCertFile(e.target.files?.[0] || null)}
+                  />
+                </div>
+                <div>
+                  <label className="form-label" style={{ fontWeight: 600 }}>
+                    Attach Verified NID Copy (optional):
+                  </label>
+                  <input
+                    type="file"
+                    accept=".pdf,image/jpeg,image/png,image/webp"
+                    className="form-input"
+                    style={{ padding: '6px 8px' }}
+                    onChange={(e) => setEditAppNewNidFile(e.target.files?.[0] || null)}
+                  />
+                </div>
+                {editAppDocs.length > 0 && (
+                  <div style={{ gridColumn: '1 / -1', fontSize: '0.8rem' }}>
+                    <strong>Attached Documents ({editAppDocs.length}):</strong>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginTop: '6px' }}>
+                      {editAppDocs.map((doc) => (
+                        <span
+                          key={doc.storagePath}
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '6px',
+                            padding: '3px 8px',
+                            borderRadius: '6px',
+                            border: '1px solid var(--color-border)',
+                          }}
+                        >
+                          <span>{doc.label}: {doc.fileName}</span>
+                          <button
+                            type="button"
+                            className="btn btn-ghost"
+                            style={{ padding: '0 4px', fontSize: '0.75rem', color: '#dc2626' }}
+                            onClick={() =>
+                              setEditAppDocs((prev) =>
+                                prev.filter((d) => d.storagePath !== doc.storagePath)
+                              )
+                            }
+                            title="Remove attachment reference"
+                          >
+                            ×
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+              <div className="modal-footer">
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => setEditingApp(null)}
+                  disabled={isSubmitting}
+                >
+                  Cancel
+                </button>
+                <button type="submit" className="btn btn-primary" disabled={isSubmitting}>
+                  {isSubmitting ? 'Saving...' : 'Save Application Changes'}
                 </button>
               </div>
             </form>
