@@ -25,6 +25,11 @@ import {
   getAppointmentPaymentDue,
   isAppointmentVisibleToPatient,
 } from '../../utils/paymentHold'
+import {
+  canPatientEnterCall,
+  getAppointmentEndMs,
+  withEffectiveAppointmentStatus,
+} from '../../utils/callEligibility'
 import type { Appointment } from '../../types/models'
 
 export const PatientDashboard = () => {
@@ -38,6 +43,10 @@ export const PatientDashboard = () => {
     dataLoading,
     refreshAllData,
     syncPatientsFromSupabase,
+    enterConsultationCall,
+    heartbeatConsultationCall,
+    leaveConsultationCall,
+    uploadCallScreenshot,
   } = useApp()
 
   useEffect(() => {
@@ -74,11 +83,13 @@ export const PatientDashboard = () => {
 
   const visiblePatientApts = useMemo(() => {
     if (!currentPatient) return []
-    return appointments.filter(
-      (a) =>
-        a.patientId === currentPatient.id &&
-        isAppointmentVisibleToPatient(a, transactions, nowMs)
-    )
+    return appointments
+      .filter(
+        (a) =>
+          a.patientId === currentPatient.id &&
+          isAppointmentVisibleToPatient(a, transactions, nowMs)
+      )
+      .map((a) => withEffectiveAppointmentStatus(a, nowMs))
   }, [appointments, currentPatient, transactions, nowMs])
 
   const pendingHoldItems = useMemo(() => {
@@ -137,14 +148,14 @@ export const PatientDashboard = () => {
       (a) => a.status === 'UPCOMING' || a.status === 'RESCHEDULED' || a.status === 'IN_PROGRESS'
     )
   const upcomingDue = upcomingApt ? getAppointmentPaymentDue(upcomingApt, transactions, nowMs) : null
-  const isOverviewJoinEligible = (() => {
-    if (!upcomingApt || upcomingApt.paymentStatus === 'PENDING') return false
-    if (upcomingApt.status === 'IN_PROGRESS') return true
-    const aptTime = new Date(`${upcomingApt.date}T${upcomingApt.time}:00+06:00`)
-    if (Number.isNaN(aptTime.getTime())) return false
-    const diffMinutes = (nowMs - aptTime.getTime()) / (1000 * 60)
-    return diffMinutes >= -10 && diffMinutes <= 30
-  })()
+  const isOverviewJoinEligible = upcomingApt ? canPatientEnterCall(upcomingApt, nowMs) : false
+  const upcomingEndMs = upcomingApt ? getAppointmentEndMs(upcomingApt) : null
+  const overviewWindowPassedWithoutDoctor = Boolean(
+    upcomingApt &&
+      upcomingApt.status !== 'IN_PROGRESS' &&
+      upcomingEndMs !== null &&
+      nowMs > upcomingEndMs
+  )
   const recentCompleted = patientApts.filter((a) => a.status === 'COMPLETED').slice(0, 3)
   const patientNotifs = notifications.slice(0, 4)
 
@@ -493,7 +504,16 @@ export const PatientDashboard = () => {
                     <button
                       type="button"
                       className="btn btn-primary btn-sm"
-                      onClick={() => setActiveCallingApt(upcomingApt)}
+                      onClick={async () => {
+                        if (enterConsultationCall) {
+                          const res = await enterConsultationCall(upcomingApt.id, 'patient')
+                          if (!res.success) {
+                            setPaymentActionError(res.error || 'Unable to join video consultation.')
+                            return
+                          }
+                        }
+                        setActiveCallingApt(upcomingApt)
+                      }}
                       style={{ flex: 1, justifyContent: 'center' }}
                     >
                       <VideoIcon size={15} />
@@ -508,14 +528,27 @@ export const PatientDashboard = () => {
                       </span>
                     </button>
                   ) : (
-                    <Link
-                      to="/patient/appointments"
-                      className="btn btn-primary"
+                    <button
+                      type="button"
+                      disabled
+                      className="btn btn-secondary btn-sm"
                       style={{ flex: 1, justifyContent: 'center', gap: '6px', fontSize: '0.85rem' }}
                     >
                       <VideoIcon size={16} />
-                      <span>{language === 'bn' ? 'ভিডিও কলে যুক্ত হোন' : 'Join Video Call'}</span>
-                    </Link>
+                      <span>
+                        {upcomingApt.callClosed
+                          ? language === 'bn'
+                            ? 'কল শেষ হয়েছে'
+                            : 'Call Ended'
+                          : overviewWindowPassedWithoutDoctor
+                          ? language === 'bn'
+                            ? 'ডাক্তার যোগ দেননি'
+                            : 'Doctor Not Joined'
+                          : language === 'bn'
+                          ? `শুরু ${upcomingApt.time}`
+                          : `Starts at ${upcomingApt.time}`}
+                      </span>
+                    </button>
                   )}
                   <Link
                     to="/patient/appointments"
@@ -681,7 +714,41 @@ export const PatientDashboard = () => {
           remoteDisplayName={activeCallingApt.doctorName}
           remoteSubtitle={activeCallingApt.doctorSpecialty}
           showChatDrawer={true}
-          onLeaveCall={() => setActiveCallingApt(null)}
+          doctorPresent={Boolean(activeCallingApt.doctorInCall)}
+          patientPresent={Boolean(activeCallingApt.patientInCall)}
+          callStartedAt={activeCallingApt.callStartedAt}
+          onCaptureScreenshot={
+            uploadCallScreenshot
+              ? async (payload) => {
+                  await uploadCallScreenshot({
+                    appointmentId: activeCallingApt.id,
+                    meetingRoomId: activeCallingApt.meetingRoomId,
+                    appointmentCustomId: activeCallingApt.customId,
+                    doctorName: activeCallingApt.doctorName,
+                    patientName: currentPatient.name,
+                    capturedByRole: 'patient',
+                    doctorPresent: payload.doctorPresent,
+                    patientPresent: payload.patientPresent,
+                    elapsedSeconds: payload.elapsedSeconds,
+                    captureSource: payload.captureSource,
+                    blob: payload.blob,
+                  })
+                }
+              : undefined
+          }
+          onHeartbeatCall={
+            heartbeatConsultationCall
+              ? () => void heartbeatConsultationCall(activeCallingApt.id, 'patient')
+              : undefined
+          }
+          onUnexpectedLeave={() => {
+            void leaveConsultationCall?.(activeCallingApt.id, 'patient')
+          }}
+          onLeaveCall={() => {
+            const closingId = activeCallingApt.id
+            setActiveCallingApt(null)
+            void leaveConsultationCall?.(closingId, 'patient')
+          }}
         />
       )}
 

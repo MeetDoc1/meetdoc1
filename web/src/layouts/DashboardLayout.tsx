@@ -107,6 +107,7 @@ export const DashboardLayout = () => {
     { to: '/admin/transactions', label: t.dashboard.financialLedger, icon: DollarSignIcon },
     { to: '/admin/reviews', label: t.dashboard.reviewsDisputes, icon: StarIcon },
     { to: '/admin/audit', label: t.dashboard.auditSessions, icon: ShieldCheckIcon },
+    { to: '/admin/records', label: t.dashboard.callRecords, icon: VideoIcon },
     { to: '/admin/reports', label: t.dashboard.analyticsReports, icon: ActivityIcon },
   ]
 

@@ -295,10 +295,12 @@ class _DoctorAppointmentsTabState extends State<DoctorAppointmentsTab> {
     final lang = widget.state.language;
     final doctorId = widget.state.currentDoctor.id;
 
+    final clinicNow = widget.state.clinicNow;
     final docAppointments = filterDoctorAppointments(
       widget.state.appointments,
       doctorId,
       statusFilter: _selectedStatusFilter,
+      clinicNowUtc: clinicNow,
     );
 
     return Column(
@@ -358,8 +360,12 @@ class _DoctorAppointmentsTabState extends State<DoctorAppointmentsTab> {
                   separatorBuilder: (_, _) => const SizedBox(height: 10),
                   itemBuilder: (context, idx) {
                     final apt = docAppointments[idx];
+                    final displayStatus = effectiveAppointmentStatus(
+                      apt,
+                      clinicNow,
+                    );
                     final isSelected = _selectedAppointmentIds.contains(apt.id);
-                    final isDelayEligible = isDelayEligibleStatus(apt.status);
+                    final isDelayEligible = isDelayEligibleStatus(displayStatus);
 
                     return Container(
                       padding: const EdgeInsets.all(12),
@@ -405,7 +411,7 @@ class _DoctorAppointmentsTabState extends State<DoctorAppointmentsTab> {
                                       ),
                                     ),
                                     StatusBadge(
-                                      status: apt.status,
+                                      status: displayStatus,
                                       language: lang,
                                     ),
                                   ],
@@ -439,7 +445,7 @@ class _DoctorAppointmentsTabState extends State<DoctorAppointmentsTab> {
                               ],
                             ),
                           ),
-                          if (apt.status == 'COMPLETED')
+                          if (displayStatus == 'COMPLETED')
                             IconButton(
                               tooltip: 'View Consultation Summary',
                               icon: const Icon(
@@ -450,6 +456,24 @@ class _DoctorAppointmentsTabState extends State<DoctorAppointmentsTab> {
                                 context,
                                 apt,
                                 lang,
+                              ),
+                            )
+                          else if (displayStatus == 'CANCELLED' ||
+                              displayStatus == 'NO_SHOW')
+                            IconButton(
+                              tooltip: 'View Past Medical Records',
+                              icon: const Icon(
+                                Icons.folder_shared_outlined,
+                                color: AppColors.primary,
+                                size: 20,
+                              ),
+                              onPressed: () => showPatientRecordsSheet(
+                                context,
+                                widget.state,
+                                patientId: apt.patientId,
+                                patientName: lang == 'bn'
+                                    ? apt.patientNameBn
+                                    : apt.patientName,
                               ),
                             )
                           else
@@ -487,23 +511,32 @@ class _DoctorAppointmentsTabState extends State<DoctorAppointmentsTab> {
                                         tapTargetSize:
                                             MaterialTapTargetSize.shrinkWrap,
                                       ),
-                                      onPressed: () => launchDoctorConsultation(
-                                        context,
-                                        widget.state,
-                                        apt,
-                                        forceImmediate: true,
-                                      ),
+                                      onPressed: canStart
+                                          ? () => launchDoctorConsultation(
+                                              context,
+                                              widget.state,
+                                              apt,
+                                            )
+                                          : null,
                                       child: Text(
-                                        lang == 'bn'
-                                            ? 'এখনই কনসাল্ট'
-                                            : 'Consult Now',
+                                        apt.callClosed
+                                            ? (lang == 'bn'
+                                                  ? 'কল শেষ'
+                                                  : 'Call Ended')
+                                            : canStart
+                                            ? (lang == 'bn'
+                                                  ? 'কল শুরু'
+                                                  : 'Start Call')
+                                            : 'Starts ${apt.time}',
                                         style: const TextStyle(fontSize: 11),
                                       ),
                                     ),
                                     IconButton(
                                       tooltip: canStart
                                           ? 'Start / Join Consultation'
-                                          : 'Available 10m before scheduled slot',
+                                          : apt.callClosed
+                                          ? 'Call ended after both exited'
+                                          : 'Starts at ${apt.time}',
                                       icon: Icon(
                                         Icons.video_call_rounded,
                                         color: canStart

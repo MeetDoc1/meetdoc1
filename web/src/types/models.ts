@@ -109,6 +109,13 @@ export interface Appointment {
   cancellationReason?: string
   rescheduledFromId?: string
   meetingRoomId: string
+  doctorInCall?: boolean
+  patientInCall?: boolean
+  doctorEverJoined?: boolean
+  patientEverJoined?: boolean
+  callClosed?: boolean
+  callLastHeartbeatAt?: string
+  callStartedAt?: string
   isDelayed?: boolean
   delayMinutes?: number
   delayReason?: string
@@ -232,6 +239,25 @@ export interface AuditLogItem {
   details?: Record<string, unknown> | null
   status: string
   timestamp: string
+}
+
+export interface CallScreenshotRecord {
+  id: string
+  appointmentId: string
+  meetingRoomId: string
+  appointmentCustomId?: string
+  doctorName: string
+  patientName: string
+  capturedByRole: 'doctor' | 'patient'
+  presentParticipants: string
+  doctorPresent: boolean
+  patientPresent: boolean
+  elapsedSeconds: number
+  storagePath: string
+  captureSource: string
+  capturedDate: string
+  capturedAt: string
+  expiresAt: string
 }
 
 export interface MedicalRecordItem {

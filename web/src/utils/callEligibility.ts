@@ -1,0 +1,127 @@
+import type { Appointment, AppointmentStatus } from '../types/models'
+
+/**
+ * Parses clinic appointment date & time (`YYYY-MM-DD`, `HH:mm`) in Asia/Dhaka (UTC+6).
+ */
+export function getAppointmentStartMs(
+  apt: Pick<Appointment, 'date' | 'time'>
+): number | null {
+  const dt = new Date(`${apt.date}T${apt.time}:00+06:00`)
+  const ms = dt.getTime()
+  return Number.isNaN(ms) ? null : ms
+}
+
+/**
+ * Computes scheduled slot end timestamp in Asia/Dhaka (UTC+6).
+ */
+export function getAppointmentEndMs(
+  apt: Pick<Appointment, 'date' | 'time' | 'durationMinutes'>
+): number | null {
+  const startMs = getAppointmentStartMs(apt)
+  if (startMs === null) return null
+  const durationMinutes = apt.durationMinutes > 0 ? apt.durationMinutes : 20
+  return startMs + durationMinutes * 60 * 1000
+}
+
+export function isActiveCallStatus(status: Appointment['status']): boolean {
+  return status === 'UPCOMING' || status === 'RESCHEDULED' || status === 'IN_PROGRESS'
+}
+
+export const STALE_CALL_HEARTBEAT_MS = 3 * 60 * 1000
+
+/**
+ * Reconciles stale client-side appointment statuses against clinic time (Asia/Dhaka):
+ * - Past IN_PROGRESS meetings where nobody is actively in the call, callClosed is true,
+ *   or the last active heartbeat is older than 3 minutes resolve to COMPLETED (or NO_SHOW if nobody ever joined).
+ * - Past UPCOMING / RESCHEDULED / PENDING appointments resolve to NO_SHOW.
+ */
+export function resolveEffectiveAppointmentStatus(
+  apt: Pick<
+    Appointment,
+    | 'status'
+    | 'date'
+    | 'time'
+    | 'durationMinutes'
+    | 'callClosed'
+    | 'doctorInCall'
+    | 'patientInCall'
+    | 'doctorEverJoined'
+    | 'patientEverJoined'
+    | 'callLastHeartbeatAt'
+  >,
+  nowMs: number = Date.now()
+): AppointmentStatus {
+  if (
+    apt.status === 'COMPLETED' ||
+    apt.status === 'CANCELLED' ||
+    apt.status === 'NO_SHOW'
+  ) {
+    return apt.status
+  }
+  const endMs = getAppointmentEndMs(apt)
+  if (endMs === null || nowMs <= endMs) {
+    return apt.status
+  }
+  if (apt.status === 'IN_PROGRESS') {
+    if (apt.callClosed || (!apt.doctorInCall && !apt.patientInCall)) {
+      return 'COMPLETED'
+    }
+    if (apt.callLastHeartbeatAt) {
+      const heartbeatMs = Date.parse(apt.callLastHeartbeatAt)
+      if (!Number.isNaN(heartbeatMs) && nowMs - heartbeatMs > STALE_CALL_HEARTBEAT_MS) {
+        return apt.doctorEverJoined === false && apt.patientEverJoined === false
+          ? 'NO_SHOW'
+          : 'COMPLETED'
+      }
+    }
+    return 'IN_PROGRESS'
+  }
+  return 'NO_SHOW'
+}
+
+export function withEffectiveAppointmentStatus(
+  apt: Appointment,
+  nowMs: number = Date.now()
+): Appointment {
+  const effectiveStatus = resolveEffectiveAppointmentStatus(apt, nowMs)
+  return effectiveStatus === apt.status ? apt : { ...apt, status: effectiveStatus }
+}
+
+/**
+ * Doctor may click to enter/start a video call only when the appointment start
+ * time has arrived, provided the call is not closed after both participants exited.
+ */
+export function canDoctorEnterCall(
+  apt: Appointment,
+  nowMs: number = Date.now()
+): boolean {
+  if (!isActiveCallStatus(apt.status)) return false
+  if (apt.callClosed) return false
+  const startMs = getAppointmentStartMs(apt)
+  if (startMs === null) return false
+  return nowMs >= startMs
+}
+
+/**
+ * Patient may click to enter a video call only when:
+ * - The appointment is paid and not closed after both participants exited.
+ * - The scheduled start time has arrived (no 10-minute early join window).
+ * - If scheduled end time has already passed and the doctor has not entered
+ *   (`status !== 'IN_PROGRESS'`), the patient cannot join.
+ * - While `IN_PROGRESS` and not `callClosed`, the patient can join/stay even
+ *   past scheduled end time until both exit.
+ */
+export function canPatientEnterCall(
+  apt: Appointment,
+  nowMs: number = Date.now()
+): boolean {
+  if (!isActiveCallStatus(apt.status)) return false
+  if (apt.paymentStatus === 'PENDING') return false
+  if (apt.callClosed) return false
+  const startMs = getAppointmentStartMs(apt)
+  const endMs = getAppointmentEndMs(apt)
+  if (startMs === null || endMs === null) return false
+  if (nowMs < startMs) return false
+  if (apt.status === 'IN_PROGRESS') return true
+  return nowMs <= endMs
+}

@@ -21,9 +21,8 @@ import {
 } from '../../lib/paymentGateway'
 import { useBkashPopupCheckout } from '../../hooks/useBkashPopupCheckout'
 import { BkashPopupCheckoutModal } from './BkashPopupCheckoutModal'
+import { BkashSandboxHelper } from './BkashSandboxHelper'
 import { formatTime12Hour } from '../../utils/scheduleUtils'
-
-const SANDBOX_TEST_WALLETS = ['01929918378'] as const
 
 interface BookingPaymentModalProps {
   doctor: Doctor
@@ -46,7 +45,7 @@ export const BookingPaymentModal: React.FC<BookingPaymentModalProps> = ({
   const [reason, setReason] = useState('')
   const [selectedSymptoms, setSelectedSymptoms] = useState<string[]>([])
   const [paymentMethod, setPaymentMethod] = useState<'bKash' | 'Nagad' | 'Visa/Mastercard'>('bKash')
-  const [phoneNumber, setPhoneNumber] = useState(currentPatient?.phone || '')
+  const [phoneNumber, setPhoneNumber] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [handoffState, setHandoffState] = useState<'idle' | 'reserving' | 'redirecting'>('idle')
@@ -203,8 +202,8 @@ export const BookingPaymentModal: React.FC<BookingPaymentModalProps> = ({
               </h3>
               <span style={{ fontSize: '0.78rem', color: 'var(--color-text-muted)' }}>
                 {language === 'bn'
-                  ? 'অনলাইন এইচডি ভিডিও কনসালটেশন • ২০ মিনিট'
-                  : 'HD Telehealth Consultation • 20 min session'}
+                  ? 'অনলাইন ভিডিও কনসালটেশন • ২০ মিনিট'
+                  : '20 min • HD Video Consultation'}
               </span>
             </div>
           </div>
@@ -213,9 +212,9 @@ export const BookingPaymentModal: React.FC<BookingPaymentModalProps> = ({
             <div className="checkout-header-steps" aria-hidden="true">
               <span className="is-current">1. Details</span>
               <span>→</span>
-              <span>2. bKash</span>
+              <span>2. Pay</span>
               <span>→</span>
-              <span>3. Pass</span>
+              <span>3. Confirmed</span>
             </div>
             {handoffState !== 'redirecting' && (
               <button
@@ -304,13 +303,13 @@ export const BookingPaymentModal: React.FC<BookingPaymentModalProps> = ({
                     </label>
                     <textarea
                       id="checkout-visit-reason"
-                      rows={3}
+                      rows={2}
                       required
                       className="form-input"
                       placeholder={
                         language === 'bn'
-                          ? 'আপনার প্রধান লক্ষণ বা স্বাস্থ্য সমস্যা সংক্ষেপে লিখুন...'
-                          : 'Describe your main symptoms or health concern...'
+                          ? 'সংক্ষেপে আপনার লক্ষণ লিখুন...'
+                          : 'Briefly describe your symptoms...'
                       }
                       value={reason}
                       onChange={(e) => setReason(e.target.value)}
@@ -322,7 +321,7 @@ export const BookingPaymentModal: React.FC<BookingPaymentModalProps> = ({
                       className="form-label"
                       style={{ fontWeight: 700, fontSize: '0.84rem', display: 'block', marginBottom: '6px' }}
                     >
-                      {language === 'bn' ? 'সাধারণ লক্ষণ (ঐচ্ছিক)' : 'Common Symptoms (Optional)'}
+                      {language === 'bn' ? 'লক্ষণ (ঐচ্ছিক)' : 'Symptoms (Optional)'}
                     </span>
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
                       {commonSymptoms.map((sym) => {
@@ -360,36 +359,12 @@ export const BookingPaymentModal: React.FC<BookingPaymentModalProps> = ({
                       id="checkout-wallet-phone"
                       type="tel"
                       className="form-input"
-                      placeholder="01XXXXXXXXX"
+                      placeholder={paymentMethod === 'bKash' ? 'Enter bKash number (01XXXXXXXXX)' : '01XXXXXXXXX'}
                       value={phoneNumber}
                       onChange={(e) => setPhoneNumber(e.target.value)}
                     />
                     {isBkashReady && bkashStatus.mode === 'sandbox' && (
-                      <div
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          flexWrap: 'wrap',
-                          gap: '5px',
-                          marginTop: '8px',
-                          fontSize: '0.71rem',
-                          color: 'var(--color-text-muted)',
-                        }}
-                      >
-                        <span style={{ fontWeight: 700 }}>Sandbox:</span>
-                        {SANDBOX_TEST_WALLETS.map((wallet) => (
-                          <button
-                            key={wallet}
-                            type="button"
-                            className={`bkash-sandbox-chip ${phoneNumber.trim() === wallet ? 'is-selected' : ''}`}
-                            onClick={() => setPhoneNumber(wallet)}
-                            title="Tap to fill official bKash sandbox test wallet"
-                          >
-                            {wallet}
-                          </button>
-                        ))}
-                        <span>OTP 123456 · PIN 12121</span>
-                      </div>
+                      <BkashSandboxHelper language={language} />
                     )}
                   </div>
                 </div>
@@ -523,42 +498,49 @@ export const BookingPaymentModal: React.FC<BookingPaymentModalProps> = ({
 
                   {/* Compact Gateway Status Pill */}
                   {isBkashReady ? (
-                    <div className="bkash-status-banner" style={{ padding: '10px 12px', gap: '4px' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}>
-                        <strong style={{ fontSize: '0.78rem' }}>bKash Tokenized Checkout</strong>
-                        <span className="bkash-mode-pill" style={{ padding: '2px 8px', fontSize: '0.67rem' }}>
-                          {bkashStatus.mode === 'live' ? 'Live' : 'Sandbox'}
-                        </span>
-                      </div>
-                      <span style={{ fontSize: '0.74rem', lineHeight: 1.4, opacity: 0.92 }}>
-                        {language === 'bn'
-                          ? 'অফিশিয়াল বিকাশ পেজে অনুমোদনের সাথে সাথেই আপনার অ্যাপয়েন্টমেন্ট PAID হবে।'
-                          : 'Authorizes on the official bKash gateway and marks your booking PAID immediately.'}
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: '8px',
+                        padding: '8px 11px',
+                        borderRadius: '10px',
+                        background: 'rgba(226, 19, 110, 0.06)',
+                        border: '1px solid rgba(226, 19, 110, 0.22)',
+                        fontSize: '0.74rem',
+                        fontWeight: 600,
+                        color: 'var(--color-text-body)',
+                      }}
+                    >
+                      <span>{language === 'bn' ? 'তাৎক্ষণিক ভেরিফিকেশন' : 'Instant verification'}</span>
+                      <span className="bkash-mode-pill" style={{ padding: '2px 8px', fontSize: '0.67rem' }}>
+                        {bkashStatus.mode === 'live' ? 'Live' : 'Sandbox'}
                       </span>
                     </div>
                   ) : (
                     !isPaymentGatewayConfigured && (
                       <div
                         style={{
-                          padding: '9px 11px',
+                          padding: '8px 11px',
                           borderRadius: '10px',
                           background: 'var(--color-bg-card)',
                           border: '1px solid var(--color-border)',
-                          fontSize: '0.75rem',
-                          color: 'var(--color-text-body)',
+                          fontSize: '0.74rem',
+                          color: 'var(--color-text-muted)',
                           display: 'flex',
-                          alignItems: 'flex-start',
+                          alignItems: 'center',
                           gap: '7px',
                         }}
                       >
                         <AlertCircleIcon
-                          size={15}
-                          style={{ flexShrink: 0, marginTop: '1px', color: 'var(--color-amber)' }}
+                          size={14}
+                          style={{ flexShrink: 0, color: 'var(--color-amber)' }}
                         />
                         <span>
                           {paymentMethod === 'bKash'
-                            ? 'Gateway offline — confirming reserves your slot with PENDING payment.'
-                            : `${paymentMethod} reserves your slot as PENDING. Switch to bKash for instant online checkout.`}
+                            ? 'Gateway offline — slot held 30m.'
+                            : 'Reserves slot as PENDING.'}
                         </span>
                       </div>
                     )
@@ -572,9 +554,7 @@ export const BookingPaymentModal: React.FC<BookingPaymentModalProps> = ({
               <div className="checkout-footer-trust">
                 <ShieldCheckIcon size={15} className="text-teal" />
                 <span>
-                  {language === 'bn'
-                    ? 'এনক্রিপ্টেড বিকাশ পপ-আপ ও ৩০ মিনিট স্লট সুরক্ষা'
-                    : 'bKash Popup Checkout • 30-min payment hold guarantee'}
+                  {language === 'bn' ? '৩০ মিনিট স্লট সুরক্ষা' : '30-min slot hold'}
                 </span>
               </div>
 

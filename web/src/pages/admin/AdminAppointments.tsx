@@ -6,6 +6,7 @@ import {
 import { StatusBadge } from '../../components/common/StatusBadge'
 import { useApp } from '../../context/AppContext'
 import { formatDisplayId } from '../../utils/displayId'
+import { withEffectiveAppointmentStatus } from '../../utils/callEligibility'
 import { matchDoctorSpecialty, resolveSpecialtyOptions } from '../../constants/specialties'
 import type { Appointment } from '../../types/models'
 
@@ -19,8 +20,13 @@ export const AdminAppointments = () => {
   const [selectedSpecialty, setSelectedSpecialty] = useState<string>('all')
   const [selectedAppointment, setSelectedAppointment] = useState<Appointment | null>(null)
 
+  const effectiveAppointments = useMemo(
+    () => appointments.map((apt) => withEffectiveAppointmentStatus(apt)),
+    [appointments]
+  )
+
   const filtered = useMemo(() => {
-    return appointments.filter((apt) => {
+    return effectiveAppointments.filter((apt) => {
       if (selectedStatus !== 'all' && apt.status !== selectedStatus) return false
       if (selectedDoctorId !== 'all' && apt.doctorId !== selectedDoctorId) return false
       if (selectedSpecialty !== 'all' && !matchDoctorSpecialty(apt.doctorSpecialty, selectedSpecialty)) return false
@@ -39,7 +45,7 @@ export const AdminAppointments = () => {
       }
       return true
     })
-  }, [appointments, selectedStatus, selectedDoctorId, selectedSpecialty, searchTerm])
+  }, [effectiveAppointments, selectedStatus, selectedDoctorId, selectedSpecialty, searchTerm])
 
   return (
     <div>
@@ -76,6 +82,7 @@ export const AdminAppointments = () => {
           >
             <option value="all">All Statuses</option>
             <option value="UPCOMING">Upcoming</option>
+            <option value="IN_PROGRESS">In Progress</option>
             <option value="COMPLETED">Completed</option>
             <option value="CANCELLED">Cancelled</option>
             <option value="RESCHEDULED">Rescheduled</option>

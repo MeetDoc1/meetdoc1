@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import '../../../state/app_state.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/localization/app_translations.dart';
+import '../../../utils/appointment_filters.dart';
+import 'admin_call_records_screen.dart';
 
 class AdminDashboardTab extends StatelessWidget {
   final AppState state;
@@ -17,12 +19,19 @@ class AdminDashboardTab extends StatelessWidget {
   Widget build(BuildContext context) {
     final lang = state.language;
 
+    final clinicNow = state.clinicNow;
     final totalPatients = state.patients.length;
     final verifiedDoctors = state.doctors.where((d) => d.isVerified).length;
     final totalApts = state.appointments.length;
-    final completedApts = state.appointments.where((a) => a.status == 'COMPLETED').length;
-    final cancelledApts = state.appointments.where((a) => a.status == 'CANCELLED').length;
-    final noShowApts = state.appointments.where((a) => a.status == 'NO_SHOW').length;
+    final completedApts = state.appointments
+        .where((a) => effectiveAppointmentStatus(a, clinicNow) == 'COMPLETED')
+        .length;
+    final cancelledApts = state.appointments
+        .where((a) => effectiveAppointmentStatus(a, clinicNow) == 'CANCELLED')
+        .length;
+    final noShowApts = state.appointments
+        .where((a) => effectiveAppointmentStatus(a, clinicNow) == 'NO_SHOW')
+        .length;
 
     int grossVolume = 0;
     int platformRevenue = 0;
@@ -214,6 +223,21 @@ class AdminDashboardTab extends StatelessWidget {
                   icon: const Icon(Icons.account_balance_wallet_rounded, size: 16),
                   label: const Text('Ledger'),
                   onPressed: () => onTabChange(3),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: FilledButton.tonalIcon(
+                  icon: const Icon(Icons.photo_camera_back_rounded, size: 16),
+                  label: const Text('Records'),
+                  onPressed: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => AdminCallRecordsScreen(state: state),
+                      ),
+                    );
+                  },
                 ),
               ),
             ],

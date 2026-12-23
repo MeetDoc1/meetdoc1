@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
 import { formatDisplayId, isUuid } from '../utils/displayId'
 import { AdminAppointments } from '../pages/admin/AdminAppointments'
 import { AdminReviews } from '../pages/admin/AdminReviews'
@@ -149,11 +150,11 @@ describe('formatDisplayId & UI custom ID rendering', () => {
 
   it('displays real Supabase codes instead of raw UUIDs across Admin pages', () => {
     render(
-      <>
+      <MemoryRouter>
         <AdminAppointments />
         <AdminReviews />
         <AdminAudit />
-      </>
+      </MemoryRouter>
     )
 
     expect(screen.getAllByText('APT-8401').length).toBeGreaterThanOrEqual(2)

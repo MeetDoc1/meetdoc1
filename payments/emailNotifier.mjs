@@ -17,7 +17,7 @@ export function getEmailConfig(env = process.env) {
   const resendApiKey = cleanEnv(env.RESEND_API_KEY)
   const brevoApiKey = cleanEnv(env.BREVO_API_KEY)
   const fromEmail = cleanEnv(env.EMAIL_FROM) || 'MeetDoc Administration <onboarding@resend.dev>'
-  const publicAppUrl = (cleanEnv(env.PUBLIC_APP_URL) || 'https://meetdoc-live.vercel.app').replace(/\/+$/, '')
+  const publicAppUrl = (cleanEnv(env.PUBLIC_APP_URL) || 'https://meetdoc.websy.bd').replace(/\/+$/, '')
 
   return {
     resendApiKey,
@@ -98,7 +98,7 @@ export function buildDoctorDecisionEmail({
   const safeName = escapeHtml(doctorName || 'Doctor')
   const safeBmdc = escapeHtml(bmdcRegNumber || '')
   const safeMsg = escapeHtml(message || '')
-  const safeBaseUrl = String(appUrl || 'https://meetdoc-live.vercel.app').replace(/\/+$/, '')
+  const safeBaseUrl = String(appUrl || 'https://meetdoc.websy.bd').replace(/\/+$/, '')
 
   if (decision === 'APPROVED') {
     const ctaUrl = `${safeBaseUrl}/login?role=doctor`
@@ -209,7 +209,7 @@ export async function sendTransactionalEmail(
       sent: false,
       configured: false,
       provider: null,
-      reason: 'RESEND_API_KEY (or BREVO_API_KEY) is not configured in Vercel Environment Variables yet; in-app notification was sent.',
+      reason: 'RESEND_API_KEY (or BREVO_API_KEY) is not configured in Hostnin environment variables yet; in-app notification was sent.',
     }
   }
 

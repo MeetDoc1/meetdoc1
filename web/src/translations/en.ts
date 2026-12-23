@@ -520,6 +520,7 @@ export const en: TranslationSchema = {
     financialLedger: 'Financial Ledger',
     reviewsDisputes: 'Reviews & Disputes',
     auditSessions: 'Active Sessions & Audit',
+    callRecords: 'Call Records',
     analyticsReports: 'Analytics & Reports',
     rolePatient: 'Patient',
     roleDoctor: 'Doctor',
