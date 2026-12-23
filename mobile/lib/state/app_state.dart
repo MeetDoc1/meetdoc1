@@ -1,74 +1,258 @@
+import 'dart:async';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import '../models/models.dart';
-import '../data/mock_data.dart';
+import '../utils/schedule_utils.dart';
+import '../core/supabase/supabase_config.dart';
+
+class ActionResult {
+  final bool success;
+  final String? error;
+  final String? message;
+  final String? recordId;
+
+  const ActionResult({
+    required this.success,
+    this.error,
+    this.message,
+    this.recordId,
+  });
+}
 
 class AppState extends ChangeNotifier {
-  String _currentRole = 'patient'; // 'patient' | 'doctor' | 'admin'
-  String _language = 'en'; // 'en' | 'bn'
-  ThemeMode _themeMode = ThemeMode.light;
+  static const List<String> _weekdaysOrdered = [
+    'Monday',
+    'Tuesday',
+    'Wednesday',
+    'Thursday',
+    'Friday',
+    'Saturday',
+    'Sunday',
+  ];
 
-  // Demo Clock for 10-minute Join Call testing
-  // Default simulated clock matches the first upcoming appointment (Tomorrow 10:00 AM)
+  String _currentRole = 'patient';
+  String _language = 'en';
+  ThemeMode _themeMode = ThemeMode.light;
   late DateTime _demoClock;
 
-  late PatientProfile _currentPatient;
-  late Doctor _currentDoctor;
+  // Auth & Sync state
+  Session? _session;
+  String? _authUserId;
+  String? _authFullName;
+  String? _authFullNameBn;
+  String? _authEmail;
+  String? _authAvatarUrl;
+  String _authAccountStatus = 'active';
+  bool _isLoading = false;
+  String? _errorMessage;
 
+  RealtimeChannel? _syncChannel;
+  StreamSubscription<AuthState>? _authSub;
+
+  // Live Supabase collections (all 14 tables)
+  List<Map<String, dynamic>> _specialties = [];
   List<Doctor> _doctors = [];
   List<PatientProfile> _patients = [];
   List<Appointment> _appointments = [];
   final Map<String, List<DoctorScheduleDay>> _doctorSchedules = {};
+  final Map<String, Map<String, Set<String>>> _remoteBookedSlots = {};
   List<BlackoutDate> _blackoutDates = [];
   List<Transaction> _transactions = [];
   List<NotificationItem> _notifications = [];
   List<ReviewItem> _reviews = [];
   List<DisputeItem> _disputes = [];
   List<AuditSession> _auditSessions = [];
+  List<AuditLogItem> _auditLogs = [];
   List<MedicalRecordItem> _medicalRecords = [];
 
   AppState() {
-    _initData();
+    final tomorrow = SupabaseConfig.clinicNow().add(const Duration(days: 1));
+    _demoClock = DateTime(tomorrow.year, tomorrow.month, tomorrow.day, 10, 0);
+    _initSupabase();
   }
 
-  void _initData() {
-    final tomorrow = DateTime.now().add(const Duration(days: 1));
-    _demoClock = DateTime(tomorrow.year, tomorrow.month, tomorrow.day, 10, 0);
+  void _initSupabase() {
+    if (!SupabaseConfig.isConfigured) {
+      _errorMessage =
+          'Supabase is not configured. Launch with --dart-define=SUPABASE_URL=... --dart-define=SUPABASE_ANON_KEY=...';
+      return;
+    }
 
-    _doctors = List.from(initialDoctors);
-    _patients = List.from(initialPatients);
-    _appointments = List.from(initialAppointments);
-    _blackoutDates = List.from(initialBlackoutDates);
-    _transactions = List.from(initialTransactions);
-    _notifications = List.from(initialNotifications);
-    _reviews = List.from(initialReviews);
-    _disputes = List.from(initialDisputes);
-    _auditSessions = List.from(initialAuditSessions);
-    _medicalRecords = List.from(initialMedicalRecords);
+    try {
+      final client = SupabaseConfig.client;
+      _session = client.auth.currentSession;
+      _bootstrapSession(_session);
 
-    _currentPatient = _patients.first;
-    _currentDoctor = _doctors.first;
-
-    for (final doc in _doctors) {
-      _doctorSchedules[doc.id] = defaultSchedule
-          .map((s) => DoctorScheduleDay(
-                day: s.day,
-                isAvailable: s.isAvailable,
-                startTime: s.startTime,
-                endTime: s.endTime,
-                slotDurationMinutes: s.slotDurationMinutes,
-              ))
-          .toList();
+      _authSub = client.auth.onAuthStateChange.listen((data) {
+        _session = data.session;
+        _bootstrapSession(_session);
+      });
+    } catch (e) {
+      _errorMessage = 'Supabase client unavailable: $e';
+      debugPrint('[Supabase Mobile] Init error: $e');
     }
   }
 
-  // Getters
+  Future<void> _bootstrapSession(Session? activeSession) async {
+    _unsubscribeRealtime();
+    if (activeSession?.user == null) {
+      _authUserId = null;
+      _authFullName = null;
+      _authFullNameBn = null;
+      _authEmail = null;
+      _authAvatarUrl = null;
+      _currentRole = 'patient';
+      _clearPrivateData();
+      await loadPublicDirectory();
+      notifyListeners();
+      return;
+    }
+
+    final loaded = await _loadAuthenticatedProfile(activeSession!.user.id);
+    if (loaded) {
+      await refreshAllData();
+      _subscribeRealtime();
+    }
+    notifyListeners();
+  }
+
+  Future<bool> _loadAuthenticatedProfile(String userId) async {
+    try {
+      final profile = await SupabaseConfig.client
+          .from('profiles')
+          .select('*')
+          .eq('id', userId)
+          .maybeSingle();
+
+      if (profile == null) {
+        _errorMessage = 'No matching profile found in public.profiles.';
+        return false;
+      }
+
+      _authUserId = profile['id']?.toString();
+      _authFullName = profile['full_name']?.toString() ?? '';
+      _authFullNameBn = profile['full_name_bn']?.toString() ?? _authFullName;
+      _authEmail = profile['email']?.toString() ?? '';
+      _authAvatarUrl = profile['avatar_url']?.toString();
+      _currentRole = profile['role']?.toString() ?? 'patient';
+      _authAccountStatus = profile['account_status']?.toString() ?? 'active';
+      final prefLang = profile['preferred_language']?.toString();
+      if (prefLang == 'en' || prefLang == 'bn') {
+        _language = prefLang!;
+      }
+      _errorMessage = null;
+      return true;
+    } catch (e) {
+      _errorMessage = 'Failed to load profile: $e';
+      debugPrint('[Supabase Mobile] Profile fetch error: $e');
+      return false;
+    }
+  }
+
+  void _clearPrivateData() {
+    _patients = [];
+    _appointments = [];
+    _transactions = [];
+    _notifications = [];
+    _disputes = [];
+    _auditSessions = [];
+    _auditLogs = [];
+    _medicalRecords = [];
+  }
+
+  void _unsubscribeRealtime() {
+    if (_syncChannel != null) {
+      try {
+        SupabaseConfig.client.removeChannel(_syncChannel!);
+      } catch (_) {}
+      _syncChannel = null;
+    }
+  }
+
+  void _subscribeRealtime() {
+    if (!SupabaseConfig.isConfigured || _authUserId == null) return;
+    try {
+      _syncChannel = SupabaseConfig.client
+          .channel('mobile-live-$_authUserId')
+          .onPostgresChanges(
+            event: PostgresChangeEvent.all,
+            schema: 'public',
+            table: 'appointments',
+            callback: (_) => refreshAllData(),
+          )
+          .onPostgresChanges(
+            event: PostgresChangeEvent.all,
+            schema: 'public',
+            table: 'doctor_schedules',
+            callback: (_) => refreshAllData(),
+          )
+          .onPostgresChanges(
+            event: PostgresChangeEvent.all,
+            schema: 'public',
+            table: 'blackout_dates',
+            callback: (_) => refreshAllData(),
+          )
+          .onPostgresChanges(
+            event: PostgresChangeEvent.all,
+            schema: 'public',
+            table: 'medical_records',
+            callback: (_) => refreshAllData(),
+          )
+          .onPostgresChanges(
+            event: PostgresChangeEvent.all,
+            schema: 'public',
+            table: 'payments_and_refunds',
+            callback: (_) => refreshAllData(),
+          )
+          .onPostgresChanges(
+            event: PostgresChangeEvent.all,
+            schema: 'public',
+            table: 'reviews',
+            callback: (_) => refreshAllData(),
+          )
+          .onPostgresChanges(
+            event: PostgresChangeEvent.all,
+            schema: 'public',
+            table: 'disputes',
+            callback: (_) => refreshAllData(),
+          )
+          .onPostgresChanges(
+            event: PostgresChangeEvent.all,
+            schema: 'public',
+            table: 'notifications',
+            callback: (_) => refreshAllData(),
+          )
+          .subscribe();
+    } catch (e) {
+      debugPrint('[Supabase Mobile] Realtime notice: $e');
+    }
+  }
+
+  @override
+  void dispose() {
+    _unsubscribeRealtime();
+    _authSub?.cancel();
+    super.dispose();
+  }
+
+  // --- Getters ---
+  bool get isSupabaseConfigured => SupabaseConfig.isConfigured;
+  bool get isAuthenticated => _session != null && _authUserId != null;
+  bool get isLoading => _isLoading;
+  String? get errorMessage => _errorMessage;
+  String? get authUserId => _authUserId;
+  String? get authEmail => _authEmail;
+  String? get authFullName => _authFullName;
+  String? get authAvatarUrl => _authAvatarUrl;
+  String get authAccountStatus => _authAccountStatus;
+
   String get currentRole => _currentRole;
   String get language => _language;
   ThemeMode get themeMode => _themeMode;
   DateTime get demoClock => _demoClock;
-  PatientProfile get currentPatient => _currentPatient;
-  Doctor get currentDoctor => _currentDoctor;
 
+  List<Map<String, dynamic>> get specialties => _specialties;
   List<Doctor> get doctors => _doctors;
   List<PatientProfile> get patients => _patients;
   List<Appointment> get appointments => _appointments;
@@ -78,15 +262,78 @@ class AppState extends ChangeNotifier {
   List<ReviewItem> get reviews => _reviews;
   List<DisputeItem> get disputes => _disputes;
   List<AuditSession> get auditSessions => _auditSessions;
+  List<AuditLogItem> get auditLogs => _auditLogs;
   List<MedicalRecordItem> get medicalRecords => _medicalRecords;
 
-  int get unreadNotificationCount =>
-      _notifications.where((n) => n.recipientRole == _currentRole && !n.read).length;
+  PatientProfile get currentPatient {
+    if (_authUserId != null) {
+      for (final p in _patients) {
+        if (p.userId == _authUserId) return p;
+      }
+    }
+    if (_patients.isNotEmpty) return _patients.first;
+    return PatientProfile(
+      id: '',
+      userId: _authUserId,
+      name: _authFullName ?? 'Patient',
+      nameBn: _authFullNameBn ?? 'রোগী',
+      email: _authEmail ?? '',
+      phone: '',
+      age: 0,
+      gender: 'other',
+      bloodGroup: '',
+      address: '',
+      preferredLanguage: _language,
+      emergencyContact: EmergencyContact(name: '', relationship: '', phone: ''),
+      allergies: [],
+      chronicConditions: [],
+      joinedDate: '',
+    );
+  }
 
-  // Settings & Toggles
+  Doctor get currentDoctor {
+    if (_authUserId != null) {
+      for (final d in _doctors) {
+        if (d.userId == _authUserId) return d;
+      }
+    }
+    if (_doctors.isNotEmpty) return _doctors.first;
+    return Doctor(
+      id: '',
+      userId: _authUserId,
+      name: _authFullName ?? 'Doctor',
+      nameBn: _authFullNameBn ?? 'চিকিৎসক',
+      degrees: '',
+      specialty: '',
+      specialtyBn: '',
+      experienceYears: 0,
+      affiliation: '',
+      affiliationBn: '',
+      rating: 5.0,
+      reviewCount: 0,
+      languages: const ['English', 'Bengali'],
+      languagesBn: const ['ইংরেজি', 'বাংলা'],
+      consultationFee: 0,
+      nextAvailable: '',
+      nextAvailableBn: '',
+      gender: 'male',
+      bmdcRegNumber: '',
+      email: _authEmail ?? '',
+      phone: '',
+      about: '',
+      aboutBn: '',
+    );
+  }
+
+  int get unreadNotificationCount => _notifications.where((n) => !n.read).length;
+
+  // --- UI Settings ---
   void setRole(String role) {
-    _currentRole = role;
-    notifyListeners();
+    // Role is strictly governed by Supabase profiles.role when authenticated
+    if (!isAuthenticated) {
+      _currentRole = role;
+      notifyListeners();
+    }
   }
 
   void toggleLanguage() {
@@ -109,482 +356,1080 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  void resetAllData() {
-    _initData();
+  String t(String key) => key;
+
+  // --- Auth Actions ---
+  Future<ActionResult> signIn(String email, String password) async {
+    if (!SupabaseConfig.isConfigured) {
+      return const ActionResult(
+        success: false,
+        error:
+            'Supabase is not configured. Pass --dart-define=SUPABASE_URL=... --dart-define=SUPABASE_ANON_KEY=...',
+      );
+    }
+    try {
+      _isLoading = true;
+      _errorMessage = null;
+      notifyListeners();
+
+      final res = await SupabaseConfig.client.auth.signInWithPassword(
+        email: email.trim(),
+        password: password,
+      );
+      if (res.session == null || res.user == null) {
+        _isLoading = false;
+        notifyListeners();
+        return const ActionResult(success: false, error: 'Invalid credentials.');
+      }
+      _session = res.session;
+      final loaded = await _loadAuthenticatedProfile(res.user!.id);
+      if (!loaded) {
+        _isLoading = false;
+        notifyListeners();
+        return ActionResult(success: false, error: _errorMessage ?? 'Profile not found.');
+      }
+      await refreshAllData();
+      _subscribeRealtime();
+      _isLoading = false;
+      notifyListeners();
+      return ActionResult(success: true, message: _currentRole);
+    } on AuthException catch (e) {
+      _isLoading = false;
+      notifyListeners();
+      return ActionResult(success: false, error: e.message);
+    } catch (e) {
+      _isLoading = false;
+      notifyListeners();
+      return ActionResult(success: false, error: e.toString());
+    }
+  }
+
+  Future<ActionResult> signUpPatient({
+    required String email,
+    required String password,
+    required String fullName,
+    String? phone,
+  }) async {
+    if (!SupabaseConfig.isConfigured) {
+      return const ActionResult(
+        success: false,
+        error: 'Supabase is not configured.',
+      );
+    }
+    try {
+      _isLoading = true;
+      notifyListeners();
+
+      final res = await SupabaseConfig.client.auth.signUp(
+        email: email.trim(),
+        password: password,
+        data: {
+          'full_name': fullName.trim(),
+          if (phone != null && phone.trim().isNotEmpty) 'phone': phone.trim(),
+          'preferred_language': _language,
+        },
+      );
+
+      if (res.session != null && res.user != null) {
+        _session = res.session;
+        await _loadAuthenticatedProfile(res.user!.id);
+        await refreshAllData();
+        _subscribeRealtime();
+        _isLoading = false;
+        notifyListeners();
+        return const ActionResult(success: true, message: 'authenticated');
+      }
+
+      _isLoading = false;
+      notifyListeners();
+      return const ActionResult(
+        success: true,
+        message: 'verify_email',
+      );
+    } on AuthException catch (e) {
+      _isLoading = false;
+      notifyListeners();
+      return ActionResult(success: false, error: e.message);
+    } catch (e) {
+      _isLoading = false;
+      notifyListeners();
+      return ActionResult(success: false, error: e.toString());
+    }
+  }
+
+  Future<void> signOut() async {
+    _unsubscribeRealtime();
+    if (SupabaseConfig.isConfigured) {
+      try {
+        await SupabaseConfig.client.auth.signOut();
+      } catch (e) {
+        debugPrint('[Supabase Mobile] SignOut error: $e');
+      }
+    }
+    _session = null;
+    _authUserId = null;
+    _authFullName = null;
+    _authFullNameBn = null;
+    _authEmail = null;
+    _authAvatarUrl = null;
+    _currentRole = 'patient';
+    _clearPrivateData();
     notifyListeners();
   }
 
-  // Helper translations lookup
-  String t(String key) {
-    // Basic lookup from app_translations
-    return key;
+  // --- Data Loaders ---
+  Future<void> loadPublicDirectory() async {
+    if (!SupabaseConfig.isConfigured) return;
+    try {
+      final client = SupabaseConfig.client;
+      final specRows = await client
+          .from('specialties')
+          .select('*')
+          .order('popular', ascending: false);
+      _specialties = List<Map<String, dynamic>>.from(specRows as List);
+
+      final docRows = await client.rpc('get_public_doctors');
+      _doctors = (docRows as List).map((row) {
+        final r = Map<String, dynamic>.from(row as Map);
+        return Doctor(
+          id: r['id'].toString(),
+          userId: r['user_id']?.toString(),
+          customId: r['custom_id']?.toString(),
+          avatarUrl: r['avatar_url']?.toString(),
+          name: r['full_name']?.toString() ?? 'Doctor',
+          nameBn: r['full_name_bn']?.toString() ?? r['full_name']?.toString() ?? 'ডাক্তার',
+          degrees: r['degrees']?.toString() ?? '',
+          specialtyId: r['specialty_id']?.toString(),
+          specialty: r['specialty']?.toString() ?? '',
+          specialtyBn: r['specialty_bn']?.toString() ?? r['specialty']?.toString() ?? '',
+          experienceYears: (r['experience_years'] as num?)?.toInt() ?? 0,
+          affiliation: r['affiliation']?.toString() ?? '',
+          affiliationBn: r['affiliation_bn']?.toString() ?? r['affiliation']?.toString() ?? '',
+          rating: (r['rating'] as num?)?.toDouble() ?? 5.0,
+          reviewCount: (r['review_count'] as num?)?.toInt() ?? 0,
+          languages: (r['languages'] as List?)?.map((e) => e.toString()).toList() ?? const ['English', 'Bengali'],
+          languagesBn: (r['languages_bn'] as List?)?.map((e) => e.toString()).toList() ?? const ['ইংরেজি', 'বাংলা'],
+          consultationFee: (r['consultation_fee'] as num?)?.toInt() ?? 800,
+          currency: r['currency']?.toString() ?? '৳',
+          nextAvailable: (r['is_online'] == true) ? 'Available (Next 7 Days)' : 'By Schedule',
+          nextAvailableBn: (r['is_online'] == true) ? 'স্লট উপলব্ধ' : 'শিডিউল অনুযায়ী',
+          isOnline: r['is_online'] == true,
+          gender: r['gender']?.toString() ?? 'male',
+          isVerified: r['is_verified'] == true,
+          status: r['status']?.toString() ?? 'active',
+          bmdcRegNumber: r['bmdc_reg_number']?.toString() ?? '',
+          email: '',
+          phone: '',
+          about: r['about']?.toString() ?? '',
+          aboutBn: r['about_bn']?.toString() ?? r['about']?.toString() ?? '',
+        );
+      }).toList();
+
+      await _loadSchedulesAndBlackouts();
+    } catch (e) {
+      debugPrint('[Supabase Mobile] Public directory load error: $e');
+    }
   }
 
-  // Doctor Availability Helpers
+  Future<void> _loadSchedulesAndBlackouts() async {
+    final client = SupabaseConfig.client;
+    final schedRows = await client.from('doctor_schedules').select('*');
+    _doctorSchedules.clear();
+
+    for (final raw in (schedRows as List)) {
+      final row = Map<String, dynamic>.from(raw as Map);
+      final docId = row['doctor_id'].toString();
+      _doctorSchedules.putIfAbsent(
+        docId,
+        () => _weekdaysOrdered
+            .map((day) => DoctorScheduleDay(day: day, isAvailable: false, intervals: []))
+            .toList(),
+      );
+
+      final dayOfWeek = row['day_of_week'].toString();
+      final intervalsRaw = (row['intervals'] as List?) ?? [];
+      final intervals = intervalsRaw
+          .whereType<Map>()
+          .map((m) => TimeInterval.fromJson(Map<String, dynamic>.from(m)))
+          .toList();
+
+      final list = _doctorSchedules[docId]!;
+      final idx = list.indexWhere((d) => d.day == dayOfWeek);
+      final mapped = DoctorScheduleDay(
+        day: dayOfWeek,
+        isAvailable: row['is_available'] == true,
+        intervals: intervals,
+        slotDurationMinutes: (row['slot_duration_minutes'] as num?)?.toInt() ?? 20,
+      );
+      if (idx >= 0) {
+        list[idx] = mapped;
+      } else {
+        list.add(mapped);
+      }
+    }
+
+    final blkRows = await client.from('blackout_dates').select('*').order('date');
+    _blackoutDates = (blkRows as List).map((raw) {
+      final row = Map<String, dynamic>.from(raw as Map);
+      return BlackoutDate(
+        id: row['id'].toString(),
+        doctorId: row['doctor_id'].toString(),
+        date: row['date'].toString(),
+        reason: row['reason']?.toString() ?? '',
+        reasonBn: row['reason_bn']?.toString(),
+      );
+    }).toList();
+  }
+
+  Future<void> refreshAllData() async {
+    if (!SupabaseConfig.isConfigured) return;
+    _isLoading = true;
+    _errorMessage = null;
+    notifyListeners();
+
+    try {
+      final client = SupabaseConfig.client;
+
+      // 1. Specialties
+      final specRows = await client.from('specialties').select('*').order('popular', ascending: false);
+      _specialties = List<Map<String, dynamic>>.from(specRows as List);
+
+      // 2. Doctors (authenticated sees profiles join via RLS)
+      if (isAuthenticated) {
+        final docRows = await client
+            .from('doctors')
+            .select('*, profiles(id, full_name, full_name_bn, email, phone, avatar_url)')
+            .order('rating', ascending: false);
+        _doctors = (docRows as List).map((raw) {
+          final r = Map<String, dynamic>.from(raw as Map);
+          final prof = r['profiles'] is Map ? Map<String, dynamic>.from(r['profiles'] as Map) : null;
+          return Doctor(
+            id: r['id'].toString(),
+            userId: r['user_id']?.toString(),
+            customId: r['custom_id']?.toString(),
+            avatarUrl: prof?['avatar_url']?.toString(),
+            name: prof?['full_name']?.toString() ?? 'Doctor',
+            nameBn: prof?['full_name_bn']?.toString() ?? prof?['full_name']?.toString() ?? 'ডাক্তার',
+            degrees: r['degrees']?.toString() ?? '',
+            specialtyId: r['specialty_id']?.toString(),
+            specialty: r['specialty']?.toString() ?? '',
+            specialtyBn: r['specialty_bn']?.toString() ?? r['specialty']?.toString() ?? '',
+            experienceYears: (r['experience_years'] as num?)?.toInt() ?? 0,
+            affiliation: r['affiliation']?.toString() ?? '',
+            affiliationBn: r['affiliation_bn']?.toString() ?? r['affiliation']?.toString() ?? '',
+            rating: (r['rating'] as num?)?.toDouble() ?? 5.0,
+            reviewCount: (r['review_count'] as num?)?.toInt() ?? 0,
+            languages: (r['languages'] as List?)?.map((e) => e.toString()).toList() ?? const ['English', 'Bengali'],
+            languagesBn: (r['languages_bn'] as List?)?.map((e) => e.toString()).toList() ?? const ['ইংরেজি', 'বাংলা'],
+            consultationFee: (r['consultation_fee'] as num?)?.toInt() ?? 800,
+            currency: r['currency']?.toString() ?? '৳',
+            nextAvailable: (r['is_online'] == true) ? 'Available (Next 7 Days)' : 'By Schedule',
+            nextAvailableBn: (r['is_online'] == true) ? 'স্লট উপলব্ধ' : 'শিডিউল অনুযায়ী',
+            isOnline: r['is_online'] == true,
+            gender: r['gender']?.toString() ?? 'male',
+            isVerified: r['is_verified'] == true,
+            status: r['status']?.toString() ?? 'active',
+            bmdcRegNumber: r['bmdc_reg_number']?.toString() ?? '',
+            email: prof?['email']?.toString() ?? '',
+            phone: prof?['phone']?.toString() ?? '',
+            about: r['about']?.toString() ?? '',
+            aboutBn: r['about_bn']?.toString() ?? r['about']?.toString() ?? '',
+          );
+        }).toList();
+      } else {
+        await loadPublicDirectory();
+      }
+
+      // 3. Schedules & Blackout dates
+      await _loadSchedulesAndBlackouts();
+
+      // 4. Reviews
+      final revRows = await client
+          .from('reviews')
+          .select('*, patients(profiles(full_name)), doctors(profiles(full_name))')
+          .order('created_at', ascending: false);
+      _reviews = (revRows as List).map((raw) {
+        final r = Map<String, dynamic>.from(raw as Map);
+        final pat = r['patients'] as Map?;
+        final patProf = pat?['profiles'] as Map?;
+        final doc = r['doctors'] as Map?;
+        final docProf = doc?['profiles'] as Map?;
+        return ReviewItem(
+          id: r['id'].toString(),
+          appointmentId: r['appointment_id'].toString(),
+          patientId: r['patient_id'].toString(),
+          patientName: patProf?['full_name']?.toString() ?? 'Verified Patient',
+          doctorId: r['doctor_id'].toString(),
+          doctorName: docProf?['full_name']?.toString() ?? 'Doctor',
+          rating: (r['rating'] as num?)?.toDouble() ?? 5.0,
+          comment: r['comment']?.toString() ?? '',
+          commentBn: r['comment_bn']?.toString(),
+          date: (r['created_at']?.toString() ?? '').padRight(10).substring(0, 10),
+          status: r['status']?.toString() ?? 'visible',
+          response: r['doctor_response']?.toString(),
+        );
+      }).toList();
+
+      if (!isAuthenticated) {
+        _isLoading = false;
+        notifyListeners();
+        return;
+      }
+
+      // 5. Patients (RLS scoped)
+      final patRows = await client
+          .from('patients')
+          .select('*, profiles(id, full_name, full_name_bn, email, phone, avatar_url, account_status, preferred_language, created_at)')
+          .order('created_at', ascending: false);
+      _patients = (patRows as List).map((raw) {
+        final r = Map<String, dynamic>.from(raw as Map);
+        final prof = r['profiles'] is Map ? Map<String, dynamic>.from(r['profiles'] as Map) : null;
+        final ec = r['emergency_contact'] is Map ? Map<String, dynamic>.from(r['emergency_contact'] as Map) : <String, dynamic>{};
+        return PatientProfile(
+          id: r['id'].toString(),
+          userId: r['user_id']?.toString(),
+          customId: r['custom_id']?.toString(),
+          avatarUrl: prof?['avatar_url']?.toString(),
+          name: prof?['full_name']?.toString() ?? 'Patient',
+          nameBn: prof?['full_name_bn']?.toString() ?? prof?['full_name']?.toString() ?? 'রোগী',
+          email: prof?['email']?.toString() ?? '',
+          phone: prof?['phone']?.toString() ?? '',
+          age: (r['age'] as num?)?.toInt() ?? 0,
+          gender: r['gender']?.toString() ?? 'other',
+          bloodGroup: r['blood_group']?.toString() ?? '',
+          address: r['address']?.toString() ?? '',
+          preferredLanguage: prof?['preferred_language']?.toString() ?? 'en',
+          emergencyContact: EmergencyContact(
+            name: ec['name']?.toString() ?? '',
+            relationship: ec['relationship']?.toString() ?? '',
+            phone: ec['phone']?.toString() ?? '',
+          ),
+          allergies: (r['allergies'] as List?)?.map((e) => e.toString()).toList() ?? [],
+          chronicConditions: (r['chronic_conditions'] as List?)?.map((e) => e.toString()).toList() ?? [],
+          status: prof?['account_status']?.toString() ?? 'active',
+          joinedDate: (prof?['created_at']?.toString() ?? r['created_at']?.toString() ?? '').padRight(10).substring(0, 10),
+        );
+      }).toList();
+
+      // 6. Appointments (RLS scoped, preserves real UUID in id!)
+      final aptRows = await client
+          .from('appointments')
+          .select('*, patients(id, custom_id, profiles(full_name, full_name_bn, phone)), doctors(id, custom_id, specialty, specialty_bn, profiles(full_name, full_name_bn))')
+          .order('appointment_date', ascending: false);
+      _appointments = (aptRows as List).map((raw) {
+        final row = Map<String, dynamic>.from(raw as Map);
+        final pat = row['patients'] as Map?;
+        final patProf = pat?['profiles'] as Map?;
+        final doc = row['doctors'] as Map?;
+        final docProf = doc?['profiles'] as Map?;
+        final rx = row['prescription'] is Map
+            ? DigitalPrescription.fromJson(Map<String, dynamic>.from(row['prescription'] as Map))
+            : null;
+        return Appointment(
+          id: row['id'].toString(),
+          customId: row['custom_id']?.toString(),
+          patientId: row['patient_id'].toString(),
+          patientName: patProf?['full_name']?.toString() ?? 'Patient',
+          patientNameBn: patProf?['full_name_bn']?.toString() ?? patProf?['full_name']?.toString() ?? 'রোগী',
+          patientPhone: patProf?['phone']?.toString() ?? '',
+          doctorId: row['doctor_id'].toString(),
+          doctorName: docProf?['full_name']?.toString() ?? 'Doctor',
+          doctorNameBn: docProf?['full_name_bn']?.toString() ?? docProf?['full_name']?.toString() ?? 'ডাক্তার',
+          doctorSpecialty: doc?['specialty']?.toString() ?? '',
+          doctorSpecialtyBn: doc?['specialty_bn']?.toString() ?? doc?['specialty']?.toString() ?? '',
+          date: row['appointment_date']?.toString() ?? '',
+          time: (row['start_time']?.toString() ?? '10:00').padRight(5).substring(0, 5),
+          durationMinutes: (row['duration_minutes'] as num?)?.toInt() ?? 20,
+          consultationFee: (row['consultation_fee'] as num?)?.toInt() ?? 0,
+          doctorShare: (row['doctor_share'] as num?)?.toInt() ?? 0,
+          platformFee: (row['platform_fee'] as num?)?.toInt() ?? 0,
+          reschedulingFee: (row['rescheduling_fee'] as num?)?.toInt() ?? 0,
+          status: row['status']?.toString() ?? 'UPCOMING',
+          paymentStatus: row['payment_status']?.toString() ?? 'PENDING',
+          reasonForVisit: row['reason_for_visit']?.toString() ?? '',
+          symptoms: (row['symptoms'] as List?)?.map((e) => e.toString()).toList() ?? [],
+          notes: row['clinical_notes']?.toString(),
+          prescription: rx,
+          meetingRoomId: row['meeting_room_id']?.toString() ?? '',
+          isDelayed: row['is_delayed'] == true,
+          delayMinutes: (row['delay_minutes'] as num?)?.toInt() ?? 0,
+          delayReason: row['delay_reason']?.toString(),
+          cancellationReason: row['cancellation_reason']?.toString(),
+          cancelledAt: row['cancelled_at']?.toString(),
+          createdAt: (row['created_at']?.toString() ?? '').replaceAll('T', ' ').padRight(16).substring(0, 16),
+        );
+      }).toList();
+
+      // 7. Payments & Refunds
+      final txnRows = await client
+          .from('payments_and_refunds')
+          .select('*, patients(profiles(full_name)), doctors(profiles(full_name))')
+          .order('created_at', ascending: false);
+      _transactions = (txnRows as List).map((raw) {
+        final r = Map<String, dynamic>.from(raw as Map);
+        final pat = r['patients'] as Map?;
+        final patProf = pat?['profiles'] as Map?;
+        final doc = r['doctors'] as Map?;
+        final docProf = doc?['profiles'] as Map?;
+        return Transaction(
+          id: r['id'].toString(),
+          appointmentId: r['appointment_id'].toString(),
+          patientId: r['patient_id'].toString(),
+          patientName: patProf?['full_name']?.toString() ?? 'Patient',
+          doctorId: r['doctor_id'].toString(),
+          doctorName: docProf?['full_name']?.toString() ?? 'Doctor',
+          totalAmount: (r['amount'] as num?)?.toInt() ?? 0,
+          doctorShare: (r['doctor_share'] as num?)?.toInt() ?? 0,
+          platformFee: (r['platform_fee'] as num?)?.toInt() ?? 0,
+          paymentMethod: r['payment_method']?.toString() ?? 'bKash',
+          status: r['status']?.toString() ?? 'PENDING',
+          date: (r['created_at']?.toString() ?? '').replaceAll('T', ' ').padRight(16).substring(0, 16),
+          refundReason: r['refund_reason']?.toString(),
+        );
+      }).toList();
+
+      // 8. Notifications
+      final notifRows = await client
+          .from('notifications')
+          .select('*')
+          .eq('recipient_id', _authUserId!)
+          .order('created_at', ascending: false);
+      _notifications = (notifRows as List).map((raw) {
+        final r = Map<String, dynamic>.from(raw as Map);
+        return NotificationItem(
+          id: r['id'].toString(),
+          recipientRole: r['recipient_role']?.toString() ?? _currentRole,
+          recipientId: r['recipient_id'].toString(),
+          title: r['title']?.toString() ?? '',
+          titleBn: r['title_bn']?.toString() ?? '',
+          message: r['message']?.toString() ?? '',
+          messageBn: r['message_bn']?.toString() ?? '',
+          timestamp: (r['created_at']?.toString() ?? '').replaceAll('T', ' ').padRight(16).substring(0, 16),
+          read: r['read'] == true,
+          category: r['category']?.toString() ?? 'system',
+          link: r['link']?.toString(),
+        );
+      }).toList();
+
+      // 9. Disputes
+      final dispRows = await client
+          .from('disputes')
+          .select('*, patients(profiles(full_name)), doctors(profiles(full_name))')
+          .order('created_at', ascending: false);
+      _disputes = (dispRows as List).map((raw) {
+        final r = Map<String, dynamic>.from(raw as Map);
+        final pat = r['patients'] as Map?;
+        final patProf = pat?['profiles'] as Map?;
+        final doc = r['doctors'] as Map?;
+        final docProf = doc?['profiles'] as Map?;
+        return DisputeItem(
+          id: r['id'].toString(),
+          appointmentId: r['appointment_id'].toString(),
+          patientId: r['patient_id'].toString(),
+          patientName: patProf?['full_name']?.toString() ?? 'Patient',
+          doctorId: r['doctor_id'].toString(),
+          doctorName: docProf?['full_name']?.toString() ?? 'Doctor',
+          reason: r['reason']?.toString() ?? '',
+          status: r['status']?.toString() ?? 'OPEN',
+          createdAt: (r['created_at']?.toString() ?? '').replaceAll('T', ' ').padRight(16).substring(0, 16),
+          resolutionNotes: r['resolution_notes']?.toString(),
+          refundGranted: r['refund_granted'] == true,
+        );
+      }).toList();
+
+      // 10. Audit Sessions
+      final sesRows = await client.from('audit_sessions').select('*').order('created_at', ascending: false);
+      _auditSessions = (sesRows as List).map((raw) {
+        final r = Map<String, dynamic>.from(raw as Map);
+        return AuditSession(
+          id: r['id'].toString(),
+          customId: r['custom_id']?.toString(),
+          appointmentId: r['appointment_id'].toString(),
+          doctorName: r['doctor_name']?.toString() ?? '',
+          patientName: r['patient_name']?.toString() ?? '',
+          startTime: r['start_time']?.toString() ?? '',
+          durationMinutes: (r['duration_minutes'] as num?)?.toInt() ?? 20,
+          status: r['status']?.toString() ?? 'PENDING',
+          verifiedStatus: r['verified_status']?.toString() ?? 'VERIFIED',
+          encryption: r['encryption']?.toString() ?? 'E2EE (Simulated)',
+        );
+      }).toList();
+
+      // 11. Medical Records (Admins explicitly blocked by RLS)
+      if (_currentRole != 'admin') {
+        final recRows = await client.from('medical_records').select('*').order('record_date', ascending: false);
+        _medicalRecords = (recRows as List).map((raw) {
+          final r = Map<String, dynamic>.from(raw as Map);
+          final interp = r['interpretation'] is Map ? Map<String, dynamic>.from(r['interpretation'] as Map) : null;
+          return MedicalRecordItem(
+            id: r['id'].toString(),
+            customId: r['custom_id']?.toString(),
+            patientId: r['patient_id'].toString(),
+            doctorId: r['doctor_id']?.toString(),
+            appointmentId: r['appointment_id']?.toString(),
+            title: r['title']?.toString() ?? '',
+            titleBn: r['title_bn']?.toString() ?? r['title']?.toString() ?? '',
+            type: r['type']?.toString() ?? 'Prescription',
+            doctorName: r['doctor_name']?.toString() ?? 'MeetDoc Clinician',
+            date: r['record_date']?.toString() ?? '',
+            fileName: r['file_name']?.toString() ?? '',
+            fileSize: r['file_size']?.toString() ?? '—',
+            fileUrl: r['file_url']?.toString(),
+            interpretation: interp != null
+                ? RecordInterpretation(
+                    summary: interp['summary']?.toString() ?? '',
+                    summaryBn: interp['summaryBn']?.toString() ?? interp['summary']?.toString() ?? '',
+                    findings: (interp['findings'] as List?)?.map((e) => e.toString()).toList() ?? [],
+                    findingsBn: (interp['findingsBn'] as List?)?.map((e) => e.toString()).toList() ??
+                        (interp['findings'] as List?)?.map((e) => e.toString()).toList() ??
+                        [],
+                    medicines: ((interp['medicines'] as List?) ?? [])
+                        .whereType<Map>()
+                        .map((m) => m.map((k, v) => MapEntry(k.toString(), v?.toString() ?? '')))
+                        .toList(),
+                  )
+                : null,
+          );
+        }).toList();
+      } else {
+        _medicalRecords = [];
+      }
+
+      // 12. Audit Logs (Admin only)
+      if (_currentRole == 'admin') {
+        final logRows = await client.from('audit_logs').select('*').order('created_at', ascending: false).limit(100);
+        _auditLogs = (logRows as List).map((raw) {
+          final r = Map<String, dynamic>.from(raw as Map);
+          return AuditLogItem(
+            id: r['id'].toString(),
+            action: r['action']?.toString() ?? '',
+            actorName: r['actor_name']?.toString() ?? '',
+            actorRole: r['actor_role']?.toString() ?? '',
+            target: r['target']?.toString() ?? '',
+            status: r['status']?.toString() ?? 'SUCCESS',
+            timestamp: (r['created_at']?.toString() ?? '').replaceAll('T', ' ').padRight(16).substring(0, 16),
+          );
+        }).toList();
+      } else {
+        _auditLogs = [];
+      }
+    } catch (e) {
+      _errorMessage = 'Supabase sync failed: $e';
+      debugPrint('[Supabase Mobile] Refresh error: $e');
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  // --- Availability Helpers (Privacy-Safe RPC) ---
   List<DoctorScheduleDay> getScheduleForDoctor(String doctorId) {
-    return _doctorSchedules[doctorId] ?? defaultSchedule;
+    return _doctorSchedules[doctorId] ??
+        _weekdaysOrdered.map((day) => DoctorScheduleDay(day: day, isAvailable: false, intervals: [])).toList();
   }
 
   bool isDateBlackedOut(String doctorId, String date) {
     return _blackoutDates.any((b) => b.doctorId == doctorId && b.date == date);
   }
 
+  Future<void> fetchDoctorBookedSlots(String doctorId) async {
+    if (!SupabaseConfig.isConfigured || doctorId.isEmpty) return;
+    try {
+      final rows = await SupabaseConfig.client.rpc('get_doctor_booked_slots', params: {
+        'p_doctor_id': doctorId,
+        'p_start_date': SupabaseConfig.clinicDateIso(0),
+        'p_end_date': SupabaseConfig.clinicDateIso(7),
+      });
+      final byDate = <String, Set<String>>{};
+      for (final raw in (rows as List)) {
+        final r = Map<String, dynamic>.from(raw as Map);
+        final d = r['appointment_date']?.toString() ?? '';
+        final t = (r['start_time']?.toString() ?? '').padRight(5).substring(0, 5);
+        if (d.isNotEmpty && t.isNotEmpty) {
+          byDate.putIfAbsent(d, () => <String>{}).add(t);
+        }
+      }
+      _remoteBookedSlots[doctorId] = byDate;
+      notifyListeners();
+    } catch (e) {
+      debugPrint('[Supabase Mobile] Booked slots fetch error: $e');
+    }
+  }
+
   List<String> getAvailableSlots(String doctorId, String date) {
     if (isDateBlackedOut(doctorId, date)) return [];
-
     final parsedDate = DateTime.tryParse(date);
     if (parsedDate == null) return [];
 
-    const weekdays = [
-      'Monday',
-      'Tuesday',
-      'Wednesday',
-      'Thursday',
-      'Friday',
-      'Saturday',
-      'Sunday'
-    ];
-    final dayName = weekdays[parsedDate.weekday - 1];
+    final dayName = _weekdaysOrdered[parsedDate.weekday - 1];
     final schedules = getScheduleForDoctor(doctorId);
     final daySched = schedules.firstWhere(
       (s) => s.day == dayName,
-      orElse: () => DoctorScheduleDay(day: dayName, isAvailable: true),
+      orElse: () => DoctorScheduleDay(day: dayName, isAvailable: false, intervals: []),
     );
 
-    if (!daySched.isAvailable) return [];
+    if (!daySched.isAvailable || daySched.intervals.isEmpty) return [];
 
-    final bookedSlots = _appointments
-        .where((a) =>
-            a.doctorId == doctorId &&
-            a.date == date &&
-            a.status != 'CANCELLED' &&
-            a.status != 'RESCHEDULED')
-        .map((a) => a.time)
-        .toSet();
+    final booked = <String>{
+      ...(_remoteBookedSlots[doctorId]?[date] ?? const <String>{}),
+      ..._appointments
+          .where((a) => a.doctorId == doctorId && a.date == date && a.status != 'CANCELLED')
+          .map((a) => a.time),
+    };
 
-    final List<String> slots = [];
-    final startHour = int.parse(daySched.startTime.split(':')[0]);
-    final endHour = int.parse(daySched.endTime.split(':')[0]);
-
-    for (int h = startHour; h < endHour; h++) {
-      for (int m = 0; m < 60; m += daySched.slotDurationMinutes) {
-        final slotStr =
-            '${h.toString().padLeft(2, '0')}:${m.toString().padLeft(2, '0')}';
-        if (!bookedSlots.contains(slotStr)) {
-          slots.add(slotStr);
-        }
-      }
-    }
-    return slots;
+    final allSlots = generateSlotsForIntervals(daySched.intervals);
+    return allSlots.where((slot) => !booked.contains(slot)).toList();
   }
 
-  // 1. Book Appointment
-  bool bookAppointment({
+  // --- 1. Atomic Book Appointment (Exact SQL Signature + Honest PENDING Payment) ---
+  Future<ActionResult> bookAppointment({
     required Doctor doctor,
     required String date,
     required String time,
     required String paymentMethod,
     required String reasonForVisit,
-  }) {
-    final fee = doctor.consultationFee;
-    final doctorShare = (fee * 0.75).round();
-    final platformFee = fee - doctorShare;
-
-    final aptId = 'APT-${DateTime.now().millisecondsSinceEpoch % 10000}';
-    final txnId = 'TXN-${DateTime.now().millisecondsSinceEpoch % 10000}';
-
-    final newApt = Appointment(
-      id: aptId,
-      patientId: _currentPatient.id,
-      patientName: _currentPatient.name,
-      patientNameBn: _currentPatient.nameBn,
-      patientPhone: _currentPatient.phone,
-      doctorId: doctor.id,
-      doctorName: doctor.name,
-      doctorNameBn: doctor.nameBn,
-      doctorSpecialty: doctor.specialty,
-      doctorSpecialtyBn: doctor.specialtyBn,
-      date: date,
-      time: time,
-      durationMinutes: 30,
-      consultationFee: fee,
-      doctorShare: doctorShare,
-      platformFee: platformFee,
-      status: 'UPCOMING',
-      paymentStatus: 'PAID',
-      reasonForVisit: reasonForVisit.isNotEmpty
-          ? reasonForVisit
-          : 'Tele-consultation session',
-      createdAt: DateTime.now().toString().substring(0, 16),
-      meetingRoomId: 'meetdoc-room-$aptId-live',
-    );
-
-    final newTxn = Transaction(
-      id: txnId,
-      appointmentId: aptId,
-      patientId: _currentPatient.id,
-      patientName: _currentPatient.name,
-      doctorId: doctor.id,
-      doctorName: doctor.name,
-      totalAmount: fee,
-      doctorShare: doctorShare,
-      platformFee: platformFee,
-      paymentMethod: paymentMethod,
-      status: 'PAID',
-      date: DateTime.now().toString().substring(0, 16),
-    );
-
-    final patientNotif = NotificationItem(
-      id: 'notif-${DateTime.now().millisecondsSinceEpoch}',
-      recipientRole: 'patient',
-      recipientId: _currentPatient.id,
-      title: 'Booking Confirmed: ${doctor.name}',
-      titleBn: 'বুকিং নিশ্চিত হয়েছে: ${doctor.nameBn}',
-      message: 'Appointment on $date at $time confirmed. Payment of ৳$fee received via $paymentMethod.',
-      messageBn: '$date তারিখে $time এর অ্যাপয়েন্টমেন্ট নিশ্চিত হয়েছে। $paymentMethod মাধ্যমে ৳$fee পরিশোধিত হয়েছে।',
-      timestamp: 'Just now',
-      category: 'appointment',
-    );
-
-    final doctorNotif = NotificationItem(
-      id: 'notif-${DateTime.now().millisecondsSinceEpoch + 1}',
-      recipientRole: 'doctor',
-      recipientId: doctor.id,
-      title: 'New Booking: ${_currentPatient.name}',
-      titleBn: 'নতুন বুকিং: ${_currentPatient.nameBn}',
-      message: 'New consultation booked on $date at $time.',
-      messageBn: '$date তারিখে $time এ নতুন বুকিং নিবন্ধিত হয়েছে।',
-      timestamp: 'Just now',
-      category: 'appointment',
-    );
-
-    _appointments.insert(0, newApt);
-    _transactions.insert(0, newTxn);
-    _notifications.insert(0, patientNotif);
-    _notifications.insert(0, doctorNotif);
-    notifyListeners();
-    return true;
+    List<String> symptoms = const [],
+  }) async {
+    if (!SupabaseConfig.isConfigured) {
+      return const ActionResult(success: false, error: 'Supabase is not configured.');
+    }
+    try {
+      final res = await SupabaseConfig.client.rpc('book_appointment_slot', params: {
+        'p_doctor_id': doctor.id,
+        'p_date': date,
+        'p_start_time': time.length == 5 ? '$time:00' : time,
+        'p_reason': reasonForVisit.isNotEmpty ? reasonForVisit : 'Telemedicine health consultation',
+        'p_symptoms': symptoms,
+        'p_payment_method': paymentMethod,
+        'p_payment_reference': null, // Honest PENDING status until real gateway settles
+      });
+      await fetchDoctorBookedSlots(doctor.id);
+      await refreshAllData();
+      final map = res is Map ? Map<String, dynamic>.from(res) : <String, dynamic>{};
+      return ActionResult(
+        success: true,
+        recordId: map['custom_id']?.toString() ?? map['appointment_id']?.toString(),
+        message: map['payment_status'] == 'PAID'
+            ? 'Appointment confirmed.'
+            : 'Slot reserved in Supabase with payment status PENDING (no live payment gateway configured).',
+      );
+    } on PostgrestException catch (e) {
+      return ActionResult(success: false, error: e.message);
+    } catch (e) {
+      return ActionResult(success: false, error: e.toString());
+    }
   }
 
-  // 2. Reschedule Appointment (>= 1 day before, ৳300 fee)
-  bool rescheduleAppointment({
+  // --- 2. Atomic Reschedule Appointment ---
+  Future<ActionResult> rescheduleAppointment({
     required String appointmentId,
     required String newDate,
     required String newTime,
-  }) {
-    final idx = _appointments.indexWhere((a) => a.id == appointmentId);
-    if (idx == -1) return false;
-
-    final apt = _appointments[idx];
-    apt.date = newDate;
-    apt.time = newTime;
-    apt.reschedulingFee = 300;
-    apt.status = 'UPCOMING';
-
-    final txnId = 'TXN-${DateTime.now().millisecondsSinceEpoch % 10000}';
-    final reschedTxn = Transaction(
-      id: txnId,
-      appointmentId: apt.id,
-      patientId: apt.patientId,
-      patientName: apt.patientName,
-      doctorId: apt.doctorId,
-      doctorName: apt.doctorName,
-      totalAmount: 300,
-      doctorShare: 150,
-      platformFee: 150,
-      paymentMethod: 'bKash (Reschedule Fee)',
-      status: 'PAID',
-      date: DateTime.now().toString().substring(0, 16),
-    );
-
-    final notif = NotificationItem(
-      id: 'notif-${DateTime.now().millisecondsSinceEpoch}',
-      recipientRole: 'patient',
-      recipientId: apt.patientId,
-      title: 'Appointment Rescheduled',
-      titleBn: 'অ্যাপয়েন্টমেন্ট পুনর্নির্ধারিত হয়েছে',
-      message: 'Appointment ${apt.id} rescheduled to $newDate at $newTime (Reschedule fee ৳300 charged).',
-      messageBn: 'অ্যাপয়েন্টমেন্ট ${apt.id} পুনর্নির্ধারণ করা হয়েছে: $newDate, $newTime (পুনর্নির্ধারণ ফি ৳৩০০ প্রযোজ্য)।',
-      timestamp: 'Just now',
-      category: 'reschedule',
-    );
-
-    _transactions.insert(0, reschedTxn);
-    _notifications.insert(0, notif);
-    notifyListeners();
-    return true;
-  }
-
-  // 3. Cancel Appointment (>= 24h: 80% refund vs <24h: forfeit)
-  bool cancelAppointment(String appointmentId, String reason, bool isOver24h) {
-    final idx = _appointments.indexWhere((a) => a.id == appointmentId);
-    if (idx == -1) return false;
-
-    final apt = _appointments[idx];
-    apt.status = 'CANCELLED';
-    apt.cancelledAt = DateTime.now().toString().substring(0, 16);
-    apt.cancellationReason = reason;
-
-    if (isOver24h) {
-      apt.paymentStatus = 'REFUNDED';
-      final refundAmount = (apt.consultationFee * 0.80).round();
-      final refundTxn = Transaction(
-        id: 'TXN-REF-${DateTime.now().millisecondsSinceEpoch % 10000}',
-        appointmentId: apt.id,
-        patientId: apt.patientId,
-        patientName: apt.patientName,
-        doctorId: apt.doctorId,
-        doctorName: apt.doctorName,
-        totalAmount: refundAmount,
-        doctorShare: 0,
-        platformFee: 0,
-        paymentMethod: 'bKash / Escrow Refund',
-        status: 'REFUNDED',
-        date: DateTime.now().toString().substring(0, 16),
-        refundReason: reason,
-        refundedAt: DateTime.now().toString().substring(0, 16),
-      );
-      _transactions.insert(0, refundTxn);
+  }) async {
+    if (!SupabaseConfig.isConfigured) {
+      return const ActionResult(success: false, error: 'Supabase is not configured.');
     }
-
-    final notif = NotificationItem(
-      id: 'notif-${DateTime.now().millisecondsSinceEpoch}',
-      recipientRole: 'patient',
-      recipientId: apt.patientId,
-      title: 'Appointment Cancelled',
-      titleBn: 'অ্যাপয়েন্টমেন্ট বাতিল করা হয়েছে',
-      message: isOver24h
-          ? 'Cancelled >24 hours prior. 80% refund (৳${(apt.consultationFee * 0.8).round()}) authorized.'
-          : 'Cancelled <24 hours prior. As per policy, the fee was forfeited.',
-      messageBn: isOver24h
-          ? '২৪ ঘণ্টার বেশি পূর্বে বাতিল করা হয়েছে। ৮০% রিফান্ড অনুমোদিত হয়েছে।'
-          : '২৪ ঘণ্টার কম সময়ে বাতিল করায় ফি রিফান্ডযোগ্য নয়।',
-      timestamp: 'Just now',
-      category: 'cancellation',
-    );
-
-    _notifications.insert(0, notif);
-    notifyListeners();
-    return true;
+    try {
+      await SupabaseConfig.client.rpc('reschedule_appointment', params: {
+        'p_appointment_id': appointmentId,
+        'p_new_date': newDate,
+        'p_new_start_time': newTime.length == 5 ? '$newTime:00' : newTime,
+      });
+      await refreshAllData();
+      return const ActionResult(success: true);
+    } on PostgrestException catch (e) {
+      return ActionResult(success: false, error: e.message);
+    } catch (e) {
+      return ActionResult(success: false, error: e.toString());
+    }
   }
 
-  // 4. Doctor Delay / Schedule Push (+15, +30, +60 mins)
-  void doctorDelayAppointments({
+  // --- 3. Atomic Patient Cancellation ---
+  Future<ActionResult> cancelAppointment(String appointmentId, String reason, [bool? isOver24h]) async {
+    if (!SupabaseConfig.isConfigured) {
+      return const ActionResult(success: false, error: 'Supabase is not configured.');
+    }
+    try {
+      final res = await SupabaseConfig.client.rpc('cancel_appointment_patient', params: {
+        'p_appointment_id': appointmentId,
+        'p_reason': reason,
+      });
+      await refreshAllData();
+      final map = res is Map ? Map<String, dynamic>.from(res) : <String, dynamic>{};
+      return ActionResult(success: true, message: map['refund_type']?.toString());
+    } on PostgrestException catch (e) {
+      return ActionResult(success: false, error: e.message);
+    } catch (e) {
+      return ActionResult(success: false, error: e.toString());
+    }
+  }
+
+  // --- 4. Doctor Delay Push ---
+  Future<ActionResult> doctorDelayAppointments({
     required List<String> appointmentIds,
     required int delayMinutes,
     required String reason,
-  }) {
-    for (final id in appointmentIds) {
-      final idx = _appointments.indexWhere((a) => a.id == id);
-      if (idx == -1) continue;
-
-      final apt = _appointments[idx];
-      final parts = apt.time.split(':');
-      int h = int.parse(parts[0]);
-      int m = int.parse(parts[1]) + delayMinutes;
-      while (m >= 60) {
-        h += 1;
-        m -= 60;
-      }
-      final newTime =
-          '${h.toString().padLeft(2, '0')}:${m.toString().padLeft(2, '0')}';
-
-      apt.time = newTime;
-      apt.isDelayed = true;
-      apt.delayMinutes = (apt.delayMinutes) + delayMinutes;
-      apt.delayReason = reason;
-
-      final notif = NotificationItem(
-        id: 'notif-${DateTime.now().millisecondsSinceEpoch}',
-        recipientRole: 'patient',
-        recipientId: apt.patientId,
-        title: 'Schedule Notice: Delay of $delayMinutes mins',
-        titleBn: 'শিডিউল বিজ্ঞপ্তি: $delayMinutes মিনিট বিলম্ব',
-        message: 'Dr. ${apt.doctorName} pushed appointment ${apt.id} by +$delayMinutes mins ($reason). New time: $newTime.',
-        messageBn: 'ডা. ${apt.doctorNameBn} অ্যাপয়েন্টমেন্টটি $delayMinutes মিনিট পিছিয়েছেন। নতুন সময়: $newTime।',
-        timestamp: 'Just now',
-        category: 'reschedule',
-      );
-      _notifications.insert(0, notif);
+  }) async {
+    if (!SupabaseConfig.isConfigured) {
+      return const ActionResult(success: false, error: 'Supabase is not configured.');
     }
-    notifyListeners();
+    try {
+      await SupabaseConfig.client.rpc('doctor_delay_appointments', params: {
+        'p_appointment_ids': appointmentIds,
+        'p_delay_minutes': delayMinutes,
+        'p_reason': reason,
+      });
+      await refreshAllData();
+      return const ActionResult(success: true);
+    } on PostgrestException catch (e) {
+      return ActionResult(success: false, error: e.message);
+    } catch (e) {
+      return ActionResult(success: false, error: e.toString());
+    }
   }
 
-  // 5. Complete Consultation & Save Clinical SOAP Notes
-  void completeConsultation({
+  // --- 4b. Update Appointment Status ---
+  Future<ActionResult> updateAppointmentStatus(String appointmentId, String status) async {
+    if (!SupabaseConfig.isConfigured) {
+      return const ActionResult(success: false, error: 'Supabase is not configured.');
+    }
+    try {
+      await SupabaseConfig.client.rpc('update_appointment_status', params: {
+        'p_appointment_id': appointmentId,
+        'p_status': status,
+      });
+      await refreshAllData();
+      return const ActionResult(success: true);
+    } on PostgrestException catch (e) {
+      return ActionResult(success: false, error: e.message);
+    } catch (e) {
+      return ActionResult(success: false, error: e.toString());
+    }
+  }
+
+  // --- 5. Complete Consultation (FIXED exact SQL parameter signature!) ---
+  Future<ActionResult> completeConsultation({
     required String appointmentId,
     required String notes,
     required DigitalPrescription prescription,
-  }) {
-    final idx = _appointments.indexWhere((a) => a.id == appointmentId);
-    if (idx != -1) {
-      final apt = _appointments[idx];
-      apt.status = 'COMPLETED';
-      apt.notes = notes;
-      apt.prescription = prescription;
-
-      // Add to patient medical records
-      final newRec = MedicalRecordItem(
-        id: 'REC-${DateTime.now().millisecondsSinceEpoch % 1000}',
-        patientId: apt.patientId,
-        title: 'E-Prescription - Dr. ${apt.doctorName}',
-        titleBn: 'ই-প্রেসক্রিপশন - ডা. ${apt.doctorNameBn}',
-        type: 'Prescription',
-        doctorName: apt.doctorName,
-        date: DateTime.now().toString().substring(0, 10),
-        fileName: 'prescription_${apt.id.toLowerCase()}.pdf',
-        fileSize: '380 KB',
-        interpretation: RecordInterpretation(
-          summary: prescription.diagnosis,
-          summaryBn: 'ক্লিনিক্যাল ডায়াগনোসিস: ${prescription.diagnosis}',
-          findings: [
-            prescription.advice,
-            if (prescription.followUpDate != null)
-              'Follow-up on: ${prescription.followUpDate}',
-          ],
-          findingsBn: [
-            prescription.advice,
-            if (prescription.followUpDate != null)
-              'পুনর্বার পরামর্শ: ${prescription.followUpDate}',
-          ],
-          medicines: prescription.medicines
-              .map((m) => {
-                    'name': m.name,
-                    'dosage': m.dosage,
-                    'frequency': m.frequency,
-                    'instructions': m.instructions,
-                  })
-              .toList(),
-        ),
-      );
-      _medicalRecords.insert(0, newRec);
-
-      final notif = NotificationItem(
-        id: 'notif-${DateTime.now().millisecondsSinceEpoch}',
-        recipientRole: 'patient',
-        recipientId: apt.patientId,
-        title: 'Consultation Completed & Prescription Saved',
-        titleBn: 'কনসালটেশন সম্পন্ন ও প্রেসক্রিপশন সংরক্ষিত',
-        message: 'Your visit with Dr. ${apt.doctorName} is complete. Digital prescription is available in Medical Records.',
-        messageBn: 'ডা. ${apt.doctorNameBn} এর সাথে আপনার ভিজিট সম্পন্ন হয়েছে। প্রেসক্রিপশন সংরক্ষিত হয়েছে।',
-        timestamp: 'Just now',
-        category: 'appointment',
-      );
-      _notifications.insert(0, notif);
-      notifyListeners();
+  }) async {
+    if (!SupabaseConfig.isConfigured) {
+      return const ActionResult(success: false, error: 'Supabase is not configured.');
+    }
+    try {
+      await SupabaseConfig.client.rpc('complete_consultation', params: {
+        'p_appointment_id': appointmentId,
+        'p_clinical_notes': notes,
+        'p_prescription': prescription.toJson(),
+      });
+      await refreshAllData();
+      return const ActionResult(success: true);
+    } on PostgrestException catch (e) {
+      return ActionResult(success: false, error: e.message);
+    } catch (e) {
+      return ActionResult(success: false, error: e.toString());
     }
   }
 
-  // 6. Schedule & Blackout Management
-  void updateDoctorSchedule(String doctorId, List<DoctorScheduleDay> schedule) {
-    _doctorSchedules[doctorId] = schedule;
-    notifyListeners();
-  }
+  // --- 5b. Medical Records & Private Storage (`medical_vault`) ---
+  Future<ActionResult> uploadMedicalRecord({
+    required String title,
+    required String type,
+    required String fileName,
+    Uint8List? fileBytes,
+    String mimeType = 'application/pdf',
+  }) async {
+    if (!SupabaseConfig.isConfigured || _authUserId == null || currentPatient.id.isEmpty) {
+      return const ActionResult(success: false, error: 'Authenticated patient profile required.');
+    }
+    String? storagePath;
+    try {
+      if (fileBytes != null && fileBytes.isNotEmpty) {
+        final clean = fileName.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
+        storagePath = '$_authUserId/${DateTime.now().millisecondsSinceEpoch}_$clean';
+        await SupabaseConfig.client.storage.from('medical_vault').uploadBinary(
+              storagePath,
+              fileBytes,
+              fileOptions: FileOptions(contentType: mimeType, upsert: false),
+            );
+      }
 
-  void addBlackoutDate(String doctorId, String date, String reason, String? reasonBn) {
-    _blackoutDates.add(BlackoutDate(
-      id: 'blk-${DateTime.now().millisecondsSinceEpoch % 1000}',
-      doctorId: doctorId,
-      date: date,
-      reason: reason,
-      reasonBn: reasonBn,
-    ));
-    notifyListeners();
-  }
+      final fileSize = fileBytes != null ? '${(fileBytes.length / 1024).round()} KB' : 'Metadata';
 
-  void removeBlackoutDate(String id) {
-    _blackoutDates.removeWhere((b) => b.id == id);
-    notifyListeners();
-  }
+      // FIXED: Exact columns matching 01_schema.sql public.medical_records
+      await SupabaseConfig.client.from('medical_records').insert({
+        'patient_id': currentPatient.id,
+        'title': title.trim(),
+        'title_bn': title.trim(),
+        'type': type,
+        'doctor_name': 'Uploaded by Patient',
+        'file_name': fileName,
+        'file_size': fileSize,
+        'file_url': storagePath,
+        'interpretation': {
+          'summary': 'Patient clinical document archived in private Supabase vault.',
+          'summaryBn': 'রোগীর স্বাস্থ্য নথি সুরক্ষিত ভল্টে সংরক্ষিত।',
+          'findings': ['Protected by Supabase RLS'],
+          'findingsBn': ['সুপাবেজ আরএলএস দ্বারা সুরক্ষিত'],
+          'medicines': [],
+        },
+      });
 
-  // 7. Admin Doctor Controls
-  void toggleDoctorVerification(String doctorId) {
-    final idx = _doctors.indexWhere((d) => d.id == doctorId);
-    if (idx != -1) {
-      _doctors[idx].isVerified = !_doctors[idx].isVerified;
-      notifyListeners();
+      await refreshAllData();
+      return const ActionResult(success: true);
+    } catch (e) {
+      if (storagePath != null) {
+        await SupabaseConfig.client.storage.from('medical_vault').remove([storagePath]).catchError((_) => <FileObject>[]);
+      }
+      return ActionResult(success: false, error: e.toString());
     }
   }
 
-  void toggleDoctorStatus(String doctorId) {
-    final idx = _doctors.indexWhere((d) => d.id == doctorId);
-    if (idx != -1) {
-      _doctors[idx].status =
-          _doctors[idx].status == 'active' ? 'inactive' : 'active';
-      notifyListeners();
+  Future<String?> createMedicalRecordSignedUrl(String storagePath) async {
+    if (!SupabaseConfig.isConfigured || storagePath.isEmpty) return null;
+    return SupabaseConfig.client.storage.from('medical_vault').createSignedUrl(storagePath, 300);
+  }
+
+  // --- 6. Schedule & Blackout Management ---
+  Future<ActionResult> updateDoctorSchedule(String doctorId, List<DoctorScheduleDay> schedule) async {
+    if (!SupabaseConfig.isConfigured) {
+      return const ActionResult(success: false, error: 'Supabase is not configured.');
+    }
+    try {
+      final rows = schedule
+          .map((d) => {
+                'doctor_id': doctorId,
+                'day_of_week': d.day,
+                'is_available': d.isAvailable,
+                'slot_duration_minutes': 20,
+                'intervals': d.isAvailable ? d.intervals.map((i) => i.toJson()).toList() : [],
+              })
+          .toList();
+
+      await SupabaseConfig.client.from('doctor_schedules').upsert(rows, onConflict: 'doctor_id,day_of_week');
+      await refreshAllData();
+      return const ActionResult(success: true);
+    } on PostgrestException catch (e) {
+      return ActionResult(success: false, error: e.message);
+    } catch (e) {
+      return ActionResult(success: false, error: e.toString());
     }
   }
 
-  void addDoctor(Doctor doctor) {
-    _doctors.add(doctor);
-    _doctorSchedules[doctor.id] = defaultSchedule;
-    notifyListeners();
-  }
-
-  void updateDoctor(Doctor doctor) {
-    final idx = _doctors.indexWhere((d) => d.id == doctor.id);
-    if (idx != -1) {
-      _doctors[idx] = doctor;
-      notifyListeners();
+  Future<ActionResult> addBlackoutDate(String doctorId, String date, String reason, String? reasonBn) async {
+    if (!SupabaseConfig.isConfigured) {
+      return const ActionResult(success: false, error: 'Supabase is not configured.');
+    }
+    try {
+      await SupabaseConfig.client.from('blackout_dates').insert({
+        'doctor_id': doctorId,
+        'date': date,
+        'reason': reason,
+        'reason_bn': reasonBn ?? reason,
+      });
+      await refreshAllData();
+      return const ActionResult(success: true);
+    } on PostgrestException catch (e) {
+      return ActionResult(success: false, error: e.message);
+    } catch (e) {
+      return ActionResult(success: false, error: e.toString());
     }
   }
 
-  // 8. Admin Patient Controls
-  void togglePatientStatus(String patientId) {
-    final idx = _patients.indexWhere((p) => p.id == patientId);
-    if (idx != -1) {
-      _patients[idx].status =
-          _patients[idx].status == 'active' ? 'suspended' : 'active';
-      notifyListeners();
+  Future<ActionResult> removeBlackoutDate(String id) async {
+    if (!SupabaseConfig.isConfigured) {
+      return const ActionResult(success: false, error: 'Supabase is not configured.');
+    }
+    try {
+      await SupabaseConfig.client.from('blackout_dates').delete().eq('id', id);
+      await refreshAllData();
+      return const ActionResult(success: true);
+    } catch (e) {
+      return ActionResult(success: false, error: e.toString());
     }
   }
 
-  // 9. Admin Refund Authorization
-  void authorizeRefund(String transactionId, String reason) {
-    final idx = _transactions.indexWhere((t) => t.id == transactionId);
-    if (idx != -1) {
-      _transactions[idx].status = 'REFUNDED';
-      _transactions[idx].refundReason = reason;
-      _transactions[idx].refundedAt =
-          DateTime.now().toString().substring(0, 16);
-
-      final notif = NotificationItem(
-        id: 'notif-${DateTime.now().millisecondsSinceEpoch}',
-        recipientRole: 'patient',
-        recipientId: _transactions[idx].patientId,
-        title: 'Refund Approved: ৳${_transactions[idx].totalAmount}',
-        titleBn: 'রিফান্ড অনুমোদিত: ৳${_transactions[idx].totalAmount}',
-        message: 'Admin authorized refund for Txn $transactionId ($reason).',
-        messageBn: 'এডমিন কর্তৃক ট্রানজেকশন $transactionId এর রিফান্ড অনুমোদিত হয়েছে ($reason)।',
-        timestamp: 'Just now',
-        category: 'refund',
-      );
-      _notifications.insert(0, notif);
-      notifyListeners();
+  // --- 7. Profile Updates ---
+  Future<ActionResult> updatePatientProfile({
+    String? phone,
+    String? address,
+    String? bloodGroup,
+    int? age,
+  }) async {
+    if (!SupabaseConfig.isConfigured || _authUserId == null || currentPatient.id.isEmpty) {
+      return const ActionResult(success: false, error: 'Authenticated patient profile required.');
+    }
+    try {
+      final patUpdate = <String, dynamic>{};
+      if (address != null) patUpdate['address'] = address;
+      if (bloodGroup != null && bloodGroup.isNotEmpty) patUpdate['blood_group'] = bloodGroup;
+      if (age != null) patUpdate['age'] = age;
+      if (patUpdate.isNotEmpty) {
+        await SupabaseConfig.client.from('patients').update(patUpdate).eq('id', currentPatient.id);
+      }
+      if (phone != null) {
+        await SupabaseConfig.client.from('profiles').update({'phone': phone}).eq('id', _authUserId!);
+      }
+      await refreshAllData();
+      return const ActionResult(success: true);
+    } on PostgrestException catch (e) {
+      return ActionResult(success: false, error: e.message);
+    } catch (e) {
+      return ActionResult(success: false, error: e.toString());
     }
   }
 
-  // 10. Admin Review Moderation & Dispute Resolution
-  void moderateReview(String reviewId, String status) {
-    final idx = _reviews.indexWhere((r) => r.id == reviewId);
-    if (idx != -1) {
-      _reviews[idx].status = status;
-      notifyListeners();
+  // --- 8. Admin & Doctor Controls ---
+  Future<ActionResult> toggleDoctorVerification(String doctorId) async {
+    final doc = _doctors.where((d) => d.id == doctorId).firstOrNull;
+    if (doc == null) return const ActionResult(success: false, error: 'Doctor not found.');
+    try {
+      await SupabaseConfig.client
+          .from('doctors')
+          .update({'is_verified': !doc.isVerified})
+          .eq('id', doctorId);
+      await refreshAllData();
+      return const ActionResult(success: true);
+    } on PostgrestException catch (e) {
+      return ActionResult(success: false, error: e.message);
     }
   }
 
-  void resolveDispute(String disputeId, String notes, bool grantRefund) {
-    final idx = _disputes.indexWhere((d) => d.id == disputeId);
-    if (idx != -1) {
-      _disputes[idx].status = 'RESOLVED';
-      _disputes[idx].resolutionNotes = notes;
-      _disputes[idx].refundGranted = grantRefund;
-      notifyListeners();
+  Future<ActionResult> toggleDoctorStatus(String doctorId) async {
+    final doc = _doctors.where((d) => d.id == doctorId).firstOrNull;
+    if (doc == null) return const ActionResult(success: false, error: 'Doctor not found.');
+    final nextStatus = doc.status == 'active' ? 'inactive' : 'active';
+    try {
+      await SupabaseConfig.client.from('doctors').update({'status': nextStatus}).eq('id', doctorId);
+      await refreshAllData();
+      return const ActionResult(success: true);
+    } on PostgrestException catch (e) {
+      return ActionResult(success: false, error: e.message);
     }
   }
 
-  // 11. Notification Actions
-  void markNotificationRead(String id) {
+  // FIXED: Exact SQL parameter names matching 02_functions.sql / 06_integration_fixes.sql
+  Future<ActionResult> addDoctor(Doctor doctor, {required String password}) async {
+    if (!SupabaseConfig.isConfigured) {
+      return const ActionResult(success: false, error: 'Supabase is not configured.');
+    }
+    try {
+      await SupabaseConfig.client.rpc('admin_create_doctor', params: {
+        'p_email': doctor.email.trim(),
+        'p_password': password,
+        'p_full_name': doctor.name.trim(),
+        'p_full_name_bn': doctor.nameBn.trim(),
+        'p_bmdc_reg_number': doctor.bmdcRegNumber.trim(),
+        'p_degrees': doctor.degrees.trim(),
+        'p_specialty': doctor.specialty,
+        'p_consultation_fee': doctor.consultationFee,
+        'p_affiliation': doctor.affiliation.trim(),
+        'p_gender': doctor.gender,
+      });
+      await refreshAllData();
+      return const ActionResult(success: true);
+    } on PostgrestException catch (e) {
+      return ActionResult(success: false, error: e.message);
+    } catch (e) {
+      return ActionResult(success: false, error: e.toString());
+    }
+  }
+
+  Future<ActionResult> updateDoctor(Doctor doctor) async {
+    if (!SupabaseConfig.isConfigured) {
+      return const ActionResult(success: false, error: 'Supabase is not configured.');
+    }
+    try {
+      final update = <String, dynamic>{
+        'degrees': doctor.degrees,
+        'specialty': doctor.specialty,
+        'affiliation': doctor.affiliation,
+        'about': doctor.about,
+        'about_bn': doctor.aboutBn,
+        'is_online': doctor.isOnline,
+      };
+      if (_currentRole == 'admin') {
+        update['consultation_fee'] = doctor.consultationFee;
+        update['bmdc_reg_number'] = doctor.bmdcRegNumber;
+      }
+      await SupabaseConfig.client.from('doctors').update(update).eq('id', doctor.id);
+      if (doctor.userId != null && doctor.userId!.isNotEmpty) {
+        await SupabaseConfig.client.from('profiles').update({
+          'full_name': doctor.name,
+          'phone': doctor.phone,
+        }).eq('id', doctor.userId!);
+      }
+      await refreshAllData();
+      return const ActionResult(success: true);
+    } on PostgrestException catch (e) {
+      return ActionResult(success: false, error: e.message);
+    } catch (e) {
+      return ActionResult(success: false, error: e.toString());
+    }
+  }
+
+  Future<ActionResult> togglePatientStatus(String patientId) async {
+    final pat = _patients.where((p) => p.id == patientId).firstOrNull;
+    if (pat == null || pat.userId == null) {
+      return const ActionResult(success: false, error: 'Patient not found.');
+    }
+    final nextStatus = pat.status == 'active' ? 'suspended' : 'active';
+    try {
+      await SupabaseConfig.client
+          .from('profiles')
+          .update({'account_status': nextStatus})
+          .eq('id', pat.userId!);
+      await refreshAllData();
+      return const ActionResult(success: true);
+    } on PostgrestException catch (e) {
+      return ActionResult(success: false, error: e.message);
+    }
+  }
+
+  Future<ActionResult> authorizeRefund(String transactionId, String reason) async {
+    try {
+      await SupabaseConfig.client.rpc('admin_process_refund', params: {
+        'p_transaction_id': transactionId,
+        'p_refund_reason': reason,
+      });
+      await refreshAllData();
+      return const ActionResult(success: true);
+    } on PostgrestException catch (e) {
+      return ActionResult(success: false, error: e.message);
+    } catch (e) {
+      return ActionResult(success: false, error: e.toString());
+    }
+  }
+
+  Future<ActionResult> moderateReview(String reviewId, String status) async {
+    try {
+      await SupabaseConfig.client.from('reviews').update({'status': status}).eq('id', reviewId);
+      await refreshAllData();
+      return const ActionResult(success: true);
+    } on PostgrestException catch (e) {
+      return ActionResult(success: false, error: e.message);
+    }
+  }
+
+  Future<ActionResult> resolveDispute(String disputeId, String notes, bool grantRefund) async {
+    try {
+      await SupabaseConfig.client.rpc('admin_resolve_dispute', params: {
+        'p_dispute_id': disputeId,
+        'p_notes': notes,
+        'p_grant_refund': grantRefund,
+      });
+      await refreshAllData();
+      return const ActionResult(success: true);
+    } on PostgrestException catch (e) {
+      return ActionResult(success: false, error: e.message);
+    } catch (e) {
+      return ActionResult(success: false, error: e.toString());
+    }
+  }
+
+  Future<void> markNotificationRead(String id) async {
+    if (!SupabaseConfig.isConfigured) return;
+    await SupabaseConfig.client.from('notifications').update({'read': true}).eq('id', id);
     final idx = _notifications.indexWhere((n) => n.id == id);
     if (idx != -1) {
       _notifications[idx].read = true;
@@ -592,38 +1437,38 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  void markAllNotificationsRead() {
+  Future<void> markAllNotificationsRead() async {
+    if (!SupabaseConfig.isConfigured || _authUserId == null) return;
+    await SupabaseConfig.client
+        .from('notifications')
+        .update({'read': true})
+        .eq('recipient_id', _authUserId!)
+        .eq('read', false);
     for (final n in _notifications) {
-      if (n.recipientRole == _currentRole) {
-        n.read = true;
-      }
+      n.read = true;
     }
     notifyListeners();
   }
 
-  // 12. Check if consultation Join button is active (10 minute window)
+  // 10-minute active call join window check
   bool canJoinCall(Appointment appointment) {
-    if (appointment.status != 'UPCOMING' && appointment.status != 'IN_PROGRESS') {
+    if (appointment.status != 'UPCOMING' &&
+        appointment.status != 'RESCHEDULED' &&
+        appointment.status != 'IN_PROGRESS') {
       return false;
     }
     final aptDate = DateTime.tryParse(appointment.date);
     if (aptDate == null) return false;
-
     final parts = appointment.time.split(':');
-    final aptTime = DateTime(
+    if (parts.length < 2) return false;
+    final aptDateTime = DateTime(
       aptDate.year,
       aptDate.month,
       aptDate.day,
-      int.parse(parts[0]),
-      int.parse(parts[1]),
+      int.tryParse(parts[0]) ?? 0,
+      int.tryParse(parts[1]) ?? 0,
     );
-
-    // Join window: From 10 minutes BEFORE start time until duration minutes AFTER start time
-    final windowStart = aptTime.subtract(const Duration(minutes: 10));
-    final windowEnd =
-        aptTime.add(Duration(minutes: appointment.durationMinutes));
-
-    return _demoClock.isAfter(windowStart) && _demoClock.isBefore(windowEnd);
+    final diffMinutes = _demoClock.difference(aptDateTime).inMinutes;
+    return diffMinutes >= 0 && diffMinutes <= 10;
   }
 }
-

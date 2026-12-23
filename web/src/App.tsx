@@ -4,6 +4,7 @@ import { LanguageProvider } from './context/LanguageContext'
 import { AppProvider } from './context/AppContext'
 import { PublicLayout } from './layouts/PublicLayout'
 import { DashboardLayout } from './layouts/DashboardLayout'
+import { ProtectedRoute } from './components/ProtectedRoute'
 
 // Public Pages
 import { HomePage } from './pages/HomePage'
@@ -65,8 +66,15 @@ function App() {
                 <Route path="register" element={<RegisterPage />} />
               </Route>
 
-              {/* Patient Dashboard Routes */}
-              <Route path="/patient" element={<DashboardLayout />}>
+              {/* Patient Dashboard Routes (Authenticated Patient Only) */}
+              <Route
+                path="/patient"
+                element={
+                  <ProtectedRoute allowedRoles={['patient']}>
+                    <DashboardLayout />
+                  </ProtectedRoute>
+                }
+              >
                 <Route index element={<Navigate to="/patient/dashboard" replace />} />
                 <Route path="dashboard" element={<PatientDashboard />} />
                 <Route path="appointments" element={<PatientAppointments />} />
@@ -78,8 +86,15 @@ function App() {
                 <Route path="profile" element={<PatientProfile />} />
               </Route>
 
-              {/* Doctor Dashboard Routes */}
-              <Route path="/doctor" element={<DashboardLayout />}>
+              {/* Doctor Dashboard Routes (Authenticated Doctor Only) */}
+              <Route
+                path="/doctor"
+                element={
+                  <ProtectedRoute allowedRoles={['doctor']}>
+                    <DashboardLayout />
+                  </ProtectedRoute>
+                }
+              >
                 <Route index element={<Navigate to="/doctor/dashboard" replace />} />
                 <Route path="dashboard" element={<DoctorDashboard />} />
                 <Route path="schedule" element={<DoctorSchedule />} />
@@ -90,8 +105,15 @@ function App() {
                 <Route path="profile" element={<DoctorProfile />} />
               </Route>
 
-              {/* Admin Dashboard Routes */}
-              <Route path="/admin" element={<DashboardLayout />}>
+              {/* Admin Dashboard Routes (Authenticated Admin Only) */}
+              <Route
+                path="/admin"
+                element={
+                  <ProtectedRoute allowedRoles={['admin']}>
+                    <DashboardLayout />
+                  </ProtectedRoute>
+                }
+              >
                 <Route index element={<Navigate to="/admin/dashboard" replace />} />
                 <Route path="dashboard" element={<AdminDashboard />} />
                 <Route path="doctors" element={<AdminDoctors />} />

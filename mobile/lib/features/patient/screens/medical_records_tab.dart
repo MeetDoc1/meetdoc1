@@ -89,43 +89,34 @@ class _MedicalRecordsTabState extends State<MedicalRecordsTab> {
                 height: 48,
                 child: FilledButton.icon(
                   icon: const Icon(Icons.cloud_upload_rounded),
-                  label: Text(lang == 'bn' ? 'সংরক্ষণ করুন' : 'Simulate Upload & Save'),
-                  onPressed: () {
+                  label: Text(lang == 'bn' ? 'সুপাবেজে সংরক্ষণ করুন' : 'Save Record to Supabase'),
+                  onPressed: () async {
                     final title = titleController.text.trim();
                     if (title.isEmpty) return;
 
-                    final newRec = MedicalRecordItem(
-                      id: 'REC-${DateTime.now().millisecondsSinceEpoch % 1000}',
-                      patientId: widget.state.currentPatient.id,
+                    final messenger = ScaffoldMessenger.of(this.context);
+                    final fileName = '${title.toLowerCase().replaceAll(' ', '_')}.pdf';
+                    Navigator.pop(ctx);
+
+                    final res = await widget.state.uploadMedicalRecord(
                       title: title,
-                      titleBn: title,
                       type: selectedType,
-                      doctorName: 'Self-Uploaded by Patient',
-                      date: DateTime.now().toString().substring(0, 10),
-                      fileName: '${title.toLowerCase().replaceAll(' ', '_')}.pdf',
-                      fileSize: '780 KB',
-                      interpretation: RecordInterpretation(
-                        summary: 'Patient self-uploaded clinical document saved in HIPAA-compliant vault.',
-                        summaryBn: 'রোগী কর্তৃক আপলোডকৃত স্বাস্থ্য নথি ভল্টে সংরক্ষিত হয়েছে।',
-                        findings: [
-                          'Document archived and available to consulting doctor during visit',
-                          'Ready for tele-consultation review',
-                        ],
-                        findingsBn: [
-                          'পরামর্শ চলাকালীন ডাক্তারের কাছে দৃশ্যমান হবে',
-                          'টেলিমেডিসিন রিভিউর জন্য প্রস্তুত',
-                        ],
-                      ),
+                      fileName: fileName,
                     );
 
-                    widget.state.medicalRecords.insert(0, newRec);
-                    Navigator.pop(ctx);
-                    setState(() => _selectedRecord = newRec);
+                    if (!mounted) return;
+                    if (res.success && widget.state.medicalRecords.isNotEmpty) {
+                      setState(() => _selectedRecord = widget.state.medicalRecords.first);
+                    }
 
-                    ScaffoldMessenger.of(context).showSnackBar(
+                    messenger.showSnackBar(
                       SnackBar(
-                        content: Text(lang == 'bn' ? 'নথি সফলভাবে আপলোড হয়েছে' : 'Document uploaded successfully!'),
-                        backgroundColor: AppColors.success,
+                        content: Text(
+                          res.success
+                              ? (lang == 'bn' ? 'নথি সুপাবেজে সংরক্ষিত হয়েছে' : 'Medical record saved to Supabase!')
+                              : (res.error ?? 'Failed to save medical record.'),
+                        ),
+                        backgroundColor: res.success ? AppColors.success : AppColors.danger,
                       ),
                     );
                   },

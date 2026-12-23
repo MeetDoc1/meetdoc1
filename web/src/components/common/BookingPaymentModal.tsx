@@ -4,19 +4,21 @@ import {
   VideoIcon,
   ShieldCheckIcon,
   CreditCardIcon,
-  CheckCircleIcon,
   ClockIcon,
+  AlertCircleIcon,
 } from '../Icons'
 import type { Doctor } from '../../types/doctor'
 import { useLanguage } from '../../context/useLanguage'
 import { useApp } from '../../context/AppContext'
+import { isPaymentGatewayConfigured } from '../../lib/paymentGateway'
+import { formatTime12Hour } from '../../utils/scheduleUtils'
 
 interface BookingPaymentModalProps {
   doctor: Doctor
   date: string
   time: string
   onClose: () => void
-  onSuccess: (appointmentId: string) => void
+  onSuccess: (appointmentRef: string, paymentNotice?: string) => void
 }
 
 export const BookingPaymentModal: React.FC<BookingPaymentModalProps> = ({
@@ -32,7 +34,7 @@ export const BookingPaymentModal: React.FC<BookingPaymentModalProps> = ({
   const [reason, setReason] = useState('')
   const [selectedSymptoms, setSelectedSymptoms] = useState<string[]>([])
   const [paymentMethod, setPaymentMethod] = useState<'bKash' | 'Nagad' | 'Visa/Mastercard'>('bKash')
-  const [phoneNumber, setPhoneNumber] = useState('01712-345678')
+  const [phoneNumber, setPhoneNumber] = useState(currentPatient?.phone || '')
   const [error, setError] = useState<string | null>(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
 
@@ -53,30 +55,28 @@ export const BookingPaymentModal: React.FC<BookingPaymentModalProps> = ({
     )
   }
 
-  const handleConfirmBooking = (e: React.FormEvent) => {
+  const handleConfirmBooking = async (e: React.FormEvent) => {
     e.preventDefault()
     setIsSubmitting(true)
     setError(null)
 
-    // Simulate short network delay for realism
-    setTimeout(() => {
-      const res = bookAppointment({
-        doctorId: doctor.id,
-        date,
-        time,
-        reason: reason || 'Telemedicine health consultation',
-        symptoms: selectedSymptoms,
-        paymentMethod,
-      })
+    const res = await bookAppointment({
+      doctorId: doctor.id,
+      date,
+      time,
+      reason: reason.trim() || 'Telemedicine health consultation',
+      symptoms: selectedSymptoms,
+      paymentMethod,
+      customerPhone: phoneNumber.trim() || undefined,
+    })
 
-      if (res.success && res.appointmentId) {
-        setIsSubmitting(false)
-        onSuccess(res.appointmentId)
-      } else {
-        setIsSubmitting(false)
-        setError(res.error || 'Failed to complete booking.')
-      }
-    }, 600)
+    setIsSubmitting(false)
+
+    if (res.success && (res.customId || res.appointmentId)) {
+      onSuccess(res.customId || res.appointmentId || '', res.paymentNotice)
+    } else {
+      setError(res.error || 'Failed to complete booking.')
+    }
   }
 
   const doctorName = language === 'bn' ? doctor.nameBn : doctor.name
@@ -107,120 +107,140 @@ export const BookingPaymentModal: React.FC<BookingPaymentModalProps> = ({
             </div>
             <div>
               <h3 className="modal-title">
-                {language === 'bn' ? 'অ্যাপয়েন্টমেন্ট ও পেমেন্ট নিশ্চিতকরণ' : 'Confirm Appointment & Payment'}
+                {language === 'bn'
+                  ? 'অ্যাপয়েন্টমেন্ট ও পেমেন্ট নিশ্চিতকরণ'
+                  : 'Confirm Appointment & Checkout'}
               </h3>
               <span style={{ fontSize: '0.78rem', color: 'var(--color-text-muted)' }}>
-                {language === 'bn' ? 'অনলাইন এইচডি ভিডিও কনসালটেশন' : 'Online HD Telehealth Consultation'}
+                {language === 'bn'
+                  ? 'অনলাইন এইচডি ভিডিও কনসালটেশন (২০ মিনিট)'
+                  : 'Online Telehealth Consultation (20 mins)'}
               </span>
             </div>
           </div>
-          <button
-            type="button"
-            className="btn btn-ghost"
-            style={{ padding: '6px' }}
-            onClick={onClose}
-            aria-label="Close modal"
-          >
+          <button type="button" className="btn btn-ghost" style={{ padding: '6px' }} onClick={onClose}>
             <CloseIcon size={20} />
           </button>
         </div>
 
-        <form onSubmit={handleConfirmBooking}>
-          <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
-            {/* Appointment Details Summary Card */}
+        <form onSubmit={(e) => void handleConfirmBooking(e)}>
+          <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+            {/* Summary strip */}
             <div
               style={{
-                backgroundColor: 'var(--color-bg-card-alt)',
-                padding: '14px 16px',
+                padding: '12px 14px',
                 borderRadius: '10px',
+                backgroundColor: 'var(--color-bg-card-alt)',
                 border: '1px solid var(--color-border)',
                 display: 'flex',
-                flexDirection: 'column',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                flexWrap: 'wrap',
                 gap: '8px',
               }}
             >
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-                <div>
-                  <strong style={{ fontSize: '1rem', color: 'var(--color-text-title)' }}>{doctorName}</strong>
-                  <div style={{ fontSize: '0.82rem', color: 'var(--color-text-muted)' }}>{doctorSpecialty}</div>
+              <div>
+                <strong style={{ fontSize: '0.95rem', color: 'var(--color-text-title)' }}>
+                  {doctorName}
+                </strong>
+                <div style={{ fontSize: '0.8rem', color: 'var(--color-text-muted)' }}>
+                  {doctorSpecialty}
                 </div>
-                <div style={{ textAlign: 'right' }}>
-                  <div style={{ fontSize: '1.2rem', fontWeight: 700, color: 'var(--color-primary)' }}>
-                    {doctor.currency}{doctor.consultationFee}
-                  </div>
-                  <span style={{ fontSize: '0.72rem', color: 'var(--color-text-muted)' }}>
-                    {language === 'bn' ? 'মোট ফি (BDT)' : 'Standard Fee'}
+                <div
+                  style={{
+                    fontSize: '0.82rem',
+                    color: 'var(--color-primary)',
+                    fontWeight: 600,
+                    marginTop: '4px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '4px',
+                  }}
+                >
+                  <ClockIcon size={14} />
+                  <span>
+                    {date} • {formatTime12Hour(time)} (20 min)
                   </span>
                 </div>
               </div>
-
-              <div
-                style={{
-                  display: 'flex',
-                  gap: '16px',
-                  paddingTop: '8px',
-                  borderTop: '1px dashed var(--color-border)',
-                  fontSize: '0.85rem',
-                  color: 'var(--color-text-title)',
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                  <ClockIcon size={16} className="text-teal" />
-                  <span>
-                    <strong>{date}</strong> at <strong>{time}</strong>
-                  </span>
+              <div style={{ textAlign: 'right' }}>
+                <div style={{ fontSize: '0.72rem', color: 'var(--color-text-muted)' }}>
+                  Consultation Fee
                 </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                  <ShieldCheckIcon size={16} className="text-teal" />
-                  <span>Patient: <strong>{currentPatient.name}</strong></span>
-                </div>
+                <strong style={{ fontSize: '1.25rem', color: 'var(--color-primary)' }}>
+                  {doctor.currency}
+                  {doctor.consultationFee}
+                </strong>
               </div>
             </div>
 
-            {/* Reason for Visit */}
+            {/* Honest payment gateway status notice */}
+            {!isPaymentGatewayConfigured && (
+              <div
+                style={{
+                  padding: '10px 12px',
+                  borderRadius: '8px',
+                  backgroundColor: '#fef3c7',
+                  border: '1px solid #f59e0b',
+                  color: '#92400e',
+                  fontSize: '0.8rem',
+                  display: 'flex',
+                  gap: '8px',
+                  alignItems: 'flex-start',
+                }}
+              >
+                <AlertCircleIcon size={16} style={{ flexShrink: 0, marginTop: '2px' }} />
+                <span>
+                  <strong>Payment Gateway Not Connected:</strong> Confirming will reserve this slot in Supabase with <code>payment_status = PENDING</code>. No real charge will be simulated until a live bKash/Nagad/SSLCommerz gateway is configured.
+                </span>
+              </div>
+            )}
+
+            {error && (
+              <div
+                role="alert"
+                style={{
+                  padding: '10px 12px',
+                  borderRadius: '8px',
+                  backgroundColor: '#fee2e2',
+                  border: '1px solid #fca5a5',
+                  color: '#991b1b',
+                  fontSize: '0.84rem',
+                }}
+              >
+                {error}
+              </div>
+            )}
+
             <div>
-              <label className="form-label" style={{ fontWeight: 600, display: 'block', marginBottom: '6px' }}>
-                {language === 'bn' ? 'পরামর্শের মূল কারণ (সংক্ষেপে):' : 'Reason for Consultation:'}
+              <label className="form-label" style={{ fontWeight: 600 }}>
+                Reason for Visit
               </label>
-              <input
-                type="text"
+              <textarea
+                rows={2}
+                required
                 className="form-input"
-                placeholder={
-                  language === 'bn'
-                    ? 'যেমন: গত ৩ দিন ধরে জ্বর ও সর্দি...'
-                    : 'e.g., Persistent dry cough, seasonal allergy review...'
-                }
+                placeholder="Describe your main symptoms or health concern..."
                 value={reason}
                 onChange={(e) => setReason(e.target.value)}
               />
             </div>
 
-            {/* Quick Symptom Chips */}
             <div>
-              <label className="form-label" style={{ fontWeight: 600, display: 'block', marginBottom: '6px' }}>
-                {language === 'bn' ? 'লক্ষণসমূহ বেছে নিন (ঐচ্ছিক):' : 'Select Symptoms (Optional):'}
+              <label className="form-label" style={{ fontWeight: 600 }}>
+                Common Symptoms (Optional)
               </label>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
                 {commonSymptoms.map((sym) => {
-                  const isChecked = selectedSymptoms.includes(sym)
+                  const active = selectedSymptoms.includes(sym)
                   return (
                     <button
                       key={sym}
                       type="button"
                       onClick={() => toggleSymptom(sym)}
-                      style={{
-                        padding: '4px 10px',
-                        borderRadius: '9999px',
-                        fontSize: '0.78rem',
-                        fontWeight: isChecked ? 600 : 400,
-                        backgroundColor: isChecked ? 'var(--color-primary)' : 'var(--color-bg-card-alt)',
-                        color: isChecked ? '#ffffff' : 'var(--color-text-body)',
-                        border: isChecked ? '1px solid var(--color-primary)' : '1px solid var(--color-border)',
-                        cursor: 'pointer',
-                        transition: 'all 0.15s ease',
-                      }}
+                      className={`filter-btn-pill ${active ? 'active' : ''}`}
+                      style={{ fontSize: '0.78rem', padding: '4px 10px' }}
                     >
-                      {isChecked ? '✓ ' : '+ '}
                       {sym}
                     </button>
                   )
@@ -228,139 +248,65 @@ export const BookingPaymentModal: React.FC<BookingPaymentModalProps> = ({
               </div>
             </div>
 
-            {/* Mock Payment Selector */}
             <div>
-              <label className="form-label" style={{ fontWeight: 600, display: 'block', marginBottom: '8px' }}>
-                {language === 'bn' ? 'সিমুলেটেড পেমেন্ট পদ্ধতি নির্বাচন করুন:' : 'Select Mock Payment Gateway:'}
+              <label className="form-label" style={{ fontWeight: 600 }}>
+                <CreditCardIcon size={14} style={{ marginRight: '6px' }} />
+                Preferred Payment Method
               </label>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '8px' }}>
-                <button
-                  type="button"
-                  onClick={() => setPaymentMethod('bKash')}
-                  style={{
-                    padding: '10px 8px',
-                    borderRadius: '8px',
-                    border: paymentMethod === 'bKash' ? '2px solid #e2136e' : '1px solid var(--color-border)',
-                    backgroundColor: paymentMethod === 'bKash' ? '#fdf2f8' : 'var(--color-bg-card)',
-                    color: paymentMethod === 'bKash' ? '#be185d' : 'var(--color-text-title)',
-                    fontWeight: 700,
-                    fontSize: '0.85rem',
-                    cursor: 'pointer',
-                    textAlign: 'center',
-                  }}
-                >
-                  <div style={{ fontSize: '0.72rem', textTransform: 'uppercase', opacity: 0.8 }}>Bangladesh</div>
-                  bKash
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setPaymentMethod('Nagad')}
-                  style={{
-                    padding: '10px 8px',
-                    borderRadius: '8px',
-                    border: paymentMethod === 'Nagad' ? '2px solid #f97316' : '1px solid var(--color-border)',
-                    backgroundColor: paymentMethod === 'Nagad' ? '#fff7ed' : 'var(--color-bg-card)',
-                    color: paymentMethod === 'Nagad' ? '#c2410c' : 'var(--color-text-title)',
-                    fontWeight: 700,
-                    fontSize: '0.85rem',
-                    cursor: 'pointer',
-                    textAlign: 'center',
-                  }}
-                >
-                  <div style={{ fontSize: '0.72rem', textTransform: 'uppercase', opacity: 0.8 }}>Bangladesh</div>
-                  Nagad
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setPaymentMethod('Visa/Mastercard')}
-                  style={{
-                    padding: '10px 8px',
-                    borderRadius: '8px',
-                    border: paymentMethod === 'Visa/Mastercard' ? '2px solid var(--color-primary)' : '1px solid var(--color-border)',
-                    backgroundColor: paymentMethod === 'Visa/Mastercard' ? 'var(--color-primary-light)' : 'var(--color-bg-card)',
-                    color: paymentMethod === 'Visa/Mastercard' ? 'var(--color-primary)' : 'var(--color-text-title)',
-                    fontWeight: 700,
-                    fontSize: '0.85rem',
-                    cursor: 'pointer',
-                    textAlign: 'center',
-                  }}
-                >
-                  <div style={{ fontSize: '0.72rem', textTransform: 'uppercase', opacity: 0.8 }}>Card</div>
-                  Visa / Master
-                </button>
+                {(['bKash', 'Nagad', 'Visa/Mastercard'] as const).map((method) => (
+                  <button
+                    key={method}
+                    type="button"
+                    onClick={() => setPaymentMethod(method)}
+                    className={`filter-btn-pill ${paymentMethod === method ? 'active' : ''}`}
+                    style={{ padding: '8px', fontSize: '0.82rem', justifyContent: 'center' }}
+                  >
+                    {method}
+                  </button>
+                ))}
               </div>
             </div>
 
-            {/* Simulated Payment Account input */}
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-              <label style={{ fontSize: '0.78rem', color: 'var(--color-text-muted)' }}>
-                {paymentMethod === 'Visa/Mastercard'
-                  ? 'Simulated Card Number (Demo prefilled):'
-                  : `${paymentMethod} Mobile Wallet Number (Demo prefilled):`}
+            <div>
+              <label className="form-label" style={{ fontWeight: 600 }}>
+                Contact / Wallet Phone Number
               </label>
               <input
-                type="text"
+                type="tel"
                 className="form-input"
-                value={paymentMethod === 'Visa/Mastercard' ? '4111 •••• •••• 8821' : phoneNumber}
+                placeholder="+880 17XX-XXXXXX"
+                value={phoneNumber}
                 onChange={(e) => setPhoneNumber(e.target.value)}
               />
             </div>
 
-            {/* Disclaimer pill */}
             <div
               style={{
-                padding: '8px 12px',
-                backgroundColor: 'var(--color-sky-light)',
-                border: '1px solid var(--color-primary-border)',
-                borderRadius: '8px',
-                fontSize: '0.78rem',
-                color: 'var(--color-text-body)',
                 display: 'flex',
                 alignItems: 'center',
                 gap: '8px',
+                fontSize: '0.78rem',
+                color: 'var(--color-text-muted)',
               }}
             >
-              <CreditCardIcon size={16} className="text-teal" />
+              <ShieldCheckIcon size={16} className="text-teal" />
               <span>
-                {language === 'bn'
-                  ? 'এটি একটি ডেমো সিমুলেশন। কোনো আসল অর্থ কর্তন করা হবে না।'
-                  : 'Demonstration mock payment: No live gateway or real funds will be charged.'}
+                Slot concurrency and double-booking prevention are enforced atomically in PostgreSQL.
               </span>
             </div>
-
-            {error && (
-              <div
-                style={{
-                  padding: '8px 12px',
-                  backgroundColor: '#fee2e2',
-                  border: '1px solid #fca5a5',
-                  borderRadius: '8px',
-                  fontSize: '0.82rem',
-                  color: '#991b1b',
-                }}
-              >
-                {error}
-              </div>
-            )}
           </div>
 
           <div className="modal-footer">
-            <button type="button" className="btn btn-ghost" onClick={onClose} disabled={isSubmitting}>
-              {language === 'bn' ? 'বাতিল' : 'Cancel'}
+            <button type="button" className="btn btn-secondary" onClick={onClose} disabled={isSubmitting}>
+              Cancel
             </button>
             <button type="submit" className="btn btn-primary" disabled={isSubmitting}>
-              <CheckCircleIcon size={16} />
-              <span>
-                {isSubmitting
-                  ? language === 'bn'
-                    ? 'প্রক্রিয়াধীন...'
-                    : 'Processing...'
-                  : language === 'bn'
-                  ? `নিশ্চিত করুন (${doctor.currency}${doctor.consultationFee})`
-                  : `Pay & Confirm (${doctor.currency}${doctor.consultationFee})`}
-              </span>
+              {isSubmitting
+                ? 'Booking in Supabase...'
+                : isPaymentGatewayConfigured
+                ? `Pay & Book (${doctor.currency}${doctor.consultationFee})`
+                : `Reserve Slot (Pending Payment)`}
             </button>
           </div>
         </form>
@@ -368,4 +314,3 @@ export const BookingPaymentModal: React.FC<BookingPaymentModalProps> = ({
     </div>
   )
 }
-

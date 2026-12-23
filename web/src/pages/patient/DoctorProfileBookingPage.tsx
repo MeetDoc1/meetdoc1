@@ -14,14 +14,37 @@ import { useApp } from '../../context/AppContext'
 export const DoctorProfileBookingPage = () => {
   const { id } = useParams<{ id: string }>()
   const { language } = useLanguage()
-  const { doctors, reviews } = useApp()
+  const { doctors, reviews, dataLoading, isAuthenticated, currentRole } = useApp()
   const navigate = useNavigate()
 
-  const doctor = doctors.find((d) => d.id === id) || doctors[0]
+  const doctor = doctors.find((d) => d.id === id || d.customId === id)
 
   const [selectedSlot, setSelectedSlot] = useState<{ date: string; time: string } | null>(null)
   const [showBookingModal, setShowBookingModal] = useState(false)
   const [bookingSuccessId, setBookingSuccessId] = useState<string | null>(null)
+  const [bookingPaymentNotice, setBookingPaymentNotice] = useState<string | null>(null)
+
+  if (dataLoading && !doctor) {
+    return (
+      <div className="container" style={{ padding: '3rem 1rem', textAlign: 'center' }}>
+        <p>Loading doctor profile from Supabase...</p>
+      </div>
+    )
+  }
+
+  if (!doctor) {
+    return (
+      <div className="container" style={{ padding: '3rem 1rem', textAlign: 'center' }}>
+        <h2>Doctor not found</h2>
+        <p style={{ color: 'var(--color-text-muted)' }}>
+          This specialist profile could not be loaded from the database.
+        </p>
+        <Link to={isAuthenticated ? '/patient/find-doctors' : '/doctors'} className="btn btn-primary">
+          Back to Specialist Directory
+        </Link>
+      </div>
+    )
+  }
 
   const doctorReviews = reviews.filter((r) => r.doctorId === doctor.id && r.status === 'visible')
 
@@ -43,14 +66,18 @@ export const DoctorProfileBookingPage = () => {
   }
 
   const handleOpenBookingModal = () => {
-    if (selectedSlot) {
-      setShowBookingModal(true)
+    if (!selectedSlot) return
+    if (!isAuthenticated || currentRole !== 'patient') {
+      navigate(`/login?redirect=${encodeURIComponent(`/patient/find-doctors/${doctor.id}`)}`)
+      return
     }
+    setShowBookingModal(true)
   }
 
-  const handleBookingSuccess = (appointmentId: string) => {
+  const handleBookingSuccess = (appointmentId: string, paymentNotice?: string) => {
     setShowBookingModal(false)
     setBookingSuccessId(appointmentId)
+    setBookingPaymentNotice(paymentNotice || null)
   }
 
   return (
@@ -87,7 +114,12 @@ export const DoctorProfileBookingPage = () => {
               <div style={{ fontSize: '0.85rem', color: '#15803d' }}>
                 {language === 'bn'
                   ? `রেফারেন্স কোড: ${bookingSuccessId}। আপনার ড্যাশবোর্ড এবং শিডিউলে এটি যুক্ত হয়েছে।`
-                  : `Appointment #${bookingSuccessId} has been scheduled and added to your patient appointments.`}
+                  : `Appointment #${bookingSuccessId} has been saved in Supabase.`}
+                {bookingPaymentNotice && (
+                  <div style={{ marginTop: '4px', fontSize: '0.8rem', color: '#92400e' }}>
+                    {bookingPaymentNotice}
+                  </div>
+                )}
               </div>
             </div>
           </div>

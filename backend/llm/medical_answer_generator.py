@@ -96,68 +96,42 @@ def generate_medical_answer(
 
 
     prompt = f"""
-You are a medical information assistant.
+You are a medical information assistant for the MeetDoc clinical platform.
+The user described symptoms, and clinical retrieval identified the following possible condition:
 
-You must answer the user's question using ONLY the
-medical evidence provided below.
-
-You are NOT diagnosing the user.
-
-The retrieval system identified the following condition
-as the best matching medical topic:
-
-{disease}
-
-However, do not state that the user definitely has this
-condition. Explain the information carefully and avoid
-making a definitive diagnosis.
+Condition: {disease}
 
 USER QUESTION:
 {user_question}
 
-MEDICAL EVIDENCE:
+CLINICAL EVIDENCE EXTRACTS:
 {context}
 
-INSTRUCTIONS:
+CRITICAL INSTRUCTIONS:
+1. Provide a concise, clear symptom overview in 2 to 4 sentences ONLY.
+2. Explain briefly what this possible condition is and how the reported symptoms may relate to it.
+3. Use simple, reassuring, patient-friendly language.
+4. STRICT SAFETY RULES:
+   - Do NOT provide treatment options or disease management plans.
+   - Do NOT suggest, mention, or prescribe any medications, drugs, or dosages.
+   - Do NOT provide lengthy lifestyle or dietary advice.
+   - Do NOT claim or state that the user definitely has this condition (it is a preliminary informational correlation, never a definitive diagnosis).
+   - Do NOT include citations, document names, evidence numbers, or "Source:" lines in your response.
+5. If the evidence does not clearly relate to the question, state that in 1-2 simple sentences.
 
-1. Answer the user's question directly.
-2. Use ONLY the provided medical evidence.
-3. Never invent medical facts.
-4. Never state that the user definitely has the condition.
-5. Explain that the symptoms may be associated with the identified condition, but other medical conditions can cause similar symptoms.
-6. Organize your response into short paragraphs.
-7. Use simple, patient-friendly language.
-8. If appropriate, mention possible treatment or management options that are supported by the provided evidence.
-9. If the symptoms could require urgent medical evaluation according to the evidence, clearly advise the user to seek medical attention.
-10. If the evidence does not answer part of the question, explicitly say so.
-11. Keep the answer informative but concise (approximately 200–350 words).
-
-Return ONLY the final answer.
+Return ONLY the 2–4 sentence overview text.
 """
 
     response = ask_llama(
         prompt,
-        temperature=0.4,
-        max_tokens=500
+        temperature=0.2,
+        max_tokens=250
     )
 
-
     if not response:
-
         return (
-            "I could not generate an answer from "
-            "the available medical information."
+            "I could not generate a clear overview from the available medical information. "
+            "Please consult a doctor on MeetDoc for further evaluation."
         )
 
-
-    # Add source after the LLM answer
-
-    final_answer = response.strip()
-
-    if citation:
-
-        final_answer += (
-            f"\n\nSource: {citation}"
-        )
-
-    return final_answer
+    return response.strip()

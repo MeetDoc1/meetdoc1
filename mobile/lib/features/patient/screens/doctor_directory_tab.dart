@@ -8,8 +8,15 @@ import 'doctor_detail_screen.dart';
 
 class DoctorDirectoryTab extends StatefulWidget {
   final AppState state;
+  final String? initialSpecialty;
+  final VoidCallback? onSpecialtyCleared;
 
-  const DoctorDirectoryTab({super.key, required this.state});
+  const DoctorDirectoryTab({
+    super.key,
+    required this.state,
+    this.initialSpecialty,
+    this.onSpecialtyCleared,
+  });
 
   @override
   State<DoctorDirectoryTab> createState() => _DoctorDirectoryTabState();
@@ -17,16 +24,72 @@ class DoctorDirectoryTab extends StatefulWidget {
 
 class _DoctorDirectoryTabState extends State<DoctorDirectoryTab> {
   final _searchController = TextEditingController();
-  String _selectedSpecialty = 'All';
+  late String _selectedSpecialty;
   String _searchQuery = '';
   late String _selectedDateStr;
 
   @override
   void initState() {
     super.initState();
+    _selectedSpecialty = widget.initialSpecialty ?? 'All';
     final tomorrow = DateTime.now().add(const Duration(days: 1));
     _selectedDateStr =
         '${tomorrow.year.toString().padLeft(4, '0')}-${tomorrow.month.toString().padLeft(2, '0')}-${tomorrow.day.toString().padLeft(2, '0')}';
+  }
+
+  @override
+  void didUpdateWidget(covariant DoctorDirectoryTab oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.initialSpecialty != null &&
+        widget.initialSpecialty != oldWidget.initialSpecialty) {
+      setState(() {
+        _selectedSpecialty = widget.initialSpecialty!;
+      });
+    }
+  }
+
+  bool _matchesDoctorSpecialty(String docSpecialty, String filterVal) {
+    if (filterVal.isEmpty || filterVal.toLowerCase() == 'all') return true;
+    final docLower = docSpecialty.toLowerCase().trim();
+    final filterLower = filterVal.toLowerCase().trim();
+
+    // Exact or substring match
+    if (docLower.contains(filterLower) || filterLower.contains(docLower)) {
+      return true;
+    }
+
+    // Clinical root pairs
+    const rootPairs = [
+      ['cardiolog', 'cardiology'],
+      ['dermatolog', 'dermatology'],
+      ['neurolog', 'neurology'],
+      ['pediatric', 'pediatrics'],
+      ['psychiatr', 'mental health'],
+      ['psycholog', 'mental health'],
+      ['gynecolog', 'women'],
+      ['obstetric', 'women'],
+      ['urgent care', 'urgent care'],
+      ['infectious', 'infections'],
+      ['family medicine', 'family medicine'],
+      ['primary care', 'primary care'],
+      ['general physician', 'family medicine'],
+      ['gastroenterol', 'gastroenterology'],
+      ['pulmonolog', 'pulmonology'],
+      ['ophthalmolog', 'ophthalmology'],
+      ['endocrinolog', 'endocrinology'],
+      ['nephrolog', 'nephrology'],
+      ['urolog', 'urology'],
+    ];
+
+    for (final pair in rootPairs) {
+      final stem = pair[0];
+      final target = pair[1];
+      if (filterLower.contains(stem)) {
+        return docLower.contains(stem) || docLower.contains(target);
+      }
+    }
+
+    return false;
   }
 
   @override
@@ -38,7 +101,7 @@ class _DoctorDirectoryTabState extends State<DoctorDirectoryTab> {
   @override
   Widget build(BuildContext context) {
     final lang = widget.state.language;
-    final specialties = [
+    final baseSpecialties = [
       'All',
       'Family Medicine & Primary Care',
       'Pediatrics (Child Health)',
@@ -46,7 +109,14 @@ class _DoctorDirectoryTabState extends State<DoctorDirectoryTab> {
       'Gynecology & Obstetrics',
       'Cardiology & Heart Health',
       'Mental Health & Therapy',
+      'Neurology',
+      'Urgent Care & Infections',
     ];
+
+    final specialties = List<String>.from(baseSpecialties);
+    if (_selectedSpecialty != 'All' && !specialties.contains(_selectedSpecialty)) {
+      specialties.insert(1, _selectedSpecialty);
+    }
 
     // Filter doctors
     final filteredDoctors = widget.state.doctors.where((doc) {
@@ -55,10 +125,10 @@ class _DoctorDirectoryTabState extends State<DoctorDirectoryTab> {
       final matchesQuery = _searchQuery.isEmpty ||
           doc.name.toLowerCase().contains(_searchQuery.toLowerCase()) ||
           doc.nameBn.contains(_searchQuery) ||
-          doc.specialty.toLowerCase().contains(_searchQuery.toLowerCase());
+          doc.specialty.toLowerCase().contains(_searchQuery.toLowerCase()) ||
+          doc.degrees.toLowerCase().contains(_searchQuery.toLowerCase());
 
-      final matchesSpecialty =
-          _selectedSpecialty == 'All' || doc.specialty == _selectedSpecialty;
+      final matchesSpecialty = _matchesDoctorSpecialty(doc.specialty, _selectedSpecialty);
 
       return matchesQuery && matchesSpecialty;
     }).toList();
@@ -165,7 +235,12 @@ class _DoctorDirectoryTabState extends State<DoctorDirectoryTab> {
                       backgroundColor: AppColors.lightCardAlt,
                       selectedColor: AppColors.primary,
                       showCheckmark: false,
-                      onSelected: (_) => setState(() => _selectedSpecialty = spec),
+                      onSelected: (_) => setState(() {
+                        _selectedSpecialty = spec;
+                        if (spec == 'All') {
+                          widget.onSpecialtyCleared?.call();
+                        }
+                      }),
                     );
                   },
                 ),

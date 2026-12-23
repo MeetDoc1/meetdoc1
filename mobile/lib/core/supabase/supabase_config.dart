@@ -1,0 +1,77 @@
+import 'package:flutter/foundation.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+/// Central Supabase configuration for MeetDoc Mobile.
+///
+/// Supply live credentials at build/run time via `--dart-define`:
+/// ```sh
+/// flutter run \
+///   --dart-define=SUPABASE_URL=https://<project-ref>.supabase.co \
+///   --dart-define=SUPABASE_ANON_KEY=<anon-key>
+/// ```
+class SupabaseConfig {
+  static const String url = String.fromEnvironment(
+    'SUPABASE_URL',
+    defaultValue: 'https://meetdoc1-placeholder.supabase.co',
+  );
+
+  static const String anonKey = String.fromEnvironment(
+    'SUPABASE_ANON_KEY',
+    defaultValue: 'placeholder-anon-key',
+  );
+
+  static const String paymentGatewayUrl = String.fromEnvironment(
+    'PAYMENT_GATEWAY_URL',
+    defaultValue: '',
+  );
+
+  static bool get isConfigured {
+    return url.isNotEmpty &&
+        anonKey.isNotEmpty &&
+        !url.contains('placeholder') &&
+        !url.contains('your-project') &&
+        !anonKey.contains('placeholder') &&
+        !anonKey.contains('your-anon');
+  }
+
+  static bool get isPaymentGatewayConfigured {
+    return paymentGatewayUrl.isNotEmpty &&
+        !paymentGatewayUrl.contains('placeholder');
+  }
+
+  /// Consistent Asia/Dhaka (UTC+6) date formatter matching Web & PostgreSQL.
+  static DateTime clinicNow() {
+    return DateTime.now().toUtc().add(const Duration(hours: 6));
+  }
+
+  static String clinicDateIso([int offsetDays = 0]) {
+    final dt = clinicNow().add(Duration(days: offsetDays));
+    return '${dt.year.toString().padLeft(4, '0')}-'
+        '${dt.month.toString().padLeft(2, '0')}-'
+        '${dt.day.toString().padLeft(2, '0')}';
+  }
+
+  static bool _initialized = false;
+
+  static Future<void> initialize() async {
+    if (_initialized) return;
+    try {
+      await Supabase.initialize(
+        url: url,
+        publishableKey: anonKey,
+        authOptions: const FlutterAuthClientOptions(
+          authFlowType: AuthFlowType.pkce,
+        ),
+        realtimeClientOptions: const RealtimeClientOptions(
+          eventsPerSecond: 10,
+        ),
+      );
+      _initialized = true;
+      debugPrint('[Supabase Mobile] Initialized. Configured: $isConfigured');
+    } catch (e) {
+      debugPrint('[Supabase Mobile] Initialization notice: $e');
+    }
+  }
+
+  static SupabaseClient get client => Supabase.instance.client;
+}

@@ -3,6 +3,9 @@ import 'state/app_state.dart';
 import 'state/app_state_provider.dart';
 import 'core/theme/app_theme.dart';
 import 'features/onboarding/welcome_screen.dart';
+import 'features/patient/patient_shell.dart';
+import 'features/doctor/doctor_shell.dart';
+import 'features/admin/admin_shell.dart';
 
 class MeetDocApp extends StatefulWidget {
   const MeetDocApp({super.key});
@@ -26,6 +29,15 @@ class _MeetDocAppState extends State<MeetDocApp> {
     super.dispose();
   }
 
+  Widget _resolveHome() {
+    if (_state.isAuthenticated) {
+      if (_state.currentRole == 'doctor') return const DoctorShell();
+      if (_state.currentRole == 'admin') return const AdminShell();
+      return const PatientShell();
+    }
+    return const WelcomeScreen();
+  }
+
   @override
   Widget build(BuildContext context) {
     return AppStateProvider(
@@ -39,11 +51,10 @@ class _MeetDocAppState extends State<MeetDocApp> {
             theme: AppTheme.lightTheme,
             darkTheme: AppTheme.darkTheme,
             themeMode: _state.themeMode,
-            home: const WelcomeScreen(),
+            home: _resolveHome(),
           );
         },
       ),
     );
   }
 }
-

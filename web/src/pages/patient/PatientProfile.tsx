@@ -11,26 +11,48 @@ import { useApp } from '../../context/AppContext'
 
 export const PatientProfile = () => {
   const { t, language, setLanguage } = useLanguage()
-  const { currentPatient, updatePatientProfile } = useApp()
+  const { currentPatient, updatePatientProfile, uploadUserAvatar, dataLoading } = useApp()
 
-  const [name, setName] = useState(currentPatient.name)
-  const [nameBn, setNameBn] = useState(currentPatient.nameBn)
-  const [email, setEmail] = useState(currentPatient.email)
-  const [phone, setPhone] = useState(currentPatient.phone)
-  const [age, setAge] = useState(currentPatient.age)
-  const [bloodGroup, setBloodGroup] = useState(currentPatient.bloodGroup)
-  const [address, setAddress] = useState(currentPatient.address)
+  const [name, setName] = useState(currentPatient?.name || '')
+  const [nameBn, setNameBn] = useState(currentPatient?.nameBn || '')
+  const [email] = useState(currentPatient?.email || '')
+  const [phone, setPhone] = useState(currentPatient?.phone || '')
+  const [age, setAge] = useState(currentPatient?.age || 0)
+  const [bloodGroup, setBloodGroup] = useState(currentPatient?.bloodGroup || '')
+  const [address, setAddress] = useState(currentPatient?.address || '')
 
-  const [emergencyName, setEmergencyName] = useState(currentPatient.emergencyContact.name)
-  const [emergencyRel, setEmergencyRel] = useState(currentPatient.emergencyContact.relationship)
-  const [emergencyPhone, setEmergencyPhone] = useState(currentPatient.emergencyContact.phone)
+  const [emergencyName, setEmergencyName] = useState(currentPatient?.emergencyContact.name || '')
+  const [emergencyRel, setEmergencyRel] = useState(currentPatient?.emergencyContact.relationship || '')
+  const [emergencyPhone, setEmergencyPhone] = useState(currentPatient?.emergencyContact.phone || '')
 
   const [allergyInput, setAllergyInput] = useState('')
-  const [allergies, setAllergies] = useState<string[]>(currentPatient.allergies)
+  const [allergies, setAllergies] = useState<string[]>(currentPatient?.allergies || [])
 
   const [smsReminders, setSmsReminders] = useState(true)
   const [emailAlerts, setEmailAlerts] = useState(true)
   const [savedSuccess, setSavedSuccess] = useState(false)
+  const [saveError, setSaveError] = useState<string | null>(null)
+  const [isSaving, setIsSaving] = useState(false)
+
+  if (dataLoading && !currentPatient) {
+    return <div className="dashboard-card" style={{ padding: '2rem', textAlign: 'center' }}>Loading patient profile from Supabase...</div>
+  }
+
+  if (!currentPatient) {
+    return <div className="dashboard-card" style={{ padding: '2rem', textAlign: 'center' }}>No patient profile available.</div>
+  }
+
+  const handleAvatarChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    if (!file) return
+    setSaveError(null)
+    const res = await uploadUserAvatar(file)
+    if (!res.success) setSaveError(res.error || 'Avatar upload failed.')
+    else {
+      setSavedSuccess(true)
+      setTimeout(() => setSavedSuccess(false), 2500)
+    }
+  }
 
   const handleAddAllergy = () => {
     if (allergyInput.trim() && !allergies.includes(allergyInput.trim())) {
@@ -43,23 +65,30 @@ export const PatientProfile = () => {
     setAllergies(allergies.filter((a) => a !== item))
   }
 
-  const handleSaveProfile = (e: React.FormEvent) => {
+  const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault()
-    updatePatientProfile(currentPatient.id, {
+    setSaveError(null)
+    setIsSaving(true)
+    const res = await updatePatientProfile(currentPatient.id, {
       name,
       nameBn,
-      email,
       phone,
       age: Number(age),
       bloodGroup,
       address,
       allergies,
+      preferredLanguage: language,
       emergencyContact: {
         name: emergencyName,
         relationship: emergencyRel,
         phone: emergencyPhone,
       },
     })
+    setIsSaving(false)
+    if (!res.success) {
+      setSaveError(res.error || 'Failed to update profile in Supabase.')
+      return
+    }
     setSavedSuccess(true)
     setTimeout(() => setSavedSuccess(false), 2500)
   }
@@ -78,6 +107,23 @@ export const PatientProfile = () => {
         </span>
       </div>
 
+      {saveError && (
+        <div
+          role="alert"
+          style={{
+            padding: '12px 16px',
+            backgroundColor: '#fee2e2',
+            border: '1px solid #fca5a5',
+            borderRadius: '10px',
+            marginBottom: '1.5rem',
+            color: '#991b1b',
+            fontSize: '0.88rem',
+          }}
+        >
+          {saveError}
+        </div>
+      )}
+
       {savedSuccess && (
         <div
           style={{
@@ -94,12 +140,12 @@ export const PatientProfile = () => {
         >
           <CheckCircleIcon size={20} />
           <strong>
-            {language === 'bn' ? 'প্রোফাইল তথ্য সফলভাবে সংরক্ষিত হয়েছে!' : 'Profile updated and saved to client state!'}
+            {language === 'bn' ? 'প্রোফাইল তথ্য সফলভাবে সুপাবেজে সংরক্ষিত হয়েছে!' : 'Profile updated and saved to Supabase!'}
           </strong>
         </div>
       )}
 
-      <form onSubmit={handleSaveProfile} style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
+      <form onSubmit={(e) => void handleSaveProfile(e)} style={{ display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
         {/* Personal & Demographic Info */}
         <div className="dashboard-card">
           <h3 className="dashboard-card-title" style={{ fontSize: '1.1rem', marginBottom: '1rem', display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -130,13 +176,22 @@ export const PatientProfile = () => {
             </div>
 
             <div>
-              <label className="form-label" style={{ fontWeight: 600 }}>Email Address:</label>
+              <label className="form-label" style={{ fontWeight: 600 }}>Email Address (Locked by Auth):</label>
               <input
                 type="email"
-                required
+                disabled
                 className="form-input"
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
+              />
+            </div>
+
+            <div>
+              <label className="form-label" style={{ fontWeight: 600 }}>Profile Avatar (Public Storage):</label>
+              <input
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                className="form-input"
+                onChange={(e) => void handleAvatarChange(e)}
               />
             </div>
 
@@ -336,8 +391,8 @@ export const PatientProfile = () => {
 
         {/* Submit */}
         <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-          <button type="submit" className="btn btn-primary btn-lg" style={{ minWidth: '180px' }}>
-            {t.dashboard.saveChanges}
+          <button type="submit" disabled={isSaving} className="btn btn-primary btn-lg" style={{ minWidth: '180px' }}>
+            {isSaving ? 'Saving...' : t.dashboard.saveChanges}
           </button>
         </div>
       </form>

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../models/models.dart';
 import '../../../state/app_state.dart';
 import '../../../core/theme/app_theme.dart';
 import '../services/ai_service.dart';
@@ -9,7 +10,11 @@ class ChatMessageItem {
   final String text;
   final String time;
   final bool isEmergency;
+  final String? disease;
+  final String? recommendedSpecialist;
   final String? recommendedSpecialty;
+  final List<Doctor> matchingDoctors;
+  final List<Doctor> alternativeDoctors;
   final String? confidence;
   final String? citation;
   final String? status;
@@ -20,7 +25,11 @@ class ChatMessageItem {
     required this.text,
     required this.time,
     this.isEmergency = false,
+    this.disease,
+    this.recommendedSpecialist,
     this.recommendedSpecialty,
+    this.matchingDoctors = const [],
+    this.alternativeDoctors = const [],
     this.confidence,
     this.citation,
     this.status,
@@ -29,7 +38,7 @@ class ChatMessageItem {
 
 class AiAssistantTab extends StatefulWidget {
   final AppState state;
-  final Function(int) onTabChange;
+  final void Function(int index, [String? specialty]) onTabChange;
 
   const AiAssistantTab({
     super.key,
@@ -50,6 +59,7 @@ class _AiAssistantTabState extends State<AiAssistantTab> {
   final List<ChatMessageItem> _messages = [];
   final List<String> _extractedSymptoms = [];
   String? _recommendedSpecialty;
+  String? _recommendedSpecialist;
   String? _emergencyWarning;
   bool _isTyping = false;
 
@@ -119,6 +129,7 @@ class _AiAssistantTabState extends State<AiAssistantTab> {
       _messages.clear();
       _extractedSymptoms.clear();
       _recommendedSpecialty = null;
+      _recommendedSpecialist = null;
       _emergencyWarning = null;
       _isTyping = false;
 
@@ -134,6 +145,60 @@ class _AiAssistantTabState extends State<AiAssistantTab> {
         ),
       );
     });
+  }
+
+  Map<String, List<Doctor>> _findMatchingDoctors(
+    List<Doctor> allDoctors,
+    String? specialistTitle,
+    String? specialtyDepartment,
+  ) {
+    if (specialistTitle == null && specialtyDepartment == null) {
+      return {'matching': [], 'alternatives': []};
+    }
+
+    final sLower = (specialistTitle ?? '').toLowerCase().trim();
+    final deptLower = (specialtyDepartment ?? '').toLowerCase().trim();
+
+    const specialistMappings = {
+      'cardiologist': ['cardiology & heart health', 'cardiology'],
+      'dermatologist': ['dermatology & skin care', 'dermatology'],
+      'neurologist': ['neurology'],
+      'psychiatrist': ['mental health & therapy', 'mental health'],
+      'clinical psychologist': ['mental health & therapy', 'mental health'],
+      'educational psychologist': ['mental health & therapy', 'mental health'],
+      'pediatrician': ['pediatrics (child health)', 'pediatrics'],
+      'gynecologist': ['gynecology & obstetrics', "women’s health & ob-gyn", "women's health & ob-gyn"],
+      'obstetrician': ['gynecology & obstetrics', "women’s health & ob-gyn", "women's health & ob-gyn"],
+      'infectious disease specialist': ['urgent care & infections'],
+      'urgent care physician': ['urgent care & infections'],
+      'emergency care physician': ['urgent care & infections'],
+      'emergency care surgeon': ['urgent care & infections'],
+      'general physician': ['family medicine & primary care', 'family medicine'],
+      'primary care physician': ['family medicine & primary care', 'family medicine'],
+    };
+
+    final mapped = specialistMappings[sLower] ?? [];
+
+    final matching = allDoctors.where((doc) {
+      if (doc.status == 'inactive') return false;
+      final docSpecLower = doc.specialty.toLowerCase();
+
+      if (sLower.isNotEmpty && docSpecLower.contains(sLower)) return true;
+      if (mapped.any((m) => docSpecLower.contains(m))) return true;
+      if (deptLower.isNotEmpty && docSpecLower == deptLower) return true;
+      return false;
+    }).toList();
+
+    List<Doctor> alternatives = [];
+    if (matching.isEmpty) {
+      alternatives = allDoctors.where((doc) {
+        if (doc.status == 'inactive') return false;
+        final docSpecLower = doc.specialty.toLowerCase();
+        return docSpecLower.contains('family medicine') || docSpecLower.contains('primary care');
+      }).toList();
+    }
+
+    return {'matching': matching, 'alternatives': alternatives};
   }
 
   Future<void> _sendToBackend(String text) async {
@@ -157,6 +222,7 @@ class _AiAssistantTabState extends State<AiAssistantTab> {
       setState(() {
         _isTyping = false;
         _recommendedSpecialty = response.recommendedSpecialty;
+        _recommendedSpecialist = response.recommendedSpecialist;
 
         if (response.disease != null && !_extractedSymptoms.contains(response.disease!)) {
           _extractedSymptoms.add(response.disease!);
@@ -168,14 +234,65 @@ class _AiAssistantTabState extends State<AiAssistantTab> {
               : 'CRITICAL WARNING: The reported symptoms may indicate an emergency. Please call 999 or visit the nearest emergency department immediately.';
         }
 
+        String finalText = response.reply.isNotEmpty ? response.reply : 'Clinical review complete.';
+        List<Doctor> matching = [];
+        List<Doctor> alternatives = [];
+
+        if (response.status == 'FINAL' && !response.isEmergency) {
+          final docResult = _findMatchingDoctors(
+            widget.state.doctors,
+            response.recommendedSpecialist,
+            response.recommendedSpecialty,
+          );
+          matching = docResult['matching'] ?? [];
+          alternatives = docResult['alternatives'] ?? [];
+
+          final buffer = StringBuffer();
+          if (response.disease != null && response.disease!.isNotEmpty) {
+            buffer.writeln('**Possible condition: ${response.disease!}**\n');
+          }
+          buffer.writeln('${response.reply}\n');
+
+          if (response.recommendedSpecialist != null && response.recommendedSpecialist!.isNotEmpty) {
+            buffer.writeln('**Recommended specialist:** ${response.recommendedSpecialist!}\n');
+          }
+
+          buffer.writeln('**MeetDoc doctors:**');
+          if (matching.isNotEmpty) {
+            for (final doc in matching) {
+              final docName = lang == 'bn' ? doc.nameBn : doc.name;
+              final docSpec = lang == 'bn' ? doc.specialtyBn : doc.specialty;
+              buffer.writeln('• $docName (${doc.degrees}) – $docSpec (Fee: ${doc.currency}${doc.consultationFee})');
+            }
+          } else {
+            final specName = response.recommendedSpecialist ?? 'specialist';
+            final plural = specName.toLowerCase().endsWith('s') ? specName : '${specName}s';
+            buffer.writeln('No $plural are currently available on MeetDoc.');
+
+            if (alternatives.isNotEmpty) {
+              buffer.writeln('\n*Alternative consultation: You may consult a general physician for initial medical evaluation:*');
+              for (final doc in alternatives) {
+                final docName = lang == 'bn' ? doc.nameBn : doc.name;
+                final docSpec = lang == 'bn' ? doc.specialtyBn : doc.specialty;
+                buffer.writeln('• $docName (${doc.degrees}) – $docSpec (Fee: ${doc.currency}${doc.consultationFee})');
+              }
+            }
+          }
+          finalText = buffer.toString().trim();
+        }
+
         _messages.add(
           ChatMessageItem(
             id: 'msg-${DateTime.now().millisecondsSinceEpoch}',
             isAi: true,
-            text: response.reply.isNotEmpty ? response.reply : 'Clinical review complete.',
+            text: finalText,
             time: 'Just now',
             isEmergency: response.isEmergency,
+            disease: response.disease,
+            recommendedSpecialist: response.recommendedSpecialist,
             recommendedSpecialty: response.recommendedSpecialty,
+            matchingDoctors: matching,
+            alternativeDoctors: alternatives,
             confidence: response.confidence,
             citation: response.citation,
             status: response.status,
@@ -303,7 +420,7 @@ class _AiAssistantTabState extends State<AiAssistantTab> {
           ),
 
         // Recommendation / Triage Summary Card
-        if (_recommendedSpecialty != null)
+        if (_recommendedSpecialty != null || _recommendedSpecialist != null)
           Container(
             margin: const EdgeInsets.all(12),
             padding: const EdgeInsets.all(12),
@@ -325,7 +442,7 @@ class _AiAssistantTabState extends State<AiAssistantTab> {
                         style: const TextStyle(fontSize: 11, color: AppColors.lightTextMuted),
                       ),
                       Text(
-                        _recommendedSpecialty!,
+                        _recommendedSpecialist ?? _recommendedSpecialty!,
                         style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: AppColors.primary),
                       ),
                     ],
@@ -333,7 +450,7 @@ class _AiAssistantTabState extends State<AiAssistantTab> {
                 ),
                 FilledButton.tonal(
                   style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6)),
-                  onPressed: () => widget.onTabChange(1),
+                  onPressed: () => widget.onTabChange(1, _recommendedSpecialist ?? _recommendedSpecialty),
                   child: Text(lang == 'bn' ? 'ডাক্তার খুঁজুন' : 'Find Doctors', style: const TextStyle(fontSize: 11)),
                 ),
               ],
@@ -425,7 +542,71 @@ class _AiAssistantTabState extends State<AiAssistantTab> {
     );
   }
 
+  Widget _buildFormattedText(String text, {required bool isAi, required bool isEmergency}) {
+    final baseColor = isAi
+        ? (isEmergency ? const Color(0xFF991B1B) : AppColors.lightTextTitle)
+        : Colors.white;
+
+    final baseStyle = TextStyle(
+      fontSize: 13,
+      height: 1.4,
+      color: baseColor,
+    );
+
+    if (!text.contains('*')) {
+      return Text(text, style: baseStyle);
+    }
+
+    final spans = <InlineSpan>[];
+    final regex = RegExp(r'(\*\*([^*]+)\*\*|\*([^*]+)\*)');
+    int lastMatchEnd = 0;
+
+    for (final match in regex.allMatches(text)) {
+      if (match.start > lastMatchEnd) {
+        spans.add(TextSpan(
+          text: text.substring(lastMatchEnd, match.start),
+          style: baseStyle,
+        ));
+      }
+
+      if (match.group(2) != null) {
+        // **bold**
+        spans.add(TextSpan(
+          text: match.group(2),
+          style: baseStyle.copyWith(
+            fontWeight: FontWeight.bold,
+            color: isAi
+                ? (isEmergency ? const Color(0xFF7F1D1D) : const Color(0xFF0F172A))
+                : Colors.white,
+          ),
+        ));
+      } else if (match.group(3) != null) {
+        // *italic*
+        spans.add(TextSpan(
+          text: match.group(3),
+          style: baseStyle.copyWith(fontStyle: FontStyle.italic),
+        ));
+      }
+      lastMatchEnd = match.end;
+    }
+
+    if (lastMatchEnd < text.length) {
+      spans.add(TextSpan(
+        text: text.substring(lastMatchEnd),
+        style: baseStyle,
+      ));
+    }
+
+    return Text.rich(
+      TextSpan(children: spans),
+      style: baseStyle,
+    );
+  }
+
   Widget _buildMessageBubble(ChatMessageItem msg) {
+    final lang = widget.state.language;
+    final specialistTarget = msg.recommendedSpecialist ?? msg.recommendedSpecialty;
+
     return Align(
       alignment: msg.isAi ? Alignment.centerLeft : Alignment.centerRight,
       child: Container(
@@ -497,16 +678,33 @@ class _AiAssistantTabState extends State<AiAssistantTab> {
                 ],
               ),
             const SizedBox(height: 6),
-            Text(
+            _buildFormattedText(
               msg.text,
-              style: TextStyle(
-                fontSize: 13,
-                height: 1.4,
-                color: msg.isAi
-                    ? (msg.isEmergency ? const Color(0xFF991B1B) : AppColors.lightTextTitle)
-                    : Colors.white,
-              ),
+              isAi: msg.isAi,
+              isEmergency: msg.isEmergency,
             ),
+            if (msg.isAi && specialistTarget != null && !msg.isEmergency) ...[
+              const SizedBox(height: 10),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: AppColors.primary,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                  ),
+                  icon: const Icon(Icons.search_rounded, size: 16),
+                  label: Text(
+                    lang == 'bn'
+                        ? '$specialistTarget খুঁজুন'
+                        : 'Find $specialistTarget on MeetDoc',
+                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                  ),
+                  onPressed: () => widget.onTabChange(1, specialistTarget),
+                ),
+              ),
+            ],
             if (msg.citation != null && msg.citation!.isNotEmpty) ...[
               const SizedBox(height: 8),
               Container(
@@ -515,7 +713,7 @@ class _AiAssistantTabState extends State<AiAssistantTab> {
                   color: Colors.black.withValues(alpha: 0.04),
                   borderRadius: BorderRadius.circular(4),
                   border: const Border(
-                    left: BorderSide(color: AppColors.secondary, width: 3),
+                    left: BorderSide(color: AppColors.accent, width: 3),
                   ),
                 ),
                 child: Text(

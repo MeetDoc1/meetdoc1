@@ -1,7 +1,10 @@
-import { useState, useMemo } from 'react'
+import { useState, useMemo, useEffect } from 'react'
 import { CalendarIcon, CheckCircleIcon } from '../Icons'
 import { useLanguage } from '../../context/useLanguage'
 import { useApp } from '../../context/AppContext'
+import { generateSlotsForIntervals, formatTime12Hour } from '../../utils/scheduleUtils'
+import { getClinicDateIso, getWeekdayName } from '../../lib/supabase'
+import type { DbBookedSlotRow } from '../../types/database'
 
 interface SlotPicker7DayProps {
   doctorId: string
@@ -17,26 +20,21 @@ export const SlotPicker7Day: React.FC<SlotPicker7DayProps> = ({
   onSelectSlot,
 }) => {
   const { language } = useLanguage()
-  const { appointments, schedule, blackoutDates } = useApp()
+  const { getScheduleForDoctor, blackoutDates, fetchDoctorBookedSlots, appointments } = useApp()
 
-  // Generate 7 days starting TOMORROW (per requirement: tomorrow through 7 days ahead)
+  // Generate next 7 days in consistent Asia/Dhaka clinic timezone (tomorrow through +7 days)
   const availableDates = useMemo(() => {
     const dates = []
     for (let i = 1; i <= 7; i++) {
-      const d = new Date()
-      d.setDate(d.getDate() + i)
-      const iso = d.toISOString().split('T')[0]
-      const dayName = d.toLocaleDateString('en-US', { weekday: 'short' })
-      const dayNameFull = d.toLocaleDateString('en-US', { weekday: 'long' })
-      const dayNumber = d.getDate()
-      const monthName = d.toLocaleDateString('en-US', { month: 'short' })
+      const iso = getClinicDateIso(i)
+      const [y, m, d] = iso.split('-').map(Number)
+      const utcDate = new Date(Date.UTC(y, (m || 1) - 1, d || 1, 12, 0, 0))
       dates.push({
         iso,
-        dayName,
-        dayNameFull,
-        dayNumber,
-        monthName,
-        dateObj: d,
+        dayName: utcDate.toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' }),
+        dayNameFull: getWeekdayName(iso),
+        dayNumber: d,
+        monthName: utcDate.toLocaleDateString('en-US', { month: 'short', timeZone: 'UTC' }),
       })
     }
     return dates
@@ -46,43 +44,59 @@ export const SlotPicker7Day: React.FC<SlotPicker7DayProps> = ({
     propSelectedDate || availableDates[0]?.iso || ''
   )
   const [activeTime, setActiveTime] = useState<string>(propSelectedTime || '')
+  const [remoteBookedSlots, setRemoteBookedSlots] = useState<DbBookedSlotRow[]>([])
+  const [loadingSlots, setLoadingSlots] = useState<boolean>(false)
 
-  // Generate standard 30-min slots from 07:00 to 22:00 (10:00 PM)
-  const allTimeSlots = useMemo(() => {
-    const slots: string[] = []
-    for (let hour = 7; hour <= 21; hour++) {
-      const hStr = String(hour).padStart(2, '0')
-      slots.push(`${hStr}:00`)
-      slots.push(`${hStr}:30`)
+  // Fetch all occupied slots for this doctor via privacy-safe RPC (includes bookings by other patients)
+  useEffect(() => {
+    let mounted = true
+    const loadSlots = async () => {
+      setLoadingSlots(true)
+      const rows = await fetchDoctorBookedSlots(doctorId)
+      if (mounted) {
+        setRemoteBookedSlots(rows)
+        setLoadingSlots(false)
+      }
     }
-    slots.push('22:00')
-    return slots
-  }, [])
+    void loadSlots()
+    return () => {
+      mounted = false
+    }
+  }, [doctorId, fetchDoctorBookedSlots, appointments])
 
-  // Check if activeDate is a blackout date for this doctor
+  const doctorSchedule = getScheduleForDoctor(doctorId)
+
   const isBlackout = blackoutDates.some(
     (b) => b.doctorId === doctorId && b.date === activeDate
   )
 
-  // Check recurring schedule for day of week
-  const selectedDateObj = availableDates.find((d) => d.iso === activeDate)?.dateObj
-  const dayOfWeekName = selectedDateObj?.toLocaleDateString('en-US', {
-    weekday: 'long',
-  })
-  const scheduleDay = schedule.find((s) => s.day === dayOfWeekName)
-  const isWorkingDay = scheduleDay ? scheduleDay.isAvailable : true
+  const dayOfWeekName = availableDates.find((d) => d.iso === activeDate)?.dayNameFull || ''
+  const scheduleDay = doctorSchedule.find((s) => s.day === dayOfWeekName)
+  const isWorkingDay = Boolean(
+    scheduleDay?.isAvailable &&
+      scheduleDay.intervals &&
+      scheduleDay.intervals.length > 0
+  )
 
-  // Get all booked slots for this doctor on activeDate
+  const daySlots = useMemo(() => {
+    if (!isWorkingDay || isBlackout || !scheduleDay) return []
+    return generateSlotsForIntervals(scheduleDay.intervals)
+  }, [scheduleDay, isWorkingDay, isBlackout])
+
   const bookedSlots = useMemo(() => {
-    return appointments
-      .filter(
-        (a) =>
-          a.doctorId === doctorId &&
-          a.date === activeDate &&
-          a.status !== 'CANCELLED'
-      )
-      .map((a) => a.time)
-  }, [appointments, doctorId, activeDate])
+    const times = new Set<string>()
+    for (const row of remoteBookedSlots) {
+      if (row.appointment_date === activeDate) {
+        times.add(row.start_time.substring(0, 5))
+      }
+    }
+    for (const apt of appointments) {
+      if (apt.doctorId === doctorId && apt.date === activeDate && apt.status !== 'CANCELLED') {
+        times.add(apt.time.substring(0, 5))
+      }
+    }
+    return Array.from(times)
+  }, [remoteBookedSlots, appointments, doctorId, activeDate])
 
   const handleSlotClick = (time: string, isAvailable: boolean) => {
     if (!isAvailable) return
@@ -90,30 +104,43 @@ export const SlotPicker7Day: React.FC<SlotPicker7DayProps> = ({
     onSelectSlot(activeDate, time)
   }
 
-  // Formatting helper for 12h AM/PM
-  const formatSlotTime = (slot: string) => {
-    const [h, m] = slot.split(':')
-    const hour = parseInt(h, 10)
-    const ampm = hour >= 12 ? 'PM' : 'AM'
-    const displayHour = hour % 12 === 0 ? 12 : hour % 12
-    return `${displayHour}:${m} ${ampm}`
-  }
-
   return (
     <div className="slot-picker-container" style={{ marginTop: '1rem' }}>
-      {/* 7-Day Date Selector Header */}
       <div style={{ marginBottom: '1rem' }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.75rem' }}>
-          <span style={{ fontWeight: 700, fontSize: '0.95rem', color: 'var(--color-text-title)', display: 'flex', alignItems: 'center', gap: '8px' }}>
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            marginBottom: '0.75rem',
+          }}
+        >
+          <span
+            style={{
+              fontWeight: 700,
+              fontSize: '0.95rem',
+              color: 'var(--color-text-title)',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '8px',
+            }}
+          >
             <CalendarIcon size={18} className="text-teal" />
-            <span>{language === 'bn' ? 'সাক্ষাতকারের তারিখ নির্বাচন করুন (পরবর্তী ৭ দিন):' : 'Select Consultation Date (Next 7 Days):'}</span>
+            <span>
+              {language === 'bn'
+                ? 'সাক্ষাতকারের তারিখ নির্বাচন করুন (পরবর্তী ৭ দিন):'
+                : 'Select Consultation Date (Next 7 Days — BST / Asia/Dhaka):'}
+            </span>
           </span>
           <span style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)' }}>
-            {language === 'bn' ? 'আজকের দিনে সরাসরি বুকিং প্রযোজ্য নয়' : 'Same-day direct booking restricted'}
+            {loadingSlots
+              ? 'Checking live availability...'
+              : language === 'bn'
+              ? '২০ মিনিটের নির্ধারিত স্লট'
+              : 'Strict 20-minute clinical slots'}
           </span>
         </div>
 
-        {/* Date pills */}
         <div
           style={{
             display: 'grid',
@@ -146,13 +173,25 @@ export const SlotPicker7Day: React.FC<SlotPicker7DayProps> = ({
                   transition: 'all 0.15s ease',
                 }}
               >
-                <span style={{ fontSize: '0.75rem', fontWeight: 600, textTransform: 'uppercase', color: isSelected ? 'var(--color-primary)' : 'var(--color-text-muted)' }}>
+                <span
+                  style={{
+                    fontSize: '0.75rem',
+                    fontWeight: 600,
+                    textTransform: 'uppercase',
+                    color: isSelected ? 'var(--color-primary)' : 'var(--color-text-muted)',
+                  }}
+                >
                   {d.dayName}
                 </span>
                 <span style={{ fontSize: '1.15rem', fontWeight: 700, margin: '2px 0' }}>
                   {d.dayNumber}
                 </span>
-                <span style={{ fontSize: '0.72rem', color: isSelected ? 'var(--color-primary)' : 'var(--color-text-muted)' }}>
+                <span
+                  style={{
+                    fontSize: '0.72rem',
+                    color: isSelected ? 'var(--color-primary)' : 'var(--color-text-muted)',
+                  }}
+                >
                   {d.monthName}
                 </span>
               </button>
@@ -161,7 +200,6 @@ export const SlotPicker7Day: React.FC<SlotPicker7DayProps> = ({
         </div>
       </div>
 
-      {/* Legend */}
       <div
         style={{
           display: 'flex',
@@ -175,24 +213,45 @@ export const SlotPicker7Day: React.FC<SlotPicker7DayProps> = ({
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-          <span style={{ width: '12px', height: '12px', borderRadius: '3px', background: 'var(--color-bg-card)', border: '1px solid var(--color-border)' }} />
+          <span
+            style={{
+              width: '12px',
+              height: '12px',
+              borderRadius: '3px',
+              background: 'var(--color-bg-card)',
+              border: '1px solid var(--color-border)',
+            }}
+          />
           <span>{language === 'bn' ? 'উপলব্ধ (Available)' : 'Available'}</span>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-          <span style={{ width: '12px', height: '12px', borderRadius: '3px', background: 'var(--color-primary)', border: '1px solid var(--color-primary)' }} />
-          <span style={{ fontWeight: 600, color: 'var(--color-primary)' }}>{language === 'bn' ? 'নির্বাচিত (Selected)' : 'Selected'}</span>
+          <span
+            style={{
+              width: '12px',
+              height: '12px',
+              borderRadius: '3px',
+              background: 'var(--color-primary)',
+              border: '1px solid var(--color-primary)',
+            }}
+          />
+          <span style={{ fontWeight: 600, color: 'var(--color-primary)' }}>
+            {language === 'bn' ? 'নির্বাচিত (Selected)' : 'Selected'}
+          </span>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-          <span style={{ width: '12px', height: '12px', borderRadius: '3px', background: '#fee2e2', border: '1px solid #fca5a5' }} />
+          <span
+            style={{
+              width: '12px',
+              height: '12px',
+              borderRadius: '3px',
+              background: '#fee2e2',
+              border: '1px solid #fca5a5',
+            }}
+          />
           <span style={{ color: '#991b1b' }}>{language === 'bn' ? 'বুকড (Booked)' : 'Booked'}</span>
-        </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-          <span style={{ width: '12px', height: '12px', borderRadius: '3px', background: 'var(--color-bg-card-alt)', border: '1px dashed var(--color-border)' }} />
-          <span style={{ color: 'var(--color-text-muted)' }}>{language === 'bn' ? 'অনুপলব্ধ (Unavailable)' : 'Unavailable'}</span>
         </div>
       </div>
 
-      {/* Slot Availability Grid */}
       {isBlackout ? (
         <div
           style={{
@@ -204,12 +263,17 @@ export const SlotPicker7Day: React.FC<SlotPicker7DayProps> = ({
             color: '#c2410c',
           }}
         >
-          <strong>{language === 'bn' ? 'ডাক্তার এই তারিখে ছুটিতে রয়েছেন' : 'Doctor is on scheduled leave on this date'}</strong>
+          <strong>
+            {language === 'bn'
+              ? 'ডাক্তার এই তারিখে ছুটিতে রয়েছেন'
+              : 'Doctor is on scheduled leave on this date'}
+          </strong>
           <p style={{ fontSize: '0.85rem', marginTop: '4px' }}>
-            {blackoutDates.find((b) => b.doctorId === doctorId && b.date === activeDate)?.reason || 'Annual leave or clinical conference.'}
+            {blackoutDates.find((b) => b.doctorId === doctorId && b.date === activeDate)?.reason ||
+              'Scheduled leave.'}
           </p>
         </div>
-      ) : !isWorkingDay ? (
+      ) : !isWorkingDay || daySlots.length === 0 ? (
         <div
           style={{
             padding: '2rem',
@@ -219,9 +283,15 @@ export const SlotPicker7Day: React.FC<SlotPicker7DayProps> = ({
             color: 'var(--color-text-muted)',
           }}
         >
-          <strong>{language === 'bn' ? 'এই বারে ডাক্তারের সাপ্তাহিক ছুটি' : `Doctor is not scheduled on ${dayOfWeekName}s.`}</strong>
+          <strong>
+            {language === 'bn'
+              ? 'এই বারে ডাক্তারের কোনো পরামর্শ শিডিউল নেই'
+              : `No consultation hours available on ${dayOfWeekName}s.`}
+          </strong>
           <p style={{ fontSize: '0.85rem', marginTop: '4px' }}>
-            {language === 'bn' ? 'অনুগ্রহ করে উপরের অন্য কোনো কর্মদিবস বেছে নিন।' : 'Please select another weekday from the top bar.'}
+            {language === 'bn'
+              ? 'অনুগ্রহ করে উপরের অন্য কোনো কর্মদিবস বেছে নিন।'
+              : 'Please select another weekday from the top bar.'}
           </p>
         </div>
       ) : (
@@ -236,7 +306,7 @@ export const SlotPicker7Day: React.FC<SlotPicker7DayProps> = ({
               padding: '4px',
             }}
           >
-            {allTimeSlots.map((slot) => {
+            {daySlots.map((slot) => {
               const isBooked = bookedSlots.includes(slot)
               const isSelected = activeTime === slot
               const isAvailable = !isBooked
@@ -276,7 +346,7 @@ export const SlotPicker7Day: React.FC<SlotPicker7DayProps> = ({
                     transition: 'all 0.15s ease',
                   }}
                 >
-                  <span>{formatSlotTime(slot)}</span>
+                  <span>{formatTime12Hour(slot)}</span>
                   <span style={{ fontSize: '0.68rem', textTransform: 'uppercase' }}>
                     {isSelected ? '✓ Selected' : isBooked ? 'Booked' : 'Available'}
                   </span>
@@ -302,7 +372,7 @@ export const SlotPicker7Day: React.FC<SlotPicker7DayProps> = ({
                 <CheckCircleIcon size={18} className="text-teal" />
                 <span style={{ fontSize: '0.88rem', color: 'var(--color-text-title)' }}>
                   {language === 'bn' ? 'নির্বাচিত স্লট:' : 'Selected slot:'}{' '}
-                  <strong>{activeDate}</strong> at <strong>{formatSlotTime(activeTime)}</strong>
+                  <strong>{activeDate}</strong> at <strong>{formatTime12Hour(activeTime)}</strong>
                 </span>
               </div>
               <span style={{ fontSize: '0.78rem', color: 'var(--color-primary)', fontWeight: 600 }}>

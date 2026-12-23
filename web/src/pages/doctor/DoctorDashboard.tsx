@@ -13,19 +13,37 @@ import { useApp } from '../../context/AppContext'
 
 export const DoctorDashboard = () => {
   const { language } = useLanguage()
-  const { currentDoctor, appointments, transactions } = useApp()
+  const { currentDoctor, appointments, transactions, blackoutDates, schedule, dataLoading } = useApp()
+
+  if (dataLoading && !currentDoctor) {
+    return (
+      <div className="dashboard-card" style={{ padding: '2rem', textAlign: 'center' }}>
+        Loading doctor clinical workspace from Supabase...
+      </div>
+    )
+  }
+
+  if (!currentDoctor) {
+    return (
+      <div className="dashboard-card" style={{ padding: '2rem', textAlign: 'center' }}>
+        No doctor record found for this authenticated user.
+      </div>
+    )
+  }
 
   // Doctor's appointments
   const docApts = appointments.filter((a) => a.doctorId === currentDoctor.id)
   const upcomingApts = docApts.filter(
-    (a) => a.status === 'UPCOMING' || a.status === 'RESCHEDULED'
+    (a) => a.status === 'UPCOMING' || a.status === 'RESCHEDULED' || a.status === 'IN_PROGRESS'
   )
   const nextApt = upcomingApts[0]
   const completedApts = docApts.filter((a) => a.status === 'COMPLETED')
   const cancelledApts = docApts.filter((a) => a.status === 'CANCELLED')
   const noShowApts = docApts.filter((a) => a.status === 'NO_SHOW')
+  const docBlackouts = blackoutDates.filter((b) => b.doctorId === currentDoctor.id)
+  const activeDaysCount = schedule.filter((s) => s.isAvailable && s.intervals.length > 0).length
 
-  // Mock Earnings calculation: sum of doctorShare in transactions for this doctor
+  // Settled earnings from Supabase payments_and_refunds
   const docEarnings = transactions
     .filter((t) => t.doctorId === currentDoctor.id && t.status === 'PAID')
     .reduce((sum, t) => sum + t.doctorShare, 0)
@@ -184,7 +202,7 @@ export const DoctorDashboard = () => {
               >
                 <CalendarIcon size={18} className="text-teal" />
                 <span>
-                  <strong>{nextApt.date}</strong> at <strong>{nextApt.time}</strong> (30 min HD Video)
+                  <strong>{nextApt.date}</strong> at <strong>{nextApt.time}</strong> ({nextApt.durationMinutes} min HD Video)
                 </span>
               </div>
 
@@ -242,8 +260,8 @@ export const DoctorDashboard = () => {
                 fontSize: '0.85rem',
               }}
             >
-              <span>Configured Working Hours</span>
-              <strong>07:00 AM – 10:00 PM (30m slots)</strong>
+              <span>Active Practice Days</span>
+              <strong>{activeDaysCount} day(s) / week (20m slots)</strong>
             </div>
             <div
               style={{
@@ -270,21 +288,8 @@ export const DoctorDashboard = () => {
                 fontSize: '0.85rem',
               }}
             >
-              <span>Weekly Day Off</span>
-              <strong>Friday (Scheduled Break)</strong>
-            </div>
-            <div
-              style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                padding: '8px 12px',
-                backgroundColor: 'var(--color-bg-card-alt)',
-                borderRadius: '8px',
-                fontSize: '0.85rem',
-              }}
-            >
               <span>Scheduled Blackout Leave</span>
-              <strong>2 Approved Dates</strong>
+              <strong>{docBlackouts.length} Approved Date(s)</strong>
             </div>
           </div>
         </div>

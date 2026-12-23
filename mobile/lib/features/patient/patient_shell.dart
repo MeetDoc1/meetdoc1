@@ -21,6 +21,16 @@ class PatientShell extends StatefulWidget {
 
 class _PatientShellState extends State<PatientShell> {
   int _currentIndex = 0;
+  String? _preselectedSpecialty;
+
+  void _handleTabChange(int index, [String? specialty]) {
+    setState(() {
+      _currentIndex = index;
+      if (specialty != null && specialty.isNotEmpty) {
+        _preselectedSpecialty = specialty;
+      }
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -28,10 +38,14 @@ class _PatientShellState extends State<PatientShell> {
     final lang = state.language;
 
     final tabs = [
-      PatientHomeTab(state: state, onTabChange: (i) => setState(() => _currentIndex = i)),
-      DoctorDirectoryTab(state: state),
+      PatientHomeTab(state: state, onTabChange: (i) => _handleTabChange(i)),
+      DoctorDirectoryTab(
+        state: state,
+        initialSpecialty: _preselectedSpecialty,
+        onSpecialtyCleared: () => setState(() => _preselectedSpecialty = null),
+      ),
       PatientAppointmentsTab(state: state),
-      AiAssistantTab(state: state, onTabChange: (i) => setState(() => _currentIndex = i)),
+      AiAssistantTab(state: state, onTabChange: _handleTabChange),
       MedicalRecordsTab(state: state),
       PatientProfileTab(state: state),
     ];

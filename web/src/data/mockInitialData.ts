@@ -321,13 +321,81 @@ export const INITIAL_APPOINTMENTS: Appointment[] = [
 ]
 
 export const INITIAL_SCHEDULE: DoctorScheduleDay[] = [
-  { day: 'Monday', isAvailable: true, startTime: '07:00', endTime: '22:00', slotDurationMinutes: 30 },
-  { day: 'Tuesday', isAvailable: true, startTime: '07:00', endTime: '22:00', slotDurationMinutes: 30 },
-  { day: 'Wednesday', isAvailable: true, startTime: '07:00', endTime: '22:00', slotDurationMinutes: 30 },
-  { day: 'Thursday', isAvailable: true, startTime: '07:00', endTime: '22:00', slotDurationMinutes: 30 },
-  { day: 'Friday', isAvailable: false, startTime: '07:00', endTime: '22:00', slotDurationMinutes: 30 },
-  { day: 'Saturday', isAvailable: true, startTime: '07:00', endTime: '22:00', slotDurationMinutes: 30 },
-  { day: 'Sunday', isAvailable: true, startTime: '07:00', endTime: '22:00', slotDurationMinutes: 30 },
+  {
+    day: 'Monday',
+    isAvailable: true,
+    intervals: [
+      { startTime: '10:00', endTime: '13:00' },
+      { startTime: '17:00', endTime: '19:00' },
+      { startTime: '20:30', endTime: '21:30' },
+    ],
+    startTime: '10:00',
+    endTime: '21:30',
+    slotDurationMinutes: 30,
+  },
+  {
+    day: 'Tuesday',
+    isAvailable: true,
+    intervals: [
+      { startTime: '18:30', endTime: '19:30' },
+      { startTime: '20:00', endTime: '21:30' },
+    ],
+    startTime: '18:30',
+    endTime: '21:30',
+    slotDurationMinutes: 30,
+  },
+  {
+    day: 'Wednesday',
+    isAvailable: true,
+    intervals: [
+      { startTime: '09:00', endTime: '13:00' },
+      { startTime: '14:30', endTime: '18:00' },
+    ],
+    startTime: '09:00',
+    endTime: '18:00',
+    slotDurationMinutes: 30,
+  },
+  {
+    day: 'Thursday',
+    isAvailable: true,
+    intervals: [
+      { startTime: '09:00', endTime: '12:00' },
+      { startTime: '15:00', endTime: '19:00' },
+    ],
+    startTime: '09:00',
+    endTime: '19:00',
+    slotDurationMinutes: 30,
+  },
+  {
+    day: 'Friday',
+    isAvailable: false,
+    intervals: [],
+    startTime: '07:00',
+    endTime: '22:00',
+    slotDurationMinutes: 30,
+  },
+  {
+    day: 'Saturday',
+    isAvailable: true,
+    intervals: [
+      { startTime: '10:00', endTime: '14:00' },
+      { startTime: '16:00', endTime: '20:00' },
+    ],
+    startTime: '10:00',
+    endTime: '20:00',
+    slotDurationMinutes: 30,
+  },
+  {
+    day: 'Sunday',
+    isAvailable: true,
+    intervals: [
+      { startTime: '10:00', endTime: '14:00' },
+      { startTime: '17:00', endTime: '21:00' },
+    ],
+    startTime: '10:00',
+    endTime: '21:00',
+    slotDurationMinutes: 30,
+  },
 ]
 
 export const INITIAL_BLACKOUT_DATES: BlackoutDate[] = [

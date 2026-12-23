@@ -3,8 +3,6 @@ import '../../../state/app_state.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/localization/app_translations.dart';
 import '../../auth/login_screen.dart';
-import '../../doctor/doctor_shell.dart';
-import '../../admin/admin_shell.dart';
 
 class PatientProfileTab extends StatefulWidget {
   final AppState state;
@@ -37,14 +35,18 @@ class _PatientProfileTabState extends State<PatientProfileTab> {
     super.dispose();
   }
 
-  void _saveProfile() {
-    widget.state.currentPatient.phone = _phoneController.text.trim();
-    widget.state.currentPatient.email = _emailController.text.trim();
-    widget.state.currentPatient.address = _addressController.text.trim();
+  Future<void> _saveProfile() async {
+    final res = await widget.state.updatePatientProfile(
+      phone: _phoneController.text.trim(),
+      address: _addressController.text.trim(),
+    );
+    if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Profile details saved successfully!'),
-        backgroundColor: AppColors.success,
+      SnackBar(
+        content: Text(
+          res.success ? 'Profile updated in Supabase!' : (res.error ?? 'Profile update failed.'),
+        ),
+        backgroundColor: res.success ? AppColors.success : AppColors.danger,
       ),
     );
   }
@@ -207,75 +209,18 @@ class _PatientProfileTabState extends State<PatientProfileTab> {
           const SizedBox(height: 16),
 
           // Demo Role Switcher
-          Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: AppColors.primary.withValues(alpha: 0.08),
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: AppColors.primary.withValues(alpha: 0.3)),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: const [
-                    Icon(Icons.swap_horiz_rounded, color: AppColors.primary),
-                    SizedBox(width: 8),
-                    Text('Demo Role Switcher', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                const Text(
-                  'Switch roles instantly to test Doctor and Admin mobile interfaces on the same device without logging out.',
-                  style: TextStyle(fontSize: 12, color: AppColors.lightTextMuted),
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton(
-                        onPressed: () {
-                          widget.state.setRole('doctor');
-                          Navigator.pushAndRemoveUntil(
-                            context,
-                            MaterialPageRoute(builder: (_) => const DoctorShell()),
-                            (r) => false,
-                          );
-                        },
-                        child: const Text('Switch to Doctor', style: TextStyle(fontSize: 12)),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: OutlinedButton(
-                        onPressed: () {
-                          widget.state.setRole('admin');
-                          Navigator.pushAndRemoveUntil(
-                            context,
-                            MaterialPageRoute(builder: (_) => const AdminShell()),
-                            (r) => false,
-                          );
-                        },
-                        child: const Text('Switch to Admin', style: TextStyle(fontSize: 12)),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 20),
-
-          // Logout Button
+          // Logout Button (Real Supabase SignOut)
           SizedBox(
             width: double.infinity,
             child: OutlinedButton.icon(
               icon: const Icon(Icons.logout, color: Colors.red),
               label: Text(AppTranslations.get('logout', lang), style: const TextStyle(color: Colors.red)),
               style: OutlinedButton.styleFrom(side: const BorderSide(color: Colors.red)),
-              onPressed: () {
-                Navigator.pushAndRemoveUntil(
-                  context,
+              onPressed: () async {
+                final nav = Navigator.of(context);
+                await widget.state.signOut();
+                if (!mounted) return;
+                nav.pushAndRemoveUntil(
                   MaterialPageRoute(builder: (_) => const LoginScreen()),
                   (r) => false,
                 );

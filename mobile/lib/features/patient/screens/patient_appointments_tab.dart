@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import '../../../models/models.dart';
-import '../../../data/mock_data.dart';
 import '../../../state/app_state.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/localization/app_translations.dart';
@@ -91,16 +90,21 @@ class _PatientAppointmentsTabState extends State<PatientAppointmentsTab> with Si
           ),
           FilledButton(
             style: FilledButton.styleFrom(backgroundColor: AppColors.danger),
-            onPressed: () {
-              widget.state.cancelAppointment(
-                apt.id,
-                reasonController.text.trim().isNotEmpty ? reasonController.text.trim() : 'Patient cancelled visit',
-                isOver24h,
-              );
+            onPressed: () async {
+              final reason = reasonController.text.trim().isNotEmpty
+                  ? reasonController.text.trim()
+                  : 'Patient cancelled visit';
               Navigator.pop(context);
+              final res = await widget.state.cancelAppointment(apt.id, reason);
+              if (!mounted) return;
               ScaffoldMessenger.of(context).showSnackBar(
                 SnackBar(
-                  content: Text(lang == 'bn' ? 'অ্যাপয়েন্টমেন্ট বাতিল করা হয়েছে' : 'Appointment cancelled successfully.'),
+                  content: Text(
+                    res.success
+                        ? (lang == 'bn' ? 'অ্যাপয়েন্টমেন্ট বাতিল করা হয়েছে' : 'Appointment cancelled in Supabase.')
+                        : (res.error ?? 'Cancellation failed.'),
+                  ),
+                  backgroundColor: res.success ? AppColors.success : AppColors.danger,
                 ),
               );
             },
@@ -148,18 +152,24 @@ class _PatientAppointmentsTabState extends State<PatientAppointmentsTab> with Si
       builder: (_) => SlotPickerSheet(
         doctor: doctor,
         state: widget.state,
-        onBookingComplete: () {
-          // In SlotPickerSheet, when confirmed, it charges ৳300 reschedule fee
-          widget.state.rescheduleAppointment(
+        onBookingComplete: () {},
+        onSlotPicked: (newDate, newTime) async {
+          final res = await widget.state.rescheduleAppointment(
             appointmentId: apt.id,
-            newDate: getRelativeDate(2),
-            newTime: '11:00',
+            newDate: newDate,
+            newTime: newTime,
           );
+          if (!mounted) return;
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: Text(lang == 'bn'
-                  ? 'অ্যাপয়েন্টমেন্ট পুনর্নির্ধারিত হয়েছে (ফি: ৳৩০০)'
-                  : 'Rescheduled successfully (Reschedule fee: ৳300 charged).'),
+              content: Text(
+                res.success
+                    ? (lang == 'bn'
+                        ? 'অ্যাপয়েন্টমেন্ট পুনর্নির্ধারিত হয়েছে ($newDate, $newTime)'
+                        : 'Rescheduled in Supabase to $newDate at $newTime (৳300 fee pending).')
+                    : (res.error ?? 'Reschedule failed.'),
+              ),
+              backgroundColor: res.success ? AppColors.success : AppColors.danger,
             ),
           );
         },

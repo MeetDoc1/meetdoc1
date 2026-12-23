@@ -10,6 +10,7 @@ class CuraAiResponse {
   final int maxFollowups;
   final String? disease;
   final String recommendedSpecialty;
+  final String? recommendedSpecialist;
   final String? confidence;
   final String? citation;
   final bool isEmergency;
@@ -23,6 +24,7 @@ class CuraAiResponse {
     this.maxFollowups = 5,
     this.disease,
     required this.recommendedSpecialty,
+    this.recommendedSpecialist,
     this.confidence,
     this.citation,
     this.isEmergency = false,
@@ -39,6 +41,7 @@ class CuraAiResponse {
       disease: json['disease'] as String?,
       recommendedSpecialty:
           json['recommended_specialty'] as String? ?? 'Family Medicine & Primary Care',
+      recommendedSpecialist: json['recommended_specialist'] as String?,
       confidence: json['confidence'] as String?,
       citation: json['citation'] as String?,
       isEmergency: json['is_emergency'] as bool? ?? false,

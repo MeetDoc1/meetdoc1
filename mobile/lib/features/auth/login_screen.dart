@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/localization/app_translations.dart';
+import '../../core/supabase/supabase_config.dart';
 import '../../state/app_state_provider.dart';
 import '../../shared/widgets/brand_logo.dart';
 import '../patient/patient_shell.dart';
@@ -15,19 +16,34 @@ class LoginScreen extends StatefulWidget {
 }
 
 class _LoginScreenState extends State<LoginScreen> {
-  String _selectedRole = 'patient';
+  bool _isRegisterMode = false;
+  bool _isLoading = false;
+  bool _obscurePassword = true;
+  String? _errorText;
+  String? _statusText;
 
-  void _handleLogin() {
-    final state = AppStateProvider.of(context);
-    state.setRole(_selectedRole);
+  final _fullNameController = TextEditingController();
+  final _phoneController = TextEditingController();
+  final _emailController = TextEditingController();
+  final _passwordController = TextEditingController();
 
+  @override
+  void dispose() {
+    _fullNameController.dispose();
+    _phoneController.dispose();
+    _emailController.dispose();
+    _passwordController.dispose();
+    super.dispose();
+  }
+
+  void _navigateByRole(String role) {
     Widget target;
-    if (_selectedRole == 'patient') {
-      target = const PatientShell();
-    } else if (_selectedRole == 'doctor') {
+    if (role == 'doctor') {
       target = const DoctorShell();
-    } else {
+    } else if (role == 'admin') {
       target = const AdminShell();
+    } else {
+      target = const PatientShell();
     }
 
     Navigator.pushAndRemoveUntil(
@@ -35,6 +51,77 @@ class _LoginScreenState extends State<LoginScreen> {
       MaterialPageRoute(builder: (_) => target),
       (route) => false,
     );
+  }
+
+  Future<void> _handleSubmit() async {
+    final state = AppStateProvider.of(context);
+    final email = _emailController.text.trim();
+    final password = _passwordController.text;
+
+    setState(() {
+      _errorText = null;
+      _statusText = null;
+    });
+
+    if (email.isEmpty || password.isEmpty) {
+      setState(() => _errorText = 'Please enter both email and password.');
+      return;
+    }
+
+    setState(() => _isLoading = true);
+
+    if (_isRegisterMode) {
+      if (_fullNameController.text.trim().isEmpty) {
+        setState(() {
+          _isLoading = false;
+          _errorText = 'Please enter your full name.';
+        });
+        return;
+      }
+      if (password.length < 8) {
+        setState(() {
+          _isLoading = false;
+          _errorText = 'Password must be at least 8 characters.';
+        });
+        return;
+      }
+
+      final res = await state.signUpPatient(
+        email: email,
+        password: password,
+        fullName: _fullNameController.text.trim(),
+        phone: _phoneController.text.trim(),
+      );
+
+      if (!mounted) return;
+      setState(() => _isLoading = false);
+
+      if (!res.success) {
+        setState(() => _errorText = res.error ?? 'Registration failed.');
+        return;
+      }
+
+      if (res.message == 'verify_email') {
+        setState(() {
+          _statusText = 'Account created! Please check your email inbox to verify before signing in.';
+          _isRegisterMode = false;
+        });
+        return;
+      }
+
+      _navigateByRole(state.currentRole);
+    } else {
+      final res = await state.signIn(email, password);
+      if (!mounted) return;
+      setState(() => _isLoading = false);
+
+      if (!res.success) {
+        setState(() => _errorText = res.error ?? 'Authentication failed.');
+        return;
+      }
+
+      _navigateByRole(state.currentRole);
+    }
   }
 
   @override
@@ -64,156 +151,146 @@ class _LoginScreenState extends State<LoginScreen> {
         ],
       ),
       body: SafeArea(
-        child: Padding(
+        child: SingleChildScrollView(
           padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                AppTranslations.get('login', lang),
+                _isRegisterMode
+                    ? (lang == 'bn' ? 'নতুন রোগী অ্যাকাউন্ট' : 'Create Patient Account')
+                    : AppTranslations.get('login', lang),
                 style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800),
               ),
               const SizedBox(height: 6),
               Text(
-                AppTranslations.get('selectRole', lang),
-                style: const TextStyle(fontSize: 14, color: AppColors.lightTextMuted),
+                _isRegisterMode
+                    ? 'Register with Supabase Auth. Doctor accounts are provisioned by administrators.'
+                    : 'Sign in with your Supabase credentials. Your role (Patient / Doctor / Admin) is resolved automatically.',
+                style: const TextStyle(fontSize: 13, color: AppColors.lightTextMuted),
               ),
-              const SizedBox(height: 24),
+              const SizedBox(height: 16),
 
-              // Role 1: Patient
-              _buildRoleCard(
-                role: 'patient',
-                title: AppTranslations.get('patient', lang),
-                subtitle: AppTranslations.get('patientDesc', lang),
-                accountInfo: 'Demo: Anisur Rahman • pat-101',
-                icon: Icons.person_rounded,
-                color: AppColors.primary,
+              if (!SupabaseConfig.isConfigured)
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  margin: const EdgeInsets.only(bottom: 14),
+                  decoration: BoxDecoration(
+                    color: Colors.amber.withValues(alpha: 0.15),
+                    border: Border.all(color: Colors.amber),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: const Text(
+                    'Supabase credentials missing. Run with --dart-define=SUPABASE_URL=... --dart-define=SUPABASE_ANON_KEY=...',
+                    style: TextStyle(fontSize: 12, color: Colors.brown),
+                  ),
+                ),
+
+              if (_errorText != null)
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  margin: const EdgeInsets.only(bottom: 14),
+                  decoration: BoxDecoration(
+                    color: Colors.red.withValues(alpha: 0.1),
+                    border: Border.all(color: Colors.redAccent),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Text(_errorText!, style: const TextStyle(fontSize: 13, color: Colors.red)),
+                ),
+
+              if (_statusText != null)
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  margin: const EdgeInsets.only(bottom: 14),
+                  decoration: BoxDecoration(
+                    color: Colors.green.withValues(alpha: 0.1),
+                    border: Border.all(color: Colors.green),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Text(_statusText!, style: const TextStyle(fontSize: 13, color: Colors.green)),
+                ),
+
+              if (_isRegisterMode) ...[
+                TextField(
+                  controller: _fullNameController,
+                  decoration: const InputDecoration(
+                    labelText: 'Full Name',
+                    prefixIcon: Icon(Icons.person_outline),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _phoneController,
+                  keyboardType: TextInputType.phone,
+                  decoration: const InputDecoration(
+                    labelText: 'Phone Number (Optional)',
+                    prefixIcon: Icon(Icons.phone_outlined),
+                  ),
+                ),
+                const SizedBox(height: 12),
+              ],
+
+              TextField(
+                controller: _emailController,
+                keyboardType: TextInputType.emailAddress,
+                decoration: const InputDecoration(
+                  labelText: 'Email Address',
+                  prefixIcon: Icon(Icons.email_outlined),
+                ),
               ),
               const SizedBox(height: 12),
 
-              // Role 2: Doctor
-              _buildRoleCard(
-                role: 'doctor',
-                title: AppTranslations.get('doctor', lang),
-                subtitle: AppTranslations.get('doctorDesc', lang),
-                accountInfo: 'Demo: Dr. Rafiqul Islam • doc-001',
-                icon: Icons.medical_services_rounded,
-                color: AppColors.accent,
+              TextField(
+                controller: _passwordController,
+                obscureText: _obscurePassword,
+                decoration: InputDecoration(
+                  labelText: 'Password',
+                  prefixIcon: const Icon(Icons.lock_outline),
+                  suffixIcon: IconButton(
+                    icon: Icon(_obscurePassword ? Icons.visibility : Icons.visibility_off),
+                    onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
+                  ),
+                ),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 22),
 
-              // Role 3: Admin
-              _buildRoleCard(
-                role: 'admin',
-                title: AppTranslations.get('admin', lang),
-                subtitle: AppTranslations.get('adminDesc', lang),
-                accountInfo: 'Demo: Chief Medical Administrator',
-                icon: Icons.admin_panel_settings_rounded,
-                color: const Color(0xFF6366F1),
-              ),
-
-              const Spacer(),
-
-              // Instant Login Button
               SizedBox(
                 width: double.infinity,
                 height: 50,
                 child: FilledButton(
-                  onPressed: _handleLogin,
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Text(
-                        '${AppTranslations.get('signInAs', lang)} ${_selectedRole.toUpperCase()}',
-                        style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
-                      ),
-                      const SizedBox(width: 8),
-                      const Icon(Icons.arrow_forward_rounded, size: 18),
-                    ],
+                  onPressed: (_isLoading || !SupabaseConfig.isConfigured) ? null : _handleSubmit,
+                  child: _isLoading
+                      ? const SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                        )
+                      : Text(
+                          _isRegisterMode ? 'Create Patient Account' : 'Sign In',
+                          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+                        ),
+                ),
+              ),
+              const SizedBox(height: 14),
+
+              Center(
+                child: TextButton(
+                  onPressed: () {
+                    setState(() {
+                      _isRegisterMode = !_isRegisterMode;
+                      _errorText = null;
+                      _statusText = null;
+                    });
+                  },
+                  child: Text(
+                    _isRegisterMode
+                        ? 'Already have an account? Sign In'
+                        : 'New patient? Create an account',
                   ),
                 ),
               ),
             ],
           ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildRoleCard({
-    required String role,
-    required String title,
-    required String subtitle,
-    required String accountInfo,
-    required IconData icon,
-    required Color color,
-  }) {
-    final isSelected = _selectedRole == role;
-
-    return GestureDetector(
-      onTap: () => setState(() => _selectedRole = role),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: isSelected ? color.withValues(alpha: 0.08) : Theme.of(context).cardTheme.color,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: isSelected ? color : AppColors.lightBorder,
-            width: isSelected ? 2 : 1,
-          ),
-          boxShadow: isSelected
-              ? [
-                  BoxShadow(
-                    color: color.withValues(alpha: 0.15),
-                    blurRadius: 10,
-                    offset: const Offset(0, 4),
-                  )
-                ]
-              : null,
-        ),
-        child: Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: color.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Icon(icon, color: color, size: 26),
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    subtitle,
-                    style: const TextStyle(fontSize: 12, color: AppColors.lightTextMuted),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    accountInfo,
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: color,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            Icon(
-              isSelected ? Icons.radio_button_checked : Icons.radio_button_off,
-              color: isSelected ? color : Colors.grey,
-              size: 22,
-            ),
-          ],
         ),
       ),
     );

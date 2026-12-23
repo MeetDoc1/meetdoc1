@@ -7,45 +7,9 @@ import { useApp } from '../../context/AppContext'
 import type { AuditSession } from '../../types/models'
 
 export const AdminAudit = () => {
-  const { auditSessions } = useApp()
+  const { auditSessions, auditLogs } = useApp()
 
   const [activeSimulationSession, setActiveSimulationSession] = useState<AuditSession | null>(null)
-
-  // Audit event logs
-  const auditLogs = [
-    {
-      id: 'EVT-901',
-      action: 'Doctor Credential Verified',
-      actor: 'Admin Console',
-      target: 'Dr. Rafiqul Islam (BMDC A-45892)',
-      timestamp: '2026-10-31 08:30:14',
-      status: 'SUCCESS',
-    },
-    {
-      id: 'EVT-902',
-      action: 'Patient Booking Finalized',
-      actor: 'Anisur Rahman',
-      target: 'APT-8401 (Dr. Rafiqul Islam)',
-      timestamp: '2026-10-31 08:35:22',
-      status: 'PAID',
-    },
-    {
-      id: 'EVT-903',
-      action: 'Schedule Delay Push Applied',
-      actor: 'Dr. Rafiqul Islam',
-      target: '2 Appointments shifted +30m',
-      timestamp: '2026-10-31 09:10:05',
-      status: 'BUFFER_CHECKED',
-    },
-    {
-      id: 'EVT-904',
-      action: 'Refund Authorization',
-      actor: 'Admin Financial Desk',
-      target: 'TXN-880 credited ৳1000 to Fahmida Akter',
-      timestamp: '2026-10-31 09:25:40',
-      status: 'REFUNDED',
-    },
-  ]
 
   return (
     <div>
@@ -195,20 +159,28 @@ export const AdminAudit = () => {
               </tr>
             </thead>
             <tbody>
-              {auditLogs.map((log) => (
-                <tr key={log.id}>
-                  <td><strong>{log.id}</strong></td>
-                  <td><strong>{log.action}</strong></td>
-                  <td>{log.actor}</td>
-                  <td>{log.target}</td>
-                  <td><span style={{ fontFamily: 'monospace', fontSize: '0.8rem' }}>{log.timestamp}</span></td>
-                  <td>
-                    <span style={{ fontSize: '0.75rem', color: '#16a34a', fontWeight: 600 }}>
-                      ✓ {log.status}
-                    </span>
+              {auditLogs.length > 0 ? (
+                auditLogs.map((log) => (
+                  <tr key={log.id}>
+                    <td><strong>{log.id.substring(0, 8)}</strong></td>
+                    <td><strong>{log.action}</strong></td>
+                    <td>{log.actorName} ({log.actorRole})</td>
+                    <td>{log.target}</td>
+                    <td><span style={{ fontFamily: 'monospace', fontSize: '0.8rem' }}>{log.timestamp}</span></td>
+                    <td>
+                      <span style={{ fontSize: '0.75rem', color: '#16a34a', fontWeight: 600 }}>
+                        ✓ {log.status}
+                      </span>
+                    </td>
+                  </tr>
+                ))
+              ) : (
+                <tr>
+                  <td colSpan={6} style={{ textAlign: 'center', color: 'var(--color-text-muted)', padding: '1.5rem' }}>
+                    No audit log entries recorded in Supabase yet.
                   </td>
                 </tr>
-              ))}
+              )}
             </tbody>
           </table>
         </div>

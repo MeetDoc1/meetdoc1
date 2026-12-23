@@ -14,6 +14,24 @@ class PrescriptionItem {
     required this.instructions,
     this.instructionsBn,
   });
+
+  Map<String, dynamic> toJson() => {
+        'name': name,
+        'dosage': dosage,
+        'frequency': frequency,
+        'duration': duration,
+        'instructions': instructions,
+        if (instructionsBn != null) 'instructionsBn': instructionsBn,
+      };
+
+  factory PrescriptionItem.fromJson(Map<String, dynamic> json) => PrescriptionItem(
+        name: json['name']?.toString() ?? '',
+        dosage: json['dosage']?.toString() ?? '',
+        frequency: json['frequency']?.toString() ?? '',
+        duration: json['duration']?.toString() ?? '',
+        instructions: json['instructions']?.toString() ?? '',
+        instructionsBn: json['instructionsBn']?.toString(),
+      );
 }
 
 class DigitalPrescription {
@@ -28,10 +46,29 @@ class DigitalPrescription {
     required this.advice,
     this.followUpDate,
   });
+
+  Map<String, dynamic> toJson() => {
+        'diagnosis': diagnosis,
+        'advice': advice,
+        if (followUpDate != null) 'followUpDate': followUpDate,
+        'medicines': medicines.map((m) => m.toJson()).toList(),
+      };
+
+  factory DigitalPrescription.fromJson(Map<String, dynamic> json) => DigitalPrescription(
+        diagnosis: json['diagnosis']?.toString() ?? '',
+        advice: json['advice']?.toString() ?? '',
+        followUpDate: json['followUpDate']?.toString(),
+        medicines: ((json['medicines'] as List?) ?? [])
+            .whereType<Map>()
+            .map((e) => PrescriptionItem.fromJson(Map<String, dynamic>.from(e)))
+            .toList(),
+      );
 }
 
 class Appointment {
+  /// PostgreSQL public.appointments.id UUID
   final String id;
+  final String? customId;
   final String patientId;
   final String patientName;
   final String patientNameBn;
@@ -48,7 +85,7 @@ class Appointment {
   final int doctorShare;
   final int platformFee;
   int? reschedulingFee;
-  String status; // 'UPCOMING' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED' | 'RESCHEDULED' | 'NO_SHOW'
+  String status; // 'PENDING' | 'UPCOMING' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED' | 'RESCHEDULED' | 'NO_SHOW'
   String paymentStatus; // 'PAID' | 'REFUNDED' | 'CREDITED' | 'PENDING'
   final String reasonForVisit;
   final List<String> symptoms;
@@ -65,6 +102,7 @@ class Appointment {
 
   Appointment({
     required this.id,
+    this.customId,
     required this.patientId,
     required this.patientName,
     required this.patientNameBn,
@@ -76,7 +114,7 @@ class Appointment {
     required this.doctorSpecialtyBn,
     required this.date,
     required this.time,
-    this.durationMinutes = 30,
+    this.durationMinutes = 20,
     required this.consultationFee,
     required this.doctorShare,
     required this.platformFee,
@@ -97,4 +135,3 @@ class Appointment {
     this.delayReason,
   });
 }
-

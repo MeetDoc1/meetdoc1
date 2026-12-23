@@ -45,8 +45,9 @@ export const PatientAppointments = () => {
 
   // Patient's appointments
   const myAppointments = useMemo(() => {
+    if (!currentPatient) return []
     return appointments.filter((a) => a.patientId === currentPatient.id)
-  }, [appointments, currentPatient.id])
+  }, [appointments, currentPatient])
 
   // Filtered by tab and search
   const filteredAppointments = useMemo(() => {
@@ -111,9 +112,10 @@ export const PatientAppointments = () => {
   }
 
   // Handle Reschedule submit
-  const handleConfirmReschedule = () => {
+  const handleConfirmReschedule = async () => {
     if (!reschedulingApt || !newRescheduleSlot) return
-    const res = rescheduleAppointment(reschedulingApt.id, newRescheduleSlot.date, newRescheduleSlot.time)
+    setRescheduleError(null)
+    const res = await rescheduleAppointment(reschedulingApt.id, newRescheduleSlot.date, newRescheduleSlot.time)
     if (res.success) {
       setReschedulingApt(null)
       setNewRescheduleSlot(null)
@@ -124,14 +126,16 @@ export const PatientAppointments = () => {
   }
 
   // Handle Cancel submit
-  const handleConfirmCancel = () => {
+  const handleConfirmCancel = async () => {
     if (!cancellingApt) return
-    const res = cancelAppointment(cancellingApt.id, cancellationReason)
+    const res = await cancelAppointment(cancellingApt.id, cancellationReason)
     setCancelResult(res)
-    setTimeout(() => {
-      setCancellingApt(null)
-      setCancelResult(null)
-    }, 1200)
+    if (res.success) {
+      setTimeout(() => {
+        setCancellingApt(null)
+        setCancelResult(null)
+      }, 1200)
+    }
   }
 
   return (
@@ -784,9 +788,9 @@ export const PatientAppointments = () => {
                     marginBottom: '10px',
                   }}
                 >
-                  {currentPatient.name.substring(0, 2).toUpperCase()}
+                  {(currentPatient?.name || 'PT').substring(0, 2).toUpperCase()}
                 </div>
-                <strong>{currentPatient.name} (You)</strong>
+                <strong>{currentPatient?.name || 'Patient'} (You)</strong>
                 <span style={{ fontSize: '0.78rem', color: '#94a3b8' }}>Patient Stream</span>
                 <div
                   style={{

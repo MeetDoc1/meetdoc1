@@ -39,10 +39,14 @@ export const AdminTransactions = () => {
   const totalPlatformCut = transactions.filter((t) => t.status === 'PAID').reduce((sum, t) => sum + t.platformFee, 0)
   const totalRefunded = transactions.filter((t) => t.status === 'REFUNDED').reduce((sum, t) => sum + t.totalAmount, 0)
 
-  const handleApproveRefund = () => {
+  const handleApproveRefund = async () => {
     if (!reviewingTxn) return
-    processRefund(reviewingTxn.id, refundReason)
-    setRefundSuccessMsg(`Refund of ৳${reviewingTxn.totalAmount} approved and credited back to ${reviewingTxn.patientName}.`)
+    const res = await processRefund(reviewingTxn.id, refundReason)
+    if (!res.success) {
+      setRefundSuccessMsg(`Error: ${res.error || 'Refund authorization failed.'}`)
+      return
+    }
+    setRefundSuccessMsg(`Refund of ৳${reviewingTxn.totalAmount} recorded in Supabase for ${reviewingTxn.patientName}.`)
     setTimeout(() => {
       setReviewingTxn(null)
       setRefundSuccessMsg(null)

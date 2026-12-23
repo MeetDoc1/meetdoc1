@@ -412,13 +412,81 @@ final List<Appointment> initialAppointments = [
 ];
 
 final List<DoctorScheduleDay> defaultSchedule = [
-  DoctorScheduleDay(day: 'Monday', isAvailable: true, startTime: '07:00', endTime: '22:00', slotDurationMinutes: 30),
-  DoctorScheduleDay(day: 'Tuesday', isAvailable: true, startTime: '07:00', endTime: '22:00', slotDurationMinutes: 30),
-  DoctorScheduleDay(day: 'Wednesday', isAvailable: true, startTime: '07:00', endTime: '22:00', slotDurationMinutes: 30),
-  DoctorScheduleDay(day: 'Thursday', isAvailable: true, startTime: '07:00', endTime: '22:00', slotDurationMinutes: 30),
-  DoctorScheduleDay(day: 'Friday', isAvailable: true, startTime: '07:00', endTime: '22:00', slotDurationMinutes: 30),
-  DoctorScheduleDay(day: 'Saturday', isAvailable: true, startTime: '07:00', endTime: '22:00', slotDurationMinutes: 30),
-  DoctorScheduleDay(day: 'Sunday', isAvailable: false, startTime: '07:00', endTime: '22:00', slotDurationMinutes: 30),
+  DoctorScheduleDay(
+    day: 'Monday',
+    isAvailable: true,
+    intervals: [
+      TimeInterval(startTime: '10:00', endTime: '13:00'),
+      TimeInterval(startTime: '17:00', endTime: '19:00'),
+      TimeInterval(startTime: '20:30', endTime: '21:30'),
+    ],
+    startTime: '10:00',
+    endTime: '21:30',
+    slotDurationMinutes: 30,
+  ),
+  DoctorScheduleDay(
+    day: 'Tuesday',
+    isAvailable: true,
+    intervals: [
+      TimeInterval(startTime: '18:30', endTime: '19:30'),
+      TimeInterval(startTime: '20:00', endTime: '21:30'),
+    ],
+    startTime: '18:30',
+    endTime: '21:30',
+    slotDurationMinutes: 30,
+  ),
+  DoctorScheduleDay(
+    day: 'Wednesday',
+    isAvailable: true,
+    intervals: [
+      TimeInterval(startTime: '09:00', endTime: '13:00'),
+      TimeInterval(startTime: '14:30', endTime: '18:00'),
+    ],
+    startTime: '09:00',
+    endTime: '18:00',
+    slotDurationMinutes: 30,
+  ),
+  DoctorScheduleDay(
+    day: 'Thursday',
+    isAvailable: true,
+    intervals: [
+      TimeInterval(startTime: '09:00', endTime: '12:00'),
+      TimeInterval(startTime: '15:00', endTime: '19:00'),
+    ],
+    startTime: '09:00',
+    endTime: '19:00',
+    slotDurationMinutes: 30,
+  ),
+  DoctorScheduleDay(
+    day: 'Friday',
+    isAvailable: false,
+    intervals: [],
+    startTime: '07:00',
+    endTime: '22:00',
+    slotDurationMinutes: 30,
+  ),
+  DoctorScheduleDay(
+    day: 'Saturday',
+    isAvailable: true,
+    intervals: [
+      TimeInterval(startTime: '10:00', endTime: '14:00'),
+      TimeInterval(startTime: '16:00', endTime: '20:00'),
+    ],
+    startTime: '10:00',
+    endTime: '20:00',
+    slotDurationMinutes: 30,
+  ),
+  DoctorScheduleDay(
+    day: 'Sunday',
+    isAvailable: true,
+    intervals: [
+      TimeInterval(startTime: '10:00', endTime: '14:00'),
+      TimeInterval(startTime: '17:00', endTime: '21:00'),
+    ],
+    startTime: '10:00',
+    endTime: '21:00',
+    slotDurationMinutes: 30,
+  ),
 ];
 
 final List<BlackoutDate> initialBlackoutDates = [

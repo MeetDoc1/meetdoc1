@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import {
   LogoIcon,
   ShieldCheckIcon,
@@ -8,15 +8,19 @@ import {
   StethoscopeIcon,
 } from '../components/Icons'
 import { useLanguage } from '../context/useLanguage'
+import { useApp } from '../context/AppContext'
 
 export const RegisterPage = () => {
-  const { t } = useLanguage()
+  const { t, language } = useLanguage()
+  const { isSupabaseReady, signUpPatient, specialties } = useApp()
+  const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const redirectTarget = searchParams.get('redirect') || '/'
   const bookingId = searchParams.get('book')
 
   const [role, setRole] = useState<'patient' | 'doctor'>('patient')
   const [fullName, setFullName] = useState('')
+  const [phone, setPhone] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
@@ -24,12 +28,19 @@ export const RegisterPage = () => {
   const [specialty, setSpecialty] = useState('Family Medicine & Primary Care')
   const [agreedToTerms, setAgreedToTerms] = useState(false)
   const [showPassword, setShowPassword] = useState(false)
+  const [isSubmitting, setIsSubmitting] = useState(false)
   const [submittedStatus, setSubmittedStatus] = useState<string | null>(null)
   const [errorStatus, setErrorStatus] = useState<string | null>(null)
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setErrorStatus(null)
+    setSubmittedStatus(null)
+
+    if (password.length < 8) {
+      setErrorStatus('Password must be at least 8 characters long.')
+      return
+    }
 
     if (password !== confirmPassword) {
       setErrorStatus('Passwords do not match. Please re-enter matching passwords.')
@@ -41,33 +52,50 @@ export const RegisterPage = () => {
       return
     }
 
-    /**
-     * ========================================================================
-     * SUPABASE INTEGRATION HOOK
-     * ========================================================================
-     * In Phase 3, this handler registers the user in Supabase:
-     * const { data, error } = await supabase.auth.signUp({
-     *   email,
-     *   password,
-     *   options: {
-     *     data: {
-     *       full_name: fullName,
-     *       role: role,
-     *       license_id: role === 'doctor' ? licenseId : undefined,
-     *       specialty: role === 'doctor' ? specialty : undefined,
-     *     }
-     *   }
-     * })
-     * ========================================================================
-     */
-    setSubmittedStatus(t.auth.mockSubmitNotice)
+    // POLICY ENFORCEMENT: Doctors cannot self-register via public signup;
+    // database trigger `handle_new_user()` forces all public signups to role = 'patient'.
+    if (role === 'doctor') {
+      setSubmittedStatus(
+        'Doctor accounts require BMDC credential verification and are provisioned exclusively by a Platform Administrator via Admin → Doctor Management.'
+      )
+      return
+    }
+
+    if (!isSupabaseReady) {
+      setErrorStatus(
+        'Supabase is not configured. Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY to web/.env before registering.'
+      )
+      return
+    }
+
+    setIsSubmitting(true)
+    const result = await signUpPatient({
+      email: email.trim(),
+      password,
+      fullName: fullName.trim(),
+      phone: phone.trim() || undefined,
+      preferredLanguage: language,
+    })
+    setIsSubmitting(false)
+
+    if (!result.success) {
+      setErrorStatus(result.error || 'Registration failed. Please try again.')
+      return
+    }
+
+    if (result.requiresEmailVerification) {
+      setSubmittedStatus(
+        'Patient account created! Please check your email inbox to verify your address, then sign in.'
+      )
+    } else {
+      navigate('/patient/dashboard', { replace: true })
+    }
   }
 
   return (
     <div className="auth-page-wrapper">
       <div className="container auth-container">
         <div className="auth-card register-auth-card">
-          {/* Header */}
           <div className="auth-card-header text-center">
             <Link to="/" className="auth-brand" aria-label="MeetDoc Home">
               <LogoIcon size={40} />
@@ -83,7 +111,6 @@ export const RegisterPage = () => {
             <p className="auth-subheading">{t.auth.registerSubtitle}</p>
           </div>
 
-          {/* Role Tab Switcher */}
           <div className="auth-role-tabs">
             <button
               type="button"
@@ -91,6 +118,7 @@ export const RegisterPage = () => {
               onClick={() => {
                 setRole('patient')
                 setErrorStatus(null)
+                setSubmittedStatus(null)
               }}
             >
               <UserIcon size={18} />
@@ -102,6 +130,7 @@ export const RegisterPage = () => {
               onClick={() => {
                 setRole('doctor')
                 setErrorStatus(null)
+                setSubmittedStatus(null)
               }}
             >
               <StethoscopeIcon size={18} />
@@ -109,16 +138,18 @@ export const RegisterPage = () => {
             </button>
           </div>
 
-          {/* Readiness Notice */}
-          <div className="supabase-readiness-pill">
-            <InfoIcon size={16} />
-            <div className="readiness-text">
-              <strong>{t.auth.supabaseNoticeTitle}</strong>
-              <p>{t.auth.supabaseNoticeDesc}</p>
+          {role === 'doctor' && (
+            <div className="supabase-readiness-pill">
+              <InfoIcon size={16} />
+              <div className="readiness-text">
+                <strong>Admin-Verified Doctor Onboarding</strong>
+                <p>
+                  For clinical safety, public self-registration creates Patient accounts only. Verified Doctor accounts are provisioned by Platform Administrators after BMDC license review.
+                </p>
+              </div>
             </div>
-          </div>
+          )}
 
-          {/* Validation Feedback */}
           {errorStatus && (
             <div className="auth-error-banner animate-fadeIn" role="alert">
               <span>{errorStatus}</span>
@@ -132,8 +163,7 @@ export const RegisterPage = () => {
             </div>
           )}
 
-          {/* Registration Form */}
-          <form onSubmit={handleSubmit} className="auth-form">
+          <form onSubmit={(e) => void handleSubmit(e)} className="auth-form">
             <div className="form-group">
               <label htmlFor="reg-name" className="form-label">
                 {t.auth.nameLabel}
@@ -150,7 +180,23 @@ export const RegisterPage = () => {
               />
             </div>
 
-            {/* Doctor-Specific Fields */}
+            {role === 'patient' && (
+              <div className="form-group">
+                <label htmlFor="reg-phone" className="form-label">
+                  Phone Number (Optional)
+                </label>
+                <input
+                  id="reg-phone"
+                  type="tel"
+                  autoComplete="tel"
+                  className="form-input"
+                  placeholder="+880 17XX-XXXXXX"
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                />
+              </div>
+            )}
+
             {role === 'doctor' && (
               <>
                 <div className="form-group">
@@ -162,7 +208,7 @@ export const RegisterPage = () => {
                     type="text"
                     required
                     className="form-input"
-                    placeholder="e.g. BMDC-A-12345 or State MD License #"
+                    placeholder="e.g. A-45892"
                     value={licenseId}
                     onChange={(e) => setLicenseId(e.target.value)}
                   />
@@ -178,14 +224,24 @@ export const RegisterPage = () => {
                     value={specialty}
                     onChange={(e) => setSpecialty(e.target.value)}
                   >
-                    <option value="Family Medicine & Primary Care">Family Medicine & Primary Care</option>
-                    <option value="Pediatrics (Child Health)">Pediatrics (Child Health)</option>
-                    <option value="Dermatology & Skin Care">Dermatology & Skin Care</option>
-                    <option value="Mental Health & Therapy">Mental Health & Therapy</option>
-                    <option value="Cardiology & Heart Health">Cardiology & Heart Health</option>
-                    <option value="Women’s Health & OB-GYN">Women’s Health & OB-GYN</option>
-                    <option value="Urgent Care & Infections">Urgent Care & Infections</option>
-                    <option value="Neurology">Neurology</option>
+                    {specialties.length > 0 ? (
+                      specialties.map((s) => (
+                        <option key={s.id} value={s.name}>
+                          {s.name}
+                        </option>
+                      ))
+                    ) : (
+                      <>
+                        <option value="Family Medicine & Primary Care">Family Medicine & Primary Care</option>
+                        <option value="Pediatrics (Child Health)">Pediatrics (Child Health)</option>
+                        <option value="Dermatology & Skin Care">Dermatology & Skin Care</option>
+                        <option value="Mental Health & Therapy">Mental Health & Therapy</option>
+                        <option value="Cardiology & Heart Health">Cardiology & Heart Health</option>
+                        <option value="Women’s Health & OB-GYN">Women’s Health & OB-GYN</option>
+                        <option value="Urgent Care & Infections">Urgent Care & Infections</option>
+                        <option value="Neurology">Neurology</option>
+                      </>
+                    )}
                   </select>
                 </div>
               </>
@@ -217,6 +273,7 @@ export const RegisterPage = () => {
                     id="reg-password"
                     type={showPassword ? 'text' : 'password'}
                     required
+                    minLength={8}
                     autoComplete="new-password"
                     className="form-input"
                     placeholder="Min 8 characters"
@@ -234,6 +291,7 @@ export const RegisterPage = () => {
                   id="reg-confirm-password"
                   type={showPassword ? 'text' : 'password'}
                   required
+                  minLength={8}
                   autoComplete="new-password"
                   className="form-input"
                   placeholder="Re-enter password"
@@ -266,12 +324,15 @@ export const RegisterPage = () => {
               </label>
             </div>
 
-            <button type="submit" className="btn btn-primary btn-block btn-lg">
-              <span>{t.auth.createAccountBtn}</span>
+            <button
+              type="submit"
+              disabled={isSubmitting || (role === 'patient' && !isSupabaseReady)}
+              className="btn btn-primary btn-block btn-lg"
+            >
+              <span>{isSubmitting ? 'Creating account...' : t.auth.createAccountBtn}</span>
             </button>
           </form>
 
-          {/* Switch to Login */}
           <div className="auth-footer-prompt text-center">
             <span>{t.auth.haveAccount}</span>{' '}
             <Link
@@ -286,4 +347,3 @@ export const RegisterPage = () => {
     </div>
   )
 }
-

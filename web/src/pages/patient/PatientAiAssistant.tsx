@@ -11,6 +11,8 @@ import {
   UserIcon,
 } from '../../components/Icons'
 import { useLanguage } from '../../context/useLanguage'
+import { useApp } from '../../context/AppContext'
+import type { Doctor } from '../../types/doctor'
 
 interface ChatMessage {
   id: string
@@ -19,10 +21,87 @@ interface ChatMessage {
   time: string
   isEmergency?: boolean
   recommendedSpecialty?: string
+  recommendedSpecialist?: string
+  matchingDoctors?: Doctor[]
+  alternativeDoctors?: Doctor[]
   confidence?: string
   citation?: string
   disease?: string
   status?: string
+}
+
+// Maps specialist clinical designations to registered MeetDoc doctor specialties
+const SPECIALIST_MAPPINGS: Record<string, string[]> = {
+  'cardiologist': ['cardiology & heart health'],
+  'dermatologist': ['dermatology & skin care'],
+  'neurologist': ['neurology'],
+  'psychiatrist': ['mental health & therapy'],
+  'clinical psychologist': ['mental health & therapy'],
+  'educational psychologist': ['mental health & therapy'],
+  'pediatrician': ['pediatrics (child health)'],
+  'gynecologist': ['women’s health & ob-gyn', "women's health & ob-gyn"],
+  'obstetrician': ['women’s health & ob-gyn', "women's health & ob-gyn"],
+  'infectious disease specialist': ['urgent care & infections'],
+  'urgent care physician': ['urgent care & infections'],
+  'emergency care physician': ['urgent care & infections'],
+  'emergency care surgeon': ['urgent care & infections'],
+  'general physician': ['family medicine & primary care'],
+  'primary care physician': ['family medicine & primary care'],
+}
+
+const findMatchingDoctors = (
+  allDoctors: Doctor[],
+  specialistTitle?: string,
+  specialtyDepartment?: string
+): { matching: Doctor[]; alternatives: Doctor[] } => {
+  if (!specialistTitle && !specialtyDepartment) return { matching: [], alternatives: [] }
+
+  const sLower = (specialistTitle || '').toLowerCase().trim()
+  const deptLower = (specialtyDepartment || '').toLowerCase().trim()
+  const mappedSpecialties = SPECIALIST_MAPPINGS[sLower] || []
+
+  // 1. Direct search on registered doctor.specialty ONLY (never match bio / about text)
+  const matching = allDoctors.filter((doc) => {
+    if (doc.status === 'inactive') return false
+    const docSpecLower = doc.specialty.toLowerCase()
+
+    if (sLower && docSpecLower.includes(sLower)) return true
+    if (mappedSpecialties.some((m) => docSpecLower.includes(m))) return true
+    if (deptLower && docSpecLower === deptLower) return true
+    return false
+  })
+
+  // 2. If no matching specialist is available, offer general physicians as an accurately labeled alternative
+  let alternatives: Doctor[] = []
+  if (matching.length === 0) {
+    alternatives = allDoctors.filter((doc) => {
+      if (doc.status === 'inactive') return false
+      const docSpecLower = doc.specialty.toLowerCase()
+      return docSpecLower.includes('family medicine') || docSpecLower.includes('primary care')
+    })
+  }
+
+  return { matching, alternatives }
+}
+
+const renderFormattedMessage = (rawText: string) => {
+  const lines = rawText.split('\n')
+  return lines.map((line, lineIdx) => {
+    const parts = line.split(/(\*\*.*?\*\*|\*.*?\*)/g)
+    return (
+      <div key={lineIdx} style={{ minHeight: line.trim() ? 'auto' : '0.4rem' }}>
+        {parts.map((part, partIdx) => {
+          if (part.startsWith('**') && part.endsWith('**')) {
+            return <strong key={partIdx}>{part.slice(2, -2)}</strong>
+          }
+          if (part.startsWith('*') && part.endsWith('*')) {
+            return <em key={partIdx}>{part.slice(1, -1)}</em>
+          }
+          return part
+        })}
+      </div>
+    )
+  })
 }
 
 interface SuggestedPrompt {
@@ -60,6 +139,7 @@ const SUGGESTED_PROMPTS: SuggestedPrompt[] = [
 
 export const PatientAiAssistant = () => {
   const { language } = useLanguage()
+  const { doctors } = useApp()
 
   const [sessionId, setSessionId] = useState<string>(() => `session-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`)
   const [inputMessage, setInputMessage] = useState('')
@@ -77,6 +157,7 @@ export const PatientAiAssistant = () => {
 
   const [extractedSymptoms, setExtractedSymptoms] = useState<string[]>([])
   const [recommendedSpecialty, setRecommendedSpecialty] = useState<string | null>(null)
+  const [recommendedSpecialist, setRecommendedSpecialist] = useState<string | null>(null)
   const [emergencyAlert, setEmergencyAlert] = useState<string | null>(null)
   const [isTyping, setIsTyping] = useState(false)
   const [backendError, setBackendError] = useState<string | null>(null)
@@ -106,6 +187,7 @@ export const PatientAiAssistant = () => {
     setSessionId(newSessionId)
     setExtractedSymptoms([])
     setRecommendedSpecialty(null)
+    setRecommendedSpecialist(null)
     setEmergencyAlert(null)
     setBackendError(null)
     setMessages([
@@ -146,20 +228,75 @@ export const PatientAiAssistant = () => {
 
       const data = await response.json()
 
+      const isEmergency = Boolean(data.is_emergency)
+      const rawOverview = data.reply || data.final_answer || 'No response returned from medical engine.'
+      const diseaseName = data.disease
+      const recommendedSpecialist = data.recommended_specialist
+      const recommendedSpecialty = data.recommended_specialty
+
+      let finalText = rawOverview
+      let matching: Doctor[] = []
+      let alternatives: Doctor[] = []
+
+      // When condition overview is finalized, assemble the response layout
+      if (data.status === 'FINAL' && !isEmergency) {
+        const docResult = findMatchingDoctors(doctors, recommendedSpecialist, recommendedSpecialty)
+        matching = docResult.matching
+        alternatives = docResult.alternatives
+
+        let formatted = ''
+        if (diseaseName) {
+          formatted += `**Possible condition: ${diseaseName}**\n\n`
+        }
+        formatted += `${rawOverview}\n\n`
+
+        if (recommendedSpecialist) {
+          formatted += `**Recommended specialist:** ${recommendedSpecialist}\n\n`
+        }
+
+        formatted += `**MeetDoc doctors:**\n`
+        if (matching.length > 0) {
+          matching.forEach((doc) => {
+            const feeStr = `${doc.currency || '৳'}${doc.consultationFee}`
+            formatted += `• ${doc.name} (${doc.degrees}) – ${doc.specialty} (Fee: ${feeStr})\n`
+          })
+        } else {
+          const specName = recommendedSpecialist || 'specialist'
+          const plural = specName.toLowerCase().endsWith('s') ? specName : `${specName}s`
+          formatted += `No ${plural} are currently available on MeetDoc.\n`
+
+          if (alternatives.length > 0) {
+            formatted += `\n*Alternative consultation: You may consult a general physician for initial clinical evaluation:*\n`
+            alternatives.forEach((doc) => {
+              const feeStr = `${doc.currency || '৳'}${doc.consultationFee}`
+              formatted += `• ${doc.name} (${doc.degrees}) – ${doc.specialty} (Fee: ${feeStr})\n`
+            })
+          }
+        }
+        finalText = formatted.trim()
+      }
+
       const aiMsg: ChatMessage = {
         id: getNextMsgId(),
         sender: 'ai',
-        text: data.reply || data.final_answer || 'No response returned from medical engine.',
+        text: finalText,
         time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        isEmergency: data.is_emergency,
-        recommendedSpecialty: data.recommended_specialty,
+        isEmergency: isEmergency,
+        recommendedSpecialty: recommendedSpecialty,
+        recommendedSpecialist: recommendedSpecialist,
+        matchingDoctors: matching,
+        alternativeDoctors: alternatives,
         confidence: data.confidence,
         citation: data.citation,
-        disease: data.disease,
+        disease: diseaseName,
         status: data.status,
       }
 
       setMessages((prev) => [...prev, aiMsg])
+
+      if (data.recommended_specialist) {
+        setRecommendedSpecialist(data.recommended_specialist)
+      }
 
       if (data.recommended_specialty) {
         setRecommendedSpecialty(data.recommended_specialty)
@@ -483,7 +620,36 @@ export const PatientAiAssistant = () => {
                       </div>
                     )}
 
-                    <div style={{ whiteSpace: 'pre-wrap' }}>{m.text}</div>
+                    <div style={{ lineHeight: 1.55 }}>{renderFormattedMessage(m.text)}</div>
+
+                    {/* Button navigating to Find Doctors page with recommended specialist filter */}
+                    {isAi && (m.recommendedSpecialist || m.recommendedSpecialty) && !m.isEmergency && (
+                      <div style={{ marginTop: '12px' }}>
+                        <Link
+                          to={`/patient/find-doctors?specialty=${encodeURIComponent(
+                            m.recommendedSpecialist || m.recommendedSpecialty || ''
+                          )}`}
+                          className="btn btn-primary"
+                          style={{
+                            fontSize: '0.82rem',
+                            padding: '7px 14px',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '6px',
+                            textDecoration: 'none',
+                            borderRadius: '6px',
+                          }}
+                        >
+                          <SearchIcon size={14} />
+                          <span>
+                            {language === 'bn'
+                              ? `${m.recommendedSpecialist || m.recommendedSpecialty} খুঁজুন`
+                              : `Find ${m.recommendedSpecialist || m.recommendedSpecialty} on MeetDoc`}
+                          </span>
+                          <ArrowRightIcon size={12} />
+                        </Link>
+                      </div>
+                    )}
 
                     {/* Source Citation if available */}
                     {isAi && m.citation && (
@@ -664,15 +830,15 @@ export const PatientAiAssistant = () => {
               }}
             >
               <span style={{ fontSize: '0.72rem', color: 'var(--color-text-muted)', textTransform: 'uppercase', fontWeight: 600 }}>
-                {language === 'bn' ? 'সুপারিশকৃত চিকিৎসা বিভাগ' : 'Recommended Specialty'}
+                {language === 'bn' ? 'সুপারিশকৃত বিশেষজ্ঞ' : 'Recommended Specialist'}
               </span>
               <div style={{ fontSize: '0.95rem', fontWeight: 700, color: 'var(--color-primary)', marginTop: '2px' }}>
-                {recommendedSpecialty || 'Family Medicine & Primary Care'}
+                {recommendedSpecialist || recommendedSpecialty || 'Family Medicine & Primary Care'}
               </div>
 
               <Link
                 to={`/patient/find-doctors?specialty=${encodeURIComponent(
-                  recommendedSpecialty || 'Family Medicine & Primary Care'
+                  recommendedSpecialist || recommendedSpecialty || 'Family Medicine & Primary Care'
                 )}`}
                 className="btn btn-primary"
                 style={{
@@ -684,7 +850,11 @@ export const PatientAiAssistant = () => {
                 }}
               >
                 <SearchIcon size={14} />
-                <span>{language === 'bn' ? 'মিল থাকা ডাক্তার দেখুন' : 'Browse Matching Doctors'}</span>
+                <span>
+                  {language === 'bn'
+                    ? `${recommendedSpecialist || 'ডাক্তার'} খুঁজুন`
+                    : `Find ${recommendedSpecialist || 'Doctors'}`}
+                </span>
               </Link>
             </div>
           </div>

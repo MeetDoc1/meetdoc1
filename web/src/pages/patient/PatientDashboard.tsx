@@ -17,17 +17,31 @@ import { useApp } from '../../context/AppContext'
 
 export const PatientDashboard = () => {
   const { t, language } = useLanguage()
-  const { currentPatient, appointments, notifications, medicalRecords } = useApp()
+  const { currentPatient, appointments, notifications, medicalRecords, dataLoading } = useApp()
+
+  if (dataLoading && !currentPatient) {
+    return (
+      <div className="dashboard-card" style={{ padding: '2rem', textAlign: 'center' }}>
+        Loading patient health portal from Supabase...
+      </div>
+    )
+  }
+
+  if (!currentPatient) {
+    return (
+      <div className="dashboard-card" style={{ padding: '2rem', textAlign: 'center' }}>
+        No patient profile record found for this account. Please refresh or contact support.
+      </div>
+    )
+  }
 
   // Filter appointments for this patient
   const patientApts = appointments.filter((a) => a.patientId === currentPatient.id)
   const upcomingApt = patientApts.find(
-    (a) => a.status === 'UPCOMING' || a.status === 'RESCHEDULED'
+    (a) => a.status === 'UPCOMING' || a.status === 'RESCHEDULED' || a.status === 'IN_PROGRESS'
   )
   const recentCompleted = patientApts.filter((a) => a.status === 'COMPLETED').slice(0, 3)
-  const patientNotifs = notifications
-    .filter((n) => n.recipientRole === 'patient')
-    .slice(0, 4)
+  const patientNotifs = notifications.slice(0, 4)
 
   const patientName = language === 'bn' ? currentPatient.nameBn : currentPatient.name
 
@@ -52,7 +66,7 @@ export const PatientDashboard = () => {
               {language === 'bn' ? 'রোগী পোর্টাল' : 'Patient Portal'}
             </span>
             <span style={{ fontSize: '0.8rem', color: 'var(--color-text-muted)' }}>
-              ID: {currentPatient.id}
+              ID: {currentPatient.customId || currentPatient.id}
             </span>
           </div>
           <h2 style={{ fontSize: '1.6rem', fontWeight: 800, color: 'var(--color-text-title)', margin: '4px 0' }}>
@@ -218,7 +232,7 @@ export const PatientDashboard = () => {
                       ৳{upcomingApt.consultationFee}
                     </strong>
                     <div style={{ fontSize: '0.72rem', color: 'var(--color-text-muted)' }}>
-                      {language === 'bn' ? 'পরিশোধিত' : 'Paid in full'}
+                      {upcomingApt.paymentStatus}
                     </div>
                   </div>
                 </div>
@@ -238,7 +252,7 @@ export const PatientDashboard = () => {
                 >
                   <CalendarIcon size={18} className="text-teal" />
                   <span>
-                    <strong>{upcomingApt.date}</strong> at <strong>{upcomingApt.time}</strong> (30 min duration)
+                    <strong>{upcomingApt.date}</strong> at <strong>{upcomingApt.time}</strong> ({upcomingApt.durationMinutes} min duration)
                   </span>
                 </div>
 

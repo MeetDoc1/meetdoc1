@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 
 from disease_specialties import (
     get_specialty_for_disease,
+    get_specialist_for_disease,
     is_emergency_disease,
     SPECIALTIES,
 )
@@ -61,6 +62,7 @@ class ChatResponse(BaseModel):
     max_followups: int = 5
     disease: Optional[str] = None
     recommended_specialty: str
+    recommended_specialist: Optional[str] = None
     confidence: Optional[str] = None
     citation: Optional[str] = None
     is_emergency: bool = False
@@ -220,6 +222,7 @@ def ask_medical_question(request: ChatRequest):
     result_status = raw_result.get("status", "UNKNOWN")
     best_disease = raw_result.get("best_disease")
     recommended_specialty = get_specialty_for_disease(best_disease)
+    recommended_specialist = get_specialist_for_disease(best_disease)
     is_emergency = emergency_in_query or is_emergency_disease(best_disease)
 
     # Extract citation if present
@@ -231,7 +234,12 @@ def ask_medical_question(request: ChatRequest):
             citation = answer_text[idx + len("Source"):].strip(" :\n\r\t")
 
     # Determine user-facing reply text based on pipeline status
-    if result_status == "FINAL":
+    if is_emergency:
+        reply = (
+            "CRITICAL EMERGENCY WARNING: The reported symptoms may indicate an acute or life-threatening medical emergency. "
+            "Please call emergency services (999) or proceed immediately to the nearest hospital emergency department. Do not wait for an online consultation."
+        )
+    elif result_status == "FINAL":
         reply = raw_result.get("final_answer", "")
     elif result_status == "FOLLOWUP_REQUIRED":
         reply = raw_result.get(
@@ -267,6 +275,7 @@ def ask_medical_question(request: ChatRequest):
         max_followups=raw_result.get("max_followups", 5),
         disease=best_disease,
         recommended_specialty=recommended_specialty,
+        recommended_specialist=recommended_specialist,
         confidence=raw_result.get("confidence"),
         citation=citation,
         is_emergency=is_emergency,

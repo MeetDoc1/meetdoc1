@@ -30,11 +30,16 @@ export const AdminDoctors = () => {
   // New Doctor Form State
   const [newName, setNewName] = useState('')
   const [newNameBn, setNewNameBn] = useState('')
+  const [newEmail, setNewEmail] = useState('')
+  const [newPassword, setNewPassword] = useState('')
+  const [newGender, setNewGender] = useState<'male' | 'female'>('male')
   const [newDegrees, setNewDegrees] = useState('MBBS, FCPS')
   const [newSpecialty, setNewSpecialty] = useState('Family Medicine & Primary Care')
   const [newFee, setNewFee] = useState(800)
   const [newAffiliation, setNewAffiliation] = useState('Dhaka Medical College & Hospital')
-  const [newBmdc, setNewBmdc] = useState('A-55902')
+  const [newBmdc, setNewBmdc] = useState('')
+  const [formError, setFormError] = useState<string | null>(null)
+  const [isSubmitting, setIsSubmitting] = useState(false)
 
   // Filtered doctors
   const filteredDoctors = useMemo(() => {
@@ -42,7 +47,7 @@ export const AdminDoctors = () => {
       if (searchTerm.trim()) {
         const q = searchTerm.toLowerCase()
         const matchesName = doc.name.toLowerCase().includes(q) || doc.nameBn.includes(q)
-        const matchesId = doc.id.toLowerCase().includes(q)
+        const matchesId = doc.id.toLowerCase().includes(q) || (doc.customId || '').toLowerCase().includes(q)
         const matchesBmdc = doc.bmdcRegNumber?.toLowerCase().includes(q)
         if (!matchesName && !matchesId && !matchesBmdc) return false
       }
@@ -53,47 +58,53 @@ export const AdminDoctors = () => {
     })
   }, [doctors, searchTerm, selectedSpecialty])
 
-  const handleCreateDoctor = (e: React.FormEvent) => {
+  const handleCreateDoctor = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!newName.trim()) return
+    setFormError(null)
+    if (!newName.trim() || !newEmail.trim() || newPassword.length < 8 || !newBmdc.trim()) {
+      setFormError('Please provide name, email, BMDC number, and an initial password (min 8 characters).')
+      return
+    }
 
-    addDoctor({
-      name: newName,
-      nameBn: newNameBn || newName,
-      degrees: newDegrees,
+    setIsSubmitting(true)
+    const res = await addDoctor({
+      email: newEmail.trim(),
+      password: newPassword,
+      fullName: newName.trim(),
+      fullNameBn: (newNameBn || newName).trim(),
+      bmdcRegNumber: newBmdc.trim(),
+      degrees: newDegrees.trim(),
       specialty: newSpecialty,
-      specialtyBn: newSpecialty,
-      experienceYears: 10,
-      affiliation: newAffiliation,
-      affiliationBn: newAffiliation,
       consultationFee: Number(newFee),
-      currency: '৳',
-      rating: 5.0,
-      reviewCount: 0,
-      languages: ['English', 'Bengali'],
-      languagesBn: ['ইংরেজি', 'বাংলা'],
-      nextAvailable: 'Tomorrow, 10:00 AM',
-      nextAvailableBn: 'আগামীকাল, সকাল ১০:০০',
-      isOnline: true,
-      gender: 'male',
-      about: 'Verified medical specialist on the MeetDoc platform.',
-      aboutBn: 'মিটডক প্ল্যাটফর্মের যাচাইকৃত বিশেষজ্ঞ চিকিৎসক।',
-      isVerified: true,
-      status: 'active',
-      bmdcRegNumber: newBmdc,
-      email: `${newName.toLowerCase().replace(/[^a-z]/g, '')}@meetdoc.com.bd`,
-      phone: '+880 1700-112233',
+      affiliation: newAffiliation.trim(),
+      gender: newGender,
     })
+    setIsSubmitting(false)
+
+    if (!res.success) {
+      setFormError(res.error || 'Failed to provision doctor account in Supabase.')
+      return
+    }
 
     setShowAddModal(false)
     setNewName('')
     setNewNameBn('')
+    setNewEmail('')
+    setNewPassword('')
+    setNewBmdc('')
   }
 
-  const handleSaveEdit = (e: React.FormEvent) => {
+  const handleSaveEdit = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!editingDoctor) return
-    updateDoctor(editingDoctor.id, editingDoctor)
+    setFormError(null)
+    setIsSubmitting(true)
+    const res = await updateDoctor(editingDoctor.id, editingDoctor)
+    setIsSubmitting(false)
+    if (!res.success) {
+      setFormError(res.error || 'Failed to update doctor in Supabase.')
+      return
+    }
     setEditingDoctor(null)
   }
 
@@ -367,7 +378,41 @@ export const AdminDoctors = () => {
                     onChange={(e) => setNewFee(Number(e.target.value))}
                   />
                 </div>
-                <div style={{ gridColumn: '1 / -1' }}>
+                <div>
+                  <label className="form-label" style={{ fontWeight: 600 }}>Doctor Login Email:</label>
+                  <input
+                    type="email"
+                    required
+                    className="form-input"
+                    placeholder="dr.name@meetdoc.com.bd"
+                    value={newEmail}
+                    onChange={(e) => setNewEmail(e.target.value)}
+                  />
+                </div>
+                <div>
+                  <label className="form-label" style={{ fontWeight: 600 }}>Initial Password (min 8 chars):</label>
+                  <input
+                    type="password"
+                    required
+                    minLength={8}
+                    className="form-input"
+                    placeholder="Temporary secure password"
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                  />
+                </div>
+                <div>
+                  <label className="form-label" style={{ fontWeight: 600 }}>Gender:</label>
+                  <select
+                    className="form-input"
+                    value={newGender}
+                    onChange={(e) => setNewGender(e.target.value as 'male' | 'female')}
+                  >
+                    <option value="male">Male</option>
+                    <option value="female">Female</option>
+                  </select>
+                </div>
+                <div>
                   <label className="form-label" style={{ fontWeight: 600 }}>Hospital Affiliation:</label>
                   <input
                     type="text"
@@ -377,13 +422,18 @@ export const AdminDoctors = () => {
                     onChange={(e) => setNewAffiliation(e.target.value)}
                   />
                 </div>
+                {formError && (
+                  <div style={{ gridColumn: '1 / -1', padding: '10px', backgroundColor: '#fee2e2', borderRadius: '8px', color: '#991b1b', fontSize: '0.84rem' }}>
+                    {formError}
+                  </div>
+                )}
               </div>
               <div className="modal-footer">
-                <button type="button" className="btn btn-secondary" onClick={() => setShowAddModal(false)}>
+                <button type="button" className="btn btn-secondary" onClick={() => setShowAddModal(false)} disabled={isSubmitting}>
                   Cancel
                 </button>
-                <button type="submit" className="btn btn-primary">
-                  Provision Doctor Account
+                <button type="submit" className="btn btn-primary" disabled={isSubmitting}>
+                  {isSubmitting ? 'Provisioning...' : 'Provision Doctor Account'}
                 </button>
               </div>
             </form>

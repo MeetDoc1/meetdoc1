@@ -11,12 +11,13 @@ import {
   CloseIcon,
   ArrowRightIcon,
 } from '../components/Icons'
-import { MOCK_DOCTORS } from '../data/mockDoctors'
 import type { Doctor } from '../types/doctor'
 import { useLanguage } from '../context/useLanguage'
+import { useApp } from '../context/AppContext'
 
 export const DoctorsPage = () => {
   const { t, language } = useLanguage()
+  const { doctors, specialties, dataLoading, dataError, isAuthenticated, currentRole } = useApp()
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
 
@@ -24,14 +25,14 @@ export const DoctorsPage = () => {
   const [searchTerm, setSearchTerm] = useState('')
   const [selectedAvailability, setSelectedAvailability] = useState<'all' | 'today' | 'online'>('all')
   const [selectedGender, setSelectedGender] = useState<'all' | 'female' | 'male'>('all')
-
-  // Booking prompt modal state
   const [bookingDoctor, setBookingDoctor] = useState<Doctor | null>(null)
 
-  // Filtered doctors list
+  const activeDoctors = useMemo(() => {
+    return doctors.filter((doc) => doc.status !== 'inactive' && doc.isVerified !== false)
+  }, [doctors])
+
   const filteredDoctors = useMemo(() => {
-    return MOCK_DOCTORS.filter((doc) => {
-      // Search term
+    return activeDoctors.filter((doc) => {
       if (searchTerm.trim()) {
         const query = searchTerm.toLowerCase()
         const matchesName = doc.name.toLowerCase().includes(query) || doc.nameBn.includes(query)
@@ -43,7 +44,6 @@ export const DoctorsPage = () => {
         }
       }
 
-      // Specialty
       if (selectedSpecialty !== 'all') {
         const cleanSelected = selectedSpecialty.toLowerCase()
         const matchesSpec =
@@ -52,26 +52,17 @@ export const DoctorsPage = () => {
         if (!matchesSpec) return false
       }
 
-      // Availability
       if (selectedAvailability === 'online' && !doc.isOnline) {
         return false
       }
-      if (
-        selectedAvailability === 'today' &&
-        !doc.nextAvailable.toLowerCase().includes('today') &&
-        !doc.nextAvailable.toLowerCase().includes('online')
-      ) {
-        return false
-      }
 
-      // Gender
       if (selectedGender !== 'all' && doc.gender !== selectedGender) {
         return false
       }
 
       return true
     })
-  }, [searchTerm, selectedSpecialty, selectedAvailability, selectedGender])
+  }, [activeDoctors, searchTerm, selectedSpecialty, selectedAvailability, selectedGender])
 
   const handleResetFilters = () => {
     setSearchTerm('')
@@ -81,12 +72,16 @@ export const DoctorsPage = () => {
   }
 
   const handleOpenBooking = (doc: Doctor) => {
+    if (isAuthenticated && currentRole === 'patient') {
+      navigate(`/patient/find-doctors/${doc.id}`)
+      return
+    }
     setBookingDoctor(doc)
   }
 
   const handleProceedToLogin = () => {
     if (bookingDoctor) {
-      navigate(`/login?redirect=/doctors&book=${bookingDoctor.id}`)
+      navigate(`/login?redirect=${encodeURIComponent(`/patient/find-doctors/${bookingDoctor.id}`)}`)
     } else {
       navigate('/login')
     }
@@ -94,7 +89,6 @@ export const DoctorsPage = () => {
 
   return (
     <div className="doctors-directory-page">
-      {/* Page Header */}
       <section className="directory-header-section">
         <div className="container">
           <div className="directory-header-content text-center">
@@ -103,14 +97,10 @@ export const DoctorsPage = () => {
               <span>{t.doctorsPage.eyebrow}</span>
             </span>
             <h1 className="section-heading">{t.doctorsPage.title}</h1>
-            <p className="section-subheading">
-              {t.doctorsPage.subtitle}
-            </p>
+            <p className="section-subheading">{t.doctorsPage.subtitle}</p>
           </div>
 
-          {/* Search & Filter Toolbar */}
           <div className="directory-toolbar-card">
-            {/* Top row: search bar */}
             <div className="toolbar-search-row">
               <div className="input-with-icon flex-grow">
                 <SearchIcon size={20} className="input-icon" />
@@ -135,9 +125,7 @@ export const DoctorsPage = () => {
               </div>
             </div>
 
-            {/* Filter Pills / Selectors */}
             <div className="toolbar-filters-row">
-              {/* Specialty Selector */}
               <div className="filter-group">
                 <label className="filter-label">{t.doctorsPage.filterSpecialty}:</label>
                 <select
@@ -155,18 +143,14 @@ export const DoctorsPage = () => {
                   aria-label={t.doctorsPage.filterSpecialty}
                 >
                   <option value="all">{t.doctorsPage.allSpecialties}</option>
-                  <option value="Primary Care">Primary Care</option>
-                  <option value="Pediatrics">Pediatrics</option>
-                  <option value="Dermatology">Dermatology</option>
-                  <option value="Mental Health">Mental Health</option>
-                  <option value="Cardiology">Cardiology</option>
-                  <option value="Women’s Health">Women’s Health</option>
-                  <option value="Urgent Care">Urgent Care</option>
-                  <option value="Neurology">Neurology</option>
+                  {specialties.map((s) => (
+                    <option key={s.id} value={s.name}>
+                      {language === 'bn' ? s.nameBn : s.name}
+                    </option>
+                  ))}
                 </select>
               </div>
 
-              {/* Availability Filter */}
               <div className="filter-group">
                 <label className="filter-label">{t.doctorsPage.filterAvailability}:</label>
                 <div className="filter-button-group">
@@ -179,13 +163,6 @@ export const DoctorsPage = () => {
                   </button>
                   <button
                     type="button"
-                    className={`filter-btn-pill ${selectedAvailability === 'today' ? 'active' : ''}`}
-                    onClick={() => setSelectedAvailability('today')}
-                  >
-                    {t.doctorsPage.availToday}
-                  </button>
-                  <button
-                    type="button"
                     className={`filter-btn-pill ${selectedAvailability === 'online' ? 'active' : ''}`}
                     onClick={() => setSelectedAvailability('online')}
                   >
@@ -195,7 +172,6 @@ export const DoctorsPage = () => {
                 </div>
               </div>
 
-              {/* Gender Filter */}
               <div className="filter-group">
                 <label className="filter-label">{t.doctorsPage.filterGender}:</label>
                 <select
@@ -214,25 +190,41 @@ export const DoctorsPage = () => {
         </div>
       </section>
 
-      {/* Doctor Listings Grid */}
       <section className="directory-results-section">
         <div className="container">
+          {dataError && (
+            <div
+              role="alert"
+              style={{
+                padding: '12px 16px',
+                marginBottom: '1rem',
+                borderRadius: '8px',
+                backgroundColor: '#fee2e2',
+                border: '1px solid #fca5a5',
+                color: '#991b1b',
+                fontSize: '0.88rem',
+              }}
+            >
+              {dataError}
+            </div>
+          )}
+
           <div className="results-header-bar">
             <span className="results-counter">
-              {t.doctorsPage.resultsCount(filteredDoctors.length)}
+              {dataLoading ? 'Loading doctors from database...' : t.doctorsPage.resultsCount(filteredDoctors.length)}
             </span>
             {(searchTerm || selectedSpecialty !== 'all' || selectedAvailability !== 'all' || selectedGender !== 'all') && (
-              <button
-                type="button"
-                className="btn-text-action"
-                onClick={handleResetFilters}
-              >
+              <button type="button" className="btn-text-action" onClick={handleResetFilters}>
                 {t.doctorsPage.resetFilters}
               </button>
             )}
           </div>
 
-          {filteredDoctors.length > 0 ? (
+          {dataLoading ? (
+            <div className="empty-results-box">
+              <p>Loading verified specialists from Supabase...</p>
+            </div>
+          ) : filteredDoctors.length > 0 ? (
             <div className="doctors-grid">
               {filteredDoctors.map((doc) => {
                 const docName = language === 'bn' ? doc.nameBn : doc.name
@@ -251,12 +243,20 @@ export const DoctorsPage = () => {
 
                 return (
                   <article key={doc.id} className="doctor-profile-card">
-                    {/* Card Top: Avatar, Status, Meta */}
                     <div className="doctor-card-top-row">
                       <div className="doctor-avatar-box">
-                        <div className="doctor-avatar-circle">
-                          <span>{initials}</span>
-                        </div>
+                        {doc.avatarUrl ? (
+                          <img
+                            src={doc.avatarUrl}
+                            alt={docName}
+                            className="doctor-avatar-circle"
+                            style={{ objectFit: 'cover' }}
+                          />
+                        ) : (
+                          <div className="doctor-avatar-circle">
+                            <span>{initials}</span>
+                          </div>
+                        )}
                         <span
                           className={`doctor-status-badge ${doc.isOnline ? 'online' : 'offline'}`}
                           title={doc.isOnline ? t.doctorsPage.onlineNow : t.doctorsPage.offline}
@@ -277,7 +277,6 @@ export const DoctorsPage = () => {
                       </div>
                     </div>
 
-                    {/* Middle: Bio snippet & Spoken Languages */}
                     <p className="doctor-bio-snippet">{docAbout}</p>
 
                     <div className="doctor-tags-row">
@@ -291,7 +290,6 @@ export const DoctorsPage = () => {
                       </div>
                     </div>
 
-                    {/* Highlights Strip */}
                     <div className="doctor-metrics-strip">
                       <div className="metric-col">
                         <span className="metric-strip-label">Rating</span>
@@ -312,12 +310,12 @@ export const DoctorsPage = () => {
                       <div className="metric-col">
                         <span className="metric-strip-label">{t.doctorsPage.feeLabel}</span>
                         <span className="metric-strip-val fee-val">
-                          {doc.currency}{doc.consultationFee}
+                          {doc.currency}
+                          {doc.consultationFee}
                         </span>
                       </div>
                     </div>
 
-                    {/* Card Bottom: Slot & Book CTA */}
                     <div className="doctor-card-action-row">
                       <div className="next-slot-info">
                         <ClockIcon size={16} className="text-teal" />
@@ -357,11 +355,7 @@ export const DoctorsPage = () => {
               </div>
               <h3 className="empty-title">{t.doctorsPage.noResultsTitle}</h3>
               <p className="empty-desc">{t.doctorsPage.noResultsDesc}</p>
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={handleResetFilters}
-              >
+              <button type="button" className="btn btn-secondary" onClick={handleResetFilters}>
                 {t.doctorsPage.resetFilters}
               </button>
             </div>
@@ -369,7 +363,6 @@ export const DoctorsPage = () => {
         </div>
       </section>
 
-      {/* Modal: Login Required to Book Appointment */}
       {bookingDoctor && (
         <div
           className="auth-modal-overlay"
@@ -378,10 +371,7 @@ export const DoctorsPage = () => {
           aria-labelledby="booking-modal-title"
           onClick={() => setBookingDoctor(null)}
         >
-          <div
-            className="auth-modal-card"
-            onClick={(e) => e.stopPropagation()}
-          >
+          <div className="auth-modal-card" onClick={(e) => e.stopPropagation()}>
             <button
               type="button"
               className="auth-modal-close"
@@ -399,25 +389,21 @@ export const DoctorsPage = () => {
               {t.doctorsPage.loginToBookTitle}
             </h3>
 
-            <p className="auth-modal-desc">
-              {t.doctorsPage.loginToBookDesc}
-            </p>
+            <p className="auth-modal-desc">{t.doctorsPage.loginToBookDesc}</p>
 
             <div className="selected-doctor-summary-box">
               <div className="doc-summary-name">
                 {language === 'bn' ? bookingDoctor.nameBn : bookingDoctor.name}
               </div>
               <div className="doc-summary-spec">
-                {language === 'bn' ? bookingDoctor.specialtyBn : bookingDoctor.specialty} • {bookingDoctor.currency}{bookingDoctor.consultationFee}
+                {language === 'bn' ? bookingDoctor.specialtyBn : bookingDoctor.specialty} •{' '}
+                {bookingDoctor.currency}
+                {bookingDoctor.consultationFee}
               </div>
             </div>
 
             <div className="auth-modal-actions gap-3">
-              <button
-                type="button"
-                className="btn btn-primary w-full"
-                onClick={handleProceedToLogin}
-              >
+              <button type="button" className="btn btn-primary w-full" onClick={handleProceedToLogin}>
                 <span>{t.doctorsPage.loginToBookBtn}</span>
                 <ArrowRightIcon size={16} />
               </button>

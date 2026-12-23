@@ -25,10 +25,13 @@ class _AdminDoctorsTabState extends State<AdminDoctorsTab> {
   void _showAddDoctorModal([Doctor? existing]) {
     final isEditing = existing != null;
     final nameController = TextEditingController(text: existing?.name ?? '');
+    final emailController = TextEditingController(text: existing?.email ?? '');
+    final passwordController = TextEditingController();
     final bmdcController = TextEditingController(text: existing?.bmdcRegNumber ?? '');
     final degreesController = TextEditingController(text: existing?.degrees ?? '');
     final feeController = TextEditingController(text: existing != null ? '${existing.consultationFee}' : '1000');
     String specialty = existing?.specialty ?? 'Family Medicine & Primary Care';
+    String gender = existing?.gender ?? 'male';
 
     showModalBottomSheet(
       context: context,
@@ -92,16 +95,31 @@ class _AdminDoctorsTabState extends State<AdminDoctorsTab> {
                   keyboardType: TextInputType.number,
                   decoration: const InputDecoration(labelText: 'Consultation Fee in ৳'),
                 ),
+                if (!isEditing) ...[
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: emailController,
+                    keyboardType: TextInputType.emailAddress,
+                    decoration: const InputDecoration(labelText: 'Doctor Login Email'),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: passwordController,
+                    obscureText: true,
+                    decoration: const InputDecoration(labelText: 'Initial Password (min 8 chars)'),
+                  ),
+                ],
                 const SizedBox(height: 16),
                 SizedBox(
                   width: double.infinity,
                   height: 48,
                   child: FilledButton(
-                    onPressed: () {
+                    onPressed: () async {
                       final name = nameController.text.trim();
                       if (name.isEmpty) return;
 
                       final fee = int.tryParse(feeController.text.trim()) ?? 1000;
+                      ActionResult res;
 
                       if (isEditing) {
                         final updated = existing.copyWith(
@@ -111,10 +129,19 @@ class _AdminDoctorsTabState extends State<AdminDoctorsTab> {
                           specialty: specialty,
                           consultationFee: fee,
                         );
-                        widget.state.updateDoctor(updated);
+                        res = await widget.state.updateDoctor(updated);
                       } else {
+                        if (emailController.text.trim().isEmpty || passwordController.text.length < 8) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('Email and password (min 8 chars) are required.'),
+                              backgroundColor: AppColors.danger,
+                            ),
+                          );
+                          return;
+                        }
                         final newDoc = Doctor(
-                          id: 'doc-${DateTime.now().millisecondsSinceEpoch % 1000}',
+                          id: '',
                           name: name,
                           nameBn: name,
                           degrees: degreesController.text.trim(),
@@ -125,25 +152,39 @@ class _AdminDoctorsTabState extends State<AdminDoctorsTab> {
                           affiliationBn: 'ঢাকা সেন্ট্রাল মেডিকেল সেন্টার',
                           rating: 5.0,
                           reviewCount: 0,
-                          languages: ['English', 'Bengali'],
-                          languagesBn: ['ইংরেজি', 'বাংলা'],
+                          languages: const ['English', 'Bengali'],
+                          languagesBn: const ['ইংরেজি', 'বাংলা'],
                           consultationFee: fee,
-                          nextAvailable: 'Tomorrow, 10:00 AM',
-                          nextAvailableBn: 'আগামীকাল, সকাল ১০:০০',
-                          gender: 'female',
+                          nextAvailable: 'Available (Next 7 Days)',
+                          nextAvailableBn: 'স্লট উপলব্ধ',
+                          gender: gender,
                           isVerified: true,
                           status: 'active',
                           bmdcRegNumber: bmdcController.text.trim(),
-                          email: '${name.toLowerCase().replaceAll(' ', '')}@meetdoc.bd',
-                          phone: '+880 1711-000000',
+                          email: emailController.text.trim(),
+                          phone: '',
                           about: 'BMDC certified physician practicing telemedicine.',
                           aboutBn: 'বিএমডিসি নিবন্ধিত বিশেষজ্ঞ চিকিৎসক।',
                         );
-                        widget.state.addDoctor(newDoc);
+                        res = await widget.state.addDoctor(newDoc, password: passwordController.text);
                       }
 
-                      Navigator.pop(ctx);
-                      setState(() {});
+                      if (!ctx.mounted) return;
+                      if (res.success) {
+                        Navigator.pop(ctx);
+                        if (mounted) setState(() {});
+                      }
+                      if (!mounted) return;
+                      ScaffoldMessenger.of(this.context).showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            res.success
+                                ? (isEditing ? 'Doctor updated in Supabase.' : 'Doctor provisioned in Supabase!')
+                                : (res.error ?? 'Operation failed.'),
+                          ),
+                          backgroundColor: res.success ? AppColors.success : AppColors.danger,
+                        ),
+                      );
                     },
                     child: Text(isEditing ? 'Save Changes' : 'Register Doctor'),
                   ),

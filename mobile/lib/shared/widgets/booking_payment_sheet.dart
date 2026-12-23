@@ -35,26 +35,36 @@ class _BookingPaymentSheetState extends State<BookingPaymentSheet> {
     super.dispose();
   }
 
-  void _handleConfirm() {
+  Future<void> _handleConfirm() async {
     setState(() => _isProcessing = true);
 
-    Future.delayed(const Duration(milliseconds: 600), () {
-      if (!mounted) return;
-      final ok = widget.state.bookAppointment(
-        doctor: widget.doctor,
-        date: widget.date,
-        time: widget.time,
-        paymentMethod: _selectedMethod,
-        reasonForVisit: _reasonController.text.trim(),
-      );
+    final res = await widget.state.bookAppointment(
+      doctor: widget.doctor,
+      date: widget.date,
+      time: widget.time,
+      paymentMethod: _selectedMethod,
+      reasonForVisit: _reasonController.text.trim(),
+    );
 
-      setState(() => _isProcessing = false);
+    if (!mounted) return;
+    setState(() => _isProcessing = false);
 
-      if (ok) {
-        Navigator.pop(context); // Close sheet
-        widget.onSuccess();
+    if (res.success) {
+      Navigator.pop(context);
+      widget.onSuccess();
+      if (res.message != null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(res.message!)),
+        );
       }
-    });
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(res.error ?? 'Booking failed.'),
+          backgroundColor: AppColors.danger,
+        ),
+      );
+    }
   }
 
   @override
@@ -110,7 +120,9 @@ class _BookingPaymentSheetState extends State<BookingPaymentSheet> {
                     radius: 24,
                     backgroundColor: AppColors.primary,
                     child: Text(
-                      widget.doctor.name.substring(4, 5),
+                      widget.doctor.name.replaceFirst('Dr. ', '').isNotEmpty
+                          ? widget.doctor.name.replaceFirst('Dr. ', '').substring(0, 1).toUpperCase()
+                          : 'D',
                       style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
                     ),
                   ),

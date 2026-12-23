@@ -1,5 +1,5 @@
 import { useState, useMemo } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import {
   SearchIcon,
   StarIcon,
@@ -16,15 +16,70 @@ import { useLanguage } from '../../context/useLanguage'
 import { useApp } from '../../context/AppContext'
 import type { Doctor } from '../../types/doctor'
 
+const matchDoctorSpecialty = (doctorSpec: string, filterVal: string): boolean => {
+  if (!filterVal || filterVal === 'all') return true
+  const docLower = doctorSpec.toLowerCase().trim()
+  const filterLower = filterVal.toLowerCase().trim()
+
+  // Exact or substring match
+  if (docLower.includes(filterLower) || filterLower.includes(docLower)) return true
+
+  // Medical root stems mapping (specialist title <-> department)
+  const rootPairs: [string, string][] = [
+    ['cardiolog', 'cardiology'],
+    ['dermatolog', 'dermatology'],
+    ['neurolog', 'neurology'],
+    ['pediatric', 'pediatrics'],
+    ['psychiatr', 'mental health'],
+    ['psycholog', 'mental health'],
+    ['gynecolog', 'women'],
+    ['obstetric', 'women'],
+    ['urgent care', 'urgent care'],
+    ['infectious', 'infections'],
+    ['family medicine', 'family medicine'],
+    ['primary care', 'primary care'],
+    ['general physician', 'family medicine'],
+    ['gastroenterol', 'gastroenterology'],
+    ['pulmonolog', 'pulmonology'],
+    ['ophthalmolog', 'ophthalmology'],
+    ['endocrinolog', 'endocrinology'],
+    ['nephrolog', 'nephrology'],
+    ['urolog', 'urology'],
+  ]
+
+  for (const [stem, target] of rootPairs) {
+    if (filterLower.includes(stem)) {
+      return docLower.includes(stem) || docLower.includes(target)
+    }
+  }
+
+  return false
+}
+
 export const PatientFindDoctors = () => {
   const { language } = useLanguage()
   const { doctors, appointments, blackoutDates } = useApp()
+  const [searchParams, setSearchParams] = useSearchParams()
 
-  // State filters
+  // State filters (synchronize with ?specialty= query param if present)
   const [searchTerm, setSearchTerm] = useState('')
-  const [selectedSpecialty, setSelectedSpecialty] = useState('all')
+  const selectedSpecialty = searchParams.get('specialty') || 'all'
   const [selectedFeeMax, setSelectedFeeMax] = useState<number>(2000)
   const [selectedMinRating, setSelectedMinRating] = useState<number>(4.0)
+
+  const handleSpecialtyChange = (val: string) => {
+    const newParams = new URLSearchParams(searchParams)
+    if (val === 'all') {
+      newParams.delete('specialty')
+    } else {
+      newParams.set('specialty', val)
+    }
+    setSearchParams(newParams)
+  }
+
+  const setSelectedSpecialty = (val: string) => {
+    handleSpecialtyChange(val)
+  }
 
   // Target booking date (defaults to tomorrow's ISO date)
   const defaultDate = useMemo(() => {
@@ -71,8 +126,7 @@ export const PatientFindDoctors = () => {
 
       // Specialty filter
       if (selectedSpecialty !== 'all') {
-        const clean = selectedSpecialty.toLowerCase()
-        if (!doc.specialty.toLowerCase().includes(clean)) return false
+        if (!matchDoctorSpecialty(doc.specialty, selectedSpecialty)) return false
       }
 
       // Fee filter
@@ -215,10 +269,17 @@ export const PatientFindDoctors = () => {
               <select
                 className="form-input"
                 value={selectedSpecialty}
-                onChange={(e) => setSelectedSpecialty(e.target.value)}
+                onChange={(e) => handleSpecialtyChange(e.target.value)}
                 style={{ padding: '6px 10px', fontSize: '0.85rem', marginTop: '4px' }}
               >
                 <option value="all">{language === 'bn' ? 'সকল বিভাগ' : 'All Specialties'}</option>
+                {/* Dynamically display recommended specialist option if not listed in static departments */}
+                {selectedSpecialty !== 'all' &&
+                  !['family medicine', 'pediatrics', 'dermatology', 'mental health', 'cardiology', 'women', 'urgent care', 'neurology'].some(
+                    (s) => s === selectedSpecialty.toLowerCase()
+                  ) && (
+                    <option value={selectedSpecialty}>{selectedSpecialty}</option>
+                  )}
                 <option value="family medicine">Family Medicine & Primary Care</option>
                 <option value="pediatrics">Pediatrics (Child Health)</option>
                 <option value="dermatology">Dermatology & Skin Care</option>

@@ -22,9 +22,11 @@ export const DoctorConsultation = () => {
   } = useApp()
 
   // Find active appointment or upcoming appointment for this doctor
-  const docAppointments = appointments.filter((a) => a.doctorId === currentDoctor.id)
+  const docAppointments = currentDoctor
+    ? appointments.filter((a) => a.doctorId === currentDoctor.id)
+    : []
   const activeApt =
-    docAppointments.find((a) => a.status === 'UPCOMING' || a.status === 'RESCHEDULED') ||
+    docAppointments.find((a) => a.status === 'IN_PROGRESS' || a.status === 'UPCOMING' || a.status === 'RESCHEDULED') ||
     docAppointments[0]
 
   // Consultation in-call state
@@ -129,25 +131,36 @@ export const DoctorConsultation = () => {
     setChatInput('')
   }
 
-  const handleSaveNotes = () => {
+  const handleSaveNotes = async () => {
     if (!activeApt) return
-    saveClinicalNotes(activeApt.id, clinicalNotes, {
+    const res = await saveClinicalNotes(activeApt.id, clinicalNotes, {
       diagnosis,
       medicines,
-      advice: 'Stay well-hydrated, monitor temperature twice daily, follow up if fever persists.',
-      followUpDate: '2026-11-05',
+      advice: 'Stay well-hydrated, monitor symptoms, and follow up if condition persists.',
+      followUpDate: undefined,
     })
-    setSaveFeedback('Clinical notes and digital prescription saved.')
-    setTimeout(() => setSaveFeedback(null), 2500)
+    if (res.success) {
+      setSaveFeedback('Clinical notes and draft prescription saved to Supabase.')
+      setTimeout(() => setSaveFeedback(null), 2500)
+    } else {
+      setSaveFeedback(`Error saving notes: ${res.error || 'Unknown error'}`)
+    }
   }
 
-  const handleCompleteConsultation = () => {
+  const handleCompleteConsultation = async () => {
     if (!activeApt) return
-    handleSaveNotes()
-    completeConsultation(activeApt.id)
+    const res = await completeConsultation(activeApt.id, clinicalNotes, {
+      diagnosis,
+      medicines,
+      advice: 'Stay well-hydrated, monitor symptoms, and follow up if condition persists.',
+    })
+    if (!res.success) {
+      setSaveFeedback(`Failed to complete consultation: ${res.error || 'Unknown error'}`)
+      return
+    }
     setIsCompleted(true)
     setIsInCall(false)
-    setSaveFeedback('Consultation marked COMPLETED. Electronic prescription finalized.')
+    setSaveFeedback('Consultation marked COMPLETED and e-prescription archived in Supabase.')
   }
 
   if (!activeApt) {
@@ -182,7 +195,7 @@ export const DoctorConsultation = () => {
             Patient: {activeApt.patientName} — {activeApt.id}
           </h2>
           <span style={{ fontSize: '0.82rem', color: 'var(--color-text-muted)' }}>
-            Scheduled: {activeApt.date} at {activeApt.time} (30 mins) • Chief Complaint: {activeApt.reasonForVisit}
+            Scheduled: {activeApt.date} at {activeApt.time} ({activeApt.durationMinutes} mins) • Chief Complaint: {activeApt.reasonForVisit}
           </span>
         </div>
 
@@ -333,7 +346,7 @@ export const DoctorConsultation = () => {
                     marginBottom: '6px',
                   }}
                 >
-                  {currentDoctor.name.replace('Dr. ', '').substring(0, 2)}
+                  {(currentDoctor?.name || 'DR').replace('Dr. ', '').substring(0, 2)}
                 </div>
                 <strong style={{ fontSize: '0.85rem' }}>You (Physician)</strong>
                 <span style={{ fontSize: '0.72rem', color: '#94a3b8' }}>BMDC Verified Stream</span>
