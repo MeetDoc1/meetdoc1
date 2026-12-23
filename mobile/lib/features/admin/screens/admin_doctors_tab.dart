@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../../models/models.dart';
 import '../../../state/app_state.dart';
 import '../../../core/theme/app_theme.dart';
@@ -99,6 +100,231 @@ class _AdminDoctorsTabState extends State<AdminDoctorsTab> {
         ],
       ),
     );
+  }
+
+  void _showRequestInfoDialog(DoctorApplicationItem app) {
+    final msgController = TextEditingController(
+      text: app.infoRequestMessage ?? '',
+    );
+    final messenger = ScaffoldMessenger.of(context);
+
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Request Additional Info'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Ask ${app.fullName} (BMDC: ${app.bmdcRegNumber}) for missing documents or details:',
+                style: const TextStyle(fontSize: 13),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: msgController,
+                maxLines: 4,
+                decoration: const InputDecoration(
+                  labelText: 'Required Info / Documents',
+                  hintText:
+                      'e.g. Please upload a clearer BMDC certificate and NID copy.',
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () async {
+              final msg = msgController.text.trim();
+              if (msg.isEmpty) return;
+              Navigator.pop(ctx);
+              final res = await widget.state.requestMoreInfoDoctorApplication(
+                app.id,
+                msg,
+              );
+              if (!mounted) return;
+              if (res.success) {
+                setState(() {});
+                messenger.showSnackBar(
+                  SnackBar(
+                    content: Text('Info request sent to ${app.fullName}.'),
+                    backgroundColor: AppColors.primary,
+                  ),
+                );
+              } else {
+                messenger.showSnackBar(
+                  SnackBar(
+                    content: Text(res.error ?? 'Failed to request info.'),
+                    backgroundColor: AppColors.danger,
+                  ),
+                );
+              }
+            },
+            child: const Text('Send Request'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showEditApplicationModal(DoctorApplicationItem app) {
+    final nameController = TextEditingController(text: app.fullName);
+    final phoneController = TextEditingController(text: app.phone);
+    final bmdcController = TextEditingController(text: app.bmdcRegNumber);
+    final nidController = TextEditingController(text: app.nidNumber ?? '');
+    final degreesController = TextEditingController(text: app.degrees);
+    final specialtyController = TextEditingController(text: app.specialty);
+    final affiliationController = TextEditingController(text: app.affiliation);
+    final feeController = TextEditingController(text: '${app.consultationFee}');
+    final notesController = TextEditingController(text: app.adminNotes ?? '');
+    final messenger = ScaffoldMessenger.of(context);
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => Container(
+        padding: EdgeInsets.only(
+          left: 20,
+          right: 20,
+          top: 20,
+          bottom: MediaQuery.of(ctx).viewInsets.bottom + 20,
+        ),
+        decoration: BoxDecoration(
+          color: Theme.of(ctx).cardTheme.color,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+        ),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Update Application — ${app.fullName}',
+                style: const TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 16,
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: nameController,
+                decoration: const InputDecoration(labelText: 'Full Name'),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: phoneController,
+                decoration: const InputDecoration(labelText: 'Phone'),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: bmdcController,
+                decoration: const InputDecoration(labelText: 'BMDC Registration'),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: nidController,
+                decoration: const InputDecoration(labelText: 'NID Number'),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: specialtyController,
+                decoration: const InputDecoration(labelText: 'Specialty'),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: degreesController,
+                decoration: const InputDecoration(labelText: 'Degrees'),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: affiliationController,
+                decoration: const InputDecoration(labelText: 'Affiliation'),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: feeController,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(labelText: 'Consultation Fee (৳)'),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: notesController,
+                maxLines: 2,
+                decoration: const InputDecoration(labelText: 'Admin Notes'),
+              ),
+              const SizedBox(height: 16),
+              SizedBox(
+                width: double.infinity,
+                height: 46,
+                child: FilledButton(
+                  onPressed: () async {
+                    final fee =
+                        int.tryParse(feeController.text.trim()) ??
+                        app.consultationFee;
+                    Navigator.pop(ctx);
+                    final res = await widget.state.updateDoctorApplication(
+                      applicationId: app.id,
+                      fullName: nameController.text.trim(),
+                      phone: phoneController.text.trim(),
+                      bmdcRegNumber: bmdcController.text.trim(),
+                      nidNumber: nidController.text.trim(),
+                      degrees: degreesController.text.trim(),
+                      specialty: specialtyController.text.trim(),
+                      affiliation: affiliationController.text.trim(),
+                      consultationFee: fee,
+                      adminNotes: notesController.text.trim(),
+                    );
+                    if (!mounted) return;
+                    if (res.success) {
+                      setState(() {});
+                      messenger.showSnackBar(
+                        const SnackBar(
+                          content: Text('Application updated successfully.'),
+                          backgroundColor: AppColors.success,
+                        ),
+                      );
+                    } else {
+                      messenger.showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            res.error ?? 'Failed to update application.',
+                          ),
+                          backgroundColor: AppColors.danger,
+                        ),
+                      );
+                    }
+                  },
+                  child: const Text('Save Changes'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openCredentialDoc(DoctorCredentialDocument doc) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final url = await widget.state.getDoctorCredentialUrl(doc.storagePath);
+    if (!mounted) return;
+    if (url == null) {
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text('Unable to open document preview link.'),
+          backgroundColor: AppColors.danger,
+        ),
+      );
+      return;
+    }
+    await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
   }
 
   void _showRejectApplicationDialog(DoctorApplicationItem app) {
@@ -352,14 +578,16 @@ class _AdminDoctorsTabState extends State<AdminDoctorsTab> {
   Widget build(BuildContext context) {
     final lang = widget.state.language;
     final applications = widget.state.doctorApplications;
-    final pendingCount =
-        applications.where((a) => a.status == 'PENDING').length;
+    final pendingCount = applications
+        .where((a) => a.status == 'PENDING' || a.status == 'INFO_REQUESTED')
+        .length;
     final filteredApps = applications.where((app) {
       if (_searchQuery.isEmpty) return true;
       final q = _searchQuery.toLowerCase();
       return app.fullName.toLowerCase().contains(q) ||
           app.email.toLowerCase().contains(q) ||
           app.bmdcRegNumber.toLowerCase().contains(q) ||
+          (app.nidNumber ?? '').toLowerCase().contains(q) ||
           app.specialty.toLowerCase().contains(q);
     }).toList();
     final doctors = widget.state.doctors.where((d) {
@@ -472,12 +700,14 @@ class _AdminDoctorsTabState extends State<AdminDoctorsTab> {
                       separatorBuilder: (_, _) => const SizedBox(height: 10),
                       itemBuilder: (context, idx) {
                         final app = filteredApps[idx];
-                        final isPending = app.status == 'PENDING';
-                        final statusColor = isPending
+                        final isApproved = app.status == 'APPROVED';
+                        final statusColor = app.status == 'PENDING'
                             ? AppColors.warning
-                            : app.status == 'APPROVED'
-                                ? AppColors.success
-                                : AppColors.danger;
+                            : app.status == 'INFO_REQUESTED'
+                                ? Colors.blue
+                                : isApproved
+                                    ? AppColors.success
+                                    : AppColors.danger;
 
                         return Container(
                           padding: const EdgeInsets.all(14),
@@ -545,10 +775,12 @@ class _AdminDoctorsTabState extends State<AdminDoctorsTab> {
                                       borderRadius: BorderRadius.circular(999),
                                     ),
                                     child: Text(
-                                      app.status,
+                                      app.status == 'INFO_REQUESTED'
+                                          ? 'INFO REQUESTED'
+                                          : app.status,
                                       style: TextStyle(
                                         color: statusColor,
-                                        fontSize: 11,
+                                        fontSize: 10.5,
                                         fontWeight: FontWeight.bold,
                                       ),
                                     ),
@@ -564,12 +796,60 @@ class _AdminDoctorsTabState extends State<AdminDoctorsTab> {
                                 ),
                               ),
                               Text(
-                                '${app.affiliation} • Submitted ${app.createdAt}',
+                                'NID: ${app.nidNumber != null && app.nidNumber!.isNotEmpty ? app.nidNumber : 'Not provided'} • ${app.affiliation}',
                                 style: const TextStyle(
                                   fontSize: 11.5,
                                   color: AppColors.lightTextMuted,
                                 ),
                               ),
+                              if (app.documents.isNotEmpty) ...[
+                                const SizedBox(height: 8),
+                                Wrap(
+                                  spacing: 6,
+                                  runSpacing: 6,
+                                  children: app.documents
+                                      .map(
+                                        (doc) => ActionChip(
+                                          avatar: const Icon(
+                                            Icons.description_outlined,
+                                            size: 15,
+                                          ),
+                                          label: Text(
+                                            doc.label,
+                                            style: const TextStyle(
+                                              fontSize: 11.5,
+                                            ),
+                                          ),
+                                          onPressed: () =>
+                                              _openCredentialDoc(doc),
+                                        ),
+                                      )
+                                      .toList(),
+                                ),
+                              ],
+                              if (app.infoRequestMessage != null &&
+                                  app.infoRequestMessage!.isNotEmpty) ...[
+                                const SizedBox(height: 6),
+                                Text(
+                                  'Info Requested: ${app.infoRequestMessage}',
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    color: Colors.blue,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                              ],
+                              if (app.applicantResponse != null &&
+                                  app.applicantResponse!.isNotEmpty) ...[
+                                const SizedBox(height: 4),
+                                Text(
+                                  'Doctor Reply: ${app.applicantResponse}',
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    color: AppColors.success,
+                                  ),
+                                ),
+                              ],
                               if (app.rejectionReason != null &&
                                   app.rejectionReason!.isNotEmpty) ...[
                                 const SizedBox(height: 6),
@@ -581,11 +861,26 @@ class _AdminDoctorsTabState extends State<AdminDoctorsTab> {
                                   ),
                                 ),
                               ],
-                              if (isPending) ...[
+                              if (!isApproved) ...[
                                 const Divider(height: 18),
-                                Row(
-                                  mainAxisAlignment: MainAxisAlignment.end,
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 8,
+                                  alignment: WrapAlignment.end,
                                   children: [
+                                    OutlinedButton(
+                                      onPressed: () =>
+                                          _showEditApplicationModal(app),
+                                      child: const Text('Update'),
+                                    ),
+                                    OutlinedButton(
+                                      style: OutlinedButton.styleFrom(
+                                        foregroundColor: Colors.blue,
+                                      ),
+                                      onPressed: () =>
+                                          _showRequestInfoDialog(app),
+                                      child: const Text('Request Info'),
+                                    ),
                                     OutlinedButton(
                                       style: OutlinedButton.styleFrom(
                                         foregroundColor: AppColors.danger,
@@ -594,7 +889,6 @@ class _AdminDoctorsTabState extends State<AdminDoctorsTab> {
                                           _showRejectApplicationDialog(app),
                                       child: const Text('Reject'),
                                     ),
-                                    const SizedBox(width: 10),
                                     FilledButton(
                                       onPressed: () =>
                                           _showApproveApplicationDialog(app),

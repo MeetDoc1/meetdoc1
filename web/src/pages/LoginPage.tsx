@@ -8,8 +8,8 @@ import {
   LockIcon,
 } from '../components/Icons'
 import { useLanguage } from '../context/useLanguage'
-import { useApp } from '../context/AppContext'
-import type { Role } from '../types/models'
+import { useApp, type DoctorCredentialFileInput } from '../context/AppContext'
+import type { Role, DoctorApplicationItem } from '../types/models'
 
 function dashboardPathForRole(role: Role): string {
   if (role === 'doctor') return '/doctor/dashboard'
@@ -19,7 +19,14 @@ function dashboardPathForRole(role: Role): string {
 
 export const LoginPage = () => {
   const { t, language } = useLanguage()
-  const { isAuthenticated, authUser, signIn, signInWithGoogle } = useApp()
+  const {
+    isAuthenticated,
+    authUser,
+    signIn,
+    signInWithGoogle,
+    resubmitDoctorApplication,
+    signOut,
+  } = useApp()
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const redirectParam = searchParams.get('redirect')
@@ -31,6 +38,20 @@ export const LoginPage = () => {
   const [isLoading, setIsLoading] = useState(false)
   const [isGoogleLoading, setIsGoogleLoading] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(oauthError)
+  const [statusMessage, setStatusMessage] = useState<string | null>(null)
+
+  // Inline Doctor Info-Requested Resubmission State
+  const [infoReqApp, setInfoReqApp] = useState<DoctorApplicationItem | null>(null)
+  const [resubmitPhone, setResubmitPhone] = useState('')
+  const [resubmitBmdc, setResubmitBmdc] = useState('')
+  const [resubmitNid, setResubmitNid] = useState('')
+  const [resubmitDegrees, setResubmitDegrees] = useState('')
+  const [resubmitAffiliation, setResubmitAffiliation] = useState('')
+  const [resubmitResponse, setResubmitResponse] = useState('')
+  const [resubmitCertFile, setResubmitCertFile] = useState<File | null>(null)
+  const [resubmitNidFile, setResubmitNidFile] = useState<File | null>(null)
+  const [resubmitOtherFile, setResubmitOtherFile] = useState<File | null>(null)
+  const [isResubmitting, setIsResubmitting] = useState(false)
 
   // Redirect authenticated users (manual login or returning Google OAuth session)
   useEffect(() => {
@@ -47,6 +68,7 @@ export const LoginPage = () => {
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault()
     setErrorMessage(null)
+    setStatusMessage(null)
 
     if (!email.trim() || !password) {
       setErrorMessage('Please enter both your email address and password.')
@@ -56,6 +78,21 @@ export const LoginPage = () => {
     setIsLoading(true)
     const result = await signIn(email.trim(), password)
     setIsLoading(false)
+
+    if (result.infoRequestedApplication) {
+      const app = result.infoRequestedApplication
+      setInfoReqApp(app)
+      setResubmitPhone(app.phone || '')
+      setResubmitBmdc(app.bmdcRegNumber || '')
+      setResubmitNid(app.nidNumber || '')
+      setResubmitDegrees(app.degrees || '')
+      setResubmitAffiliation(app.affiliation || '')
+      setResubmitResponse('')
+      setResubmitCertFile(null)
+      setResubmitNidFile(null)
+      setResubmitOtherFile(null)
+      return
+    }
 
     if (!result.success || !result.role) {
       setErrorMessage(result.error || 'Authentication failed. Please verify your credentials.')
@@ -69,6 +106,67 @@ export const LoginPage = () => {
         : defaultTarget
 
     navigate(safeRedirect, { replace: true })
+  }
+
+  const handleResubmitApplication = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!infoReqApp) return
+    setErrorMessage(null)
+
+    const newFiles: DoctorCredentialFileInput[] = []
+    if (resubmitCertFile) {
+      newFiles.push({
+        type: 'bmdc_certificate',
+        label: 'Updated BMDC Certificate',
+        file: resubmitCertFile,
+      })
+    }
+    if (resubmitNidFile) {
+      newFiles.push({
+        type: 'nid',
+        label: 'Updated National ID (NID)',
+        file: resubmitNidFile,
+      })
+    }
+    if (resubmitOtherFile) {
+      newFiles.push({
+        type: 'other',
+        label: 'Additional Supporting Document',
+        file: resubmitOtherFile,
+      })
+    }
+
+    setIsResubmitting(true)
+    const res = await resubmitDoctorApplication({
+      applicationId: infoReqApp.id,
+      userId: infoReqApp.userId,
+      applicantResponse: resubmitResponse,
+      phone: resubmitPhone,
+      bmdcRegNumber: resubmitBmdc,
+      nidNumber: resubmitNid,
+      degrees: resubmitDegrees,
+      affiliation: resubmitAffiliation,
+      existingDocuments: infoReqApp.documents,
+      newCredentialFiles: newFiles,
+    })
+    setIsResubmitting(false)
+
+    if (!res.success) {
+      setErrorMessage(res.error || 'Failed to resubmit application. Please try again.')
+      return
+    }
+
+    setInfoReqApp(null)
+    setStatusMessage(
+      res.message ||
+        'Your updated details and documents have been sent back to Admin for approval.'
+    )
+  }
+
+  const handleCancelResubmit = async () => {
+    await signOut()
+    setInfoReqApp(null)
+    setErrorMessage(null)
   }
 
   const handleGoogleContinue = async () => {
@@ -117,6 +215,182 @@ export const LoginPage = () => {
               </div>
             )}
 
+            {statusMessage && (
+              <div className="auth-feedback-banner animate-fadeIn" role="status">
+                {statusMessage}
+              </div>
+            )}
+
+            {infoReqApp ? (
+              <form
+                onSubmit={(e) => void handleResubmitApplication(e)}
+                className="auth-form"
+                style={{ gap: '0.75rem' }}
+              >
+                <div
+                  style={{
+                    padding: '12px',
+                    borderRadius: '12px',
+                    backgroundColor: '#fef3c7',
+                    border: '1px solid #f59e0b',
+                    color: '#92400e',
+                    fontSize: '0.84rem',
+                  }}
+                >
+                  <strong>Additional Information Requested by Admin</strong>
+                  <p style={{ margin: '6px 0 0' }}>
+                    {infoReqApp.infoRequestMessage ||
+                      'Please review and provide the missing verification details/documents below.'}
+                  </p>
+                </div>
+
+                <div className="form-group">
+                  <label htmlFor="resub-bmdc" className="form-label" style={{ fontSize: '0.78rem', fontWeight: 600 }}>
+                    BMDC Registration Number
+                  </label>
+                  <input
+                    id="resub-bmdc"
+                    type="text"
+                    required
+                    className="form-input"
+                    value={resubmitBmdc}
+                    onChange={(e) => setResubmitBmdc(e.target.value)}
+                  />
+                </div>
+
+                <div className="form-group">
+                  <label htmlFor="resub-nid" className="form-label" style={{ fontSize: '0.78rem', fontWeight: 600 }}>
+                    NID Number
+                  </label>
+                  <input
+                    id="resub-nid"
+                    type="text"
+                    className="form-input"
+                    placeholder="National ID Number"
+                    value={resubmitNid}
+                    onChange={(e) => setResubmitNid(e.target.value)}
+                  />
+                </div>
+
+                <div className="form-grid-two">
+                  <div className="form-group">
+                    <label htmlFor="resub-phone" className="form-label" style={{ fontSize: '0.78rem', fontWeight: 600 }}>
+                      Phone
+                    </label>
+                    <input
+                      id="resub-phone"
+                      type="tel"
+                      className="form-input"
+                      value={resubmitPhone}
+                      onChange={(e) => setResubmitPhone(e.target.value)}
+                    />
+                  </div>
+                  <div className="form-group">
+                    <label htmlFor="resub-degrees" className="form-label" style={{ fontSize: '0.78rem', fontWeight: 600 }}>
+                      Degrees
+                    </label>
+                    <input
+                      id="resub-degrees"
+                      type="text"
+                      className="form-input"
+                      value={resubmitDegrees}
+                      onChange={(e) => setResubmitDegrees(e.target.value)}
+                    />
+                  </div>
+                </div>
+
+                <div className="form-group">
+                  <label htmlFor="resub-affiliation" className="form-label" style={{ fontSize: '0.78rem', fontWeight: 600 }}>
+                    Hospital / Clinic Affiliation
+                  </label>
+                  <input
+                    id="resub-affiliation"
+                    type="text"
+                    className="form-input"
+                    value={resubmitAffiliation}
+                    onChange={(e) => setResubmitAffiliation(e.target.value)}
+                  />
+                </div>
+
+                <div className="form-group">
+                  <label htmlFor="resub-response" className="form-label" style={{ fontSize: '0.78rem', fontWeight: 600 }}>
+                    Your Response to Admin
+                  </label>
+                  <textarea
+                    id="resub-response"
+                    rows={2}
+                    className="form-input"
+                    placeholder="Explain the updated details or uploaded documents..."
+                    value={resubmitResponse}
+                    onChange={(e) => setResubmitResponse(e.target.value)}
+                  />
+                </div>
+
+                <div
+                  style={{
+                    padding: '10px',
+                    borderRadius: '10px',
+                    border: '1px solid var(--color-border)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '8px',
+                    fontSize: '0.78rem',
+                  }}
+                >
+                  <strong>Upload Additional / Updated Documents</strong>
+                  {infoReqApp.documents.length > 0 && (
+                    <div style={{ color: 'var(--color-text-muted)' }}>
+                      Previously uploaded: {infoReqApp.documents.map((d) => d.label).join(', ')}
+                    </div>
+                  )}
+                  <label>
+                    BMDC Certificate:
+                    <input
+                      type="file"
+                      accept=".pdf,image/jpeg,image/png,image/webp"
+                      className="form-input"
+                      style={{ padding: '5px 8px', marginTop: '3px' }}
+                      onChange={(e) => setResubmitCertFile(e.target.files?.[0] || null)}
+                    />
+                  </label>
+                  <label>
+                    National ID (NID):
+                    <input
+                      type="file"
+                      accept=".pdf,image/jpeg,image/png,image/webp"
+                      className="form-input"
+                      style={{ padding: '5px 8px', marginTop: '3px' }}
+                      onChange={(e) => setResubmitNidFile(e.target.files?.[0] || null)}
+                    />
+                  </label>
+                  <label>
+                    Additional Document (Degree / Renewal):
+                    <input
+                      type="file"
+                      accept=".pdf,image/jpeg,image/png,image/webp"
+                      className="form-input"
+                      style={{ padding: '5px 8px', marginTop: '3px' }}
+                      onChange={(e) => setResubmitOtherFile(e.target.files?.[0] || null)}
+                    />
+                  </label>
+                </div>
+
+                <button type="submit" disabled={isResubmitting} className="btn-auth-primary">
+                  <span>{isResubmitting ? 'Submitting Updates...' : 'Resubmit for Admin Review'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  disabled={isResubmitting}
+                  onClick={() => void handleCancelResubmit()}
+                  style={{ width: '100%' }}
+                >
+                  Cancel & Sign Out
+                </button>
+              </form>
+            ) : (
+            <>
             <form onSubmit={(e) => void handleLogin(e)} className="auth-form">
               <div className="form-group">
                 <label htmlFor="login-email" className="sr-only">
@@ -214,6 +488,8 @@ export const LoginPage = () => {
                 {language === 'bn' ? 'অ্যাকাউন্ট তৈরি করুন' : 'Create account'}
               </Link>
             </div>
+            </>
+            )}
 
             <div className="auth-footer-prompt text-center" style={{ marginTop: '0.5rem' }}>
               <Link to="/" className="auth-back-link">

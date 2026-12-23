@@ -17,6 +17,8 @@ import type {
   AuditLogItem,
   MedicalRecordItem,
   DoctorApplicationItem,
+  DoctorCredentialDocument,
+  DoctorCredentialDocType,
 } from '../types/models'
 import type { Doctor } from '../types/doctor'
 import type {
@@ -50,6 +52,8 @@ import {
   uploadMedicalVaultFile,
   createMedicalVaultSignedUrl,
   deleteMedicalVaultFile,
+  uploadDoctorCredentialFile,
+  createDoctorCredentialSignedUrl,
 } from '../lib/storage'
 import { initiatePayment } from '../lib/paymentGateway'
 
@@ -100,6 +104,12 @@ export interface CreateDoctorPayload {
   gender: DbDoctorGender
 }
 
+export interface DoctorCredentialFileInput {
+  type: DoctorCredentialDocType
+  label: string
+  file: File
+}
+
 export interface DoctorSignUpPayload {
   email: string
   password: string
@@ -107,12 +117,44 @@ export interface DoctorSignUpPayload {
   fullNameBn?: string
   phone?: string
   bmdcRegNumber: string
+  nidNumber?: string
   specialty: string
   degrees?: string
   affiliation?: string
   gender?: DbDoctorGender
   consultationFee?: number
   preferredLanguage?: 'en' | 'bn'
+  credentialFiles?: DoctorCredentialFileInput[]
+}
+
+export interface UpdateDoctorApplicationPayload {
+  fullName?: string
+  fullNameBn?: string
+  phone?: string
+  bmdcRegNumber?: string
+  nidNumber?: string
+  degrees?: string
+  specialty?: string
+  affiliation?: string
+  gender?: DbDoctorGender
+  consultationFee?: number
+  adminNotes?: string
+  existingDocuments?: DoctorCredentialDocument[]
+  newCredentialFiles?: DoctorCredentialFileInput[]
+}
+
+export interface ResubmitDoctorApplicationPayload {
+  applicationId: string
+  userId: string
+  applicantResponse: string
+  phone?: string
+  bmdcRegNumber?: string
+  nidNumber?: string
+  degrees?: string
+  specialty?: string
+  affiliation?: string
+  existingDocuments: DoctorCredentialDocument[]
+  newCredentialFiles?: DoctorCredentialFileInput[]
 }
 
 interface AppContextType {
@@ -131,7 +173,15 @@ interface AppContextType {
   currentDoctor: Doctor | null
 
   // Auth Actions
-  signIn: (email: string, password: string) => Promise<{ success: boolean; role?: Role; error?: string }>
+  signIn: (
+    email: string,
+    password: string
+  ) => Promise<{
+    success: boolean
+    role?: Role
+    error?: string
+    infoRequestedApplication?: DoctorApplicationItem
+  }>
   signInWithGoogle: (redirectPath?: string | null) => Promise<{ success: boolean; error?: string }>
   signUpPatient: (params: {
     email: string
@@ -141,6 +191,7 @@ interface AppContextType {
     preferredLanguage?: 'en' | 'bn'
   }) => Promise<{ success: boolean; requiresEmailVerification?: boolean; error?: string }>
   signUpDoctor: (params: DoctorSignUpPayload) => Promise<ActionResult>
+  resubmitDoctorApplication: (payload: ResubmitDoctorApplicationPayload) => Promise<ActionResult>
   signOut: () => Promise<void>
   refreshAllData: () => Promise<void>
 
@@ -236,6 +287,12 @@ interface AppContextType {
   addDoctor: (payload: CreateDoctorPayload) => Promise<ActionResult>
   approveDoctorApplication: (applicationId: string, consultationFee?: number) => Promise<ActionResult>
   rejectDoctorApplication: (applicationId: string, reason?: string) => Promise<ActionResult>
+  requestMoreInfoDoctorApplication: (applicationId: string, message: string) => Promise<ActionResult>
+  updateDoctorApplication: (
+    applicationId: string,
+    updates: UpdateDoctorApplicationPayload
+  ) => Promise<ActionResult>
+  getDoctorCredentialUrl: (storagePath: string) => Promise<string>
   updateDoctor: (doctorId: string, updates: Partial<Doctor>) => Promise<ActionResult>
   toggleDoctorStatus: (doctorId: string) => Promise<ActionResult>
   toggleDoctorVerification: (doctorId: string) => Promise<ActionResult>
@@ -401,6 +458,35 @@ function mapAppointmentRow(row: DbAppointmentRow): Appointment {
     cancelledAt: row.cancelled_at ? formatTimestamp(row.cancelled_at) : undefined,
     rescheduledFromId: row.rescheduled_from_id || undefined,
     createdAt: formatTimestamp(row.created_at),
+  }
+}
+
+function mapDoctorApplicationRow(app: DbDoctorApplicationRow): DoctorApplicationItem {
+  return {
+    id: app.id,
+    userId: app.user_id,
+    fullName: app.full_name,
+    fullNameBn: app.full_name_bn || app.full_name,
+    email: app.email,
+    phone: app.phone || '',
+    bmdcRegNumber: app.bmdc_reg_number,
+    nidNumber: app.nid_number || undefined,
+    degrees: app.degrees,
+    specialty: app.specialty,
+    affiliation: app.affiliation,
+    gender: app.gender,
+    consultationFee: app.consultation_fee,
+    documents: Array.isArray(app.documents) ? app.documents : [],
+    status: app.status,
+    rejectionReason: app.rejection_reason || undefined,
+    infoRequestMessage: app.info_request_message || undefined,
+    infoRequestedAt: app.info_requested_at ? formatTimestamp(app.info_requested_at) : undefined,
+    applicantResponse: app.applicant_response || undefined,
+    resubmittedAt: app.resubmitted_at ? formatTimestamp(app.resubmitted_at) : undefined,
+    adminNotes: app.admin_notes || undefined,
+    reviewedBy: app.reviewed_by || undefined,
+    reviewedAt: app.reviewed_at ? formatTimestamp(app.reviewed_at) : undefined,
+    createdAt: formatTimestamp(app.created_at),
   }
 }
 
@@ -806,25 +892,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
         if (doctorAppsRes.data) {
           setDoctorApplications(
-            (doctorAppsRes.data as DbDoctorApplicationRow[]).map((app) => ({
-              id: app.id,
-              userId: app.user_id,
-              fullName: app.full_name,
-              fullNameBn: app.full_name_bn || app.full_name,
-              email: app.email,
-              phone: app.phone || '',
-              bmdcRegNumber: app.bmdc_reg_number,
-              degrees: app.degrees,
-              specialty: app.specialty,
-              affiliation: app.affiliation,
-              gender: app.gender,
-              consultationFee: app.consultation_fee,
-              status: app.status,
-              rejectionReason: app.rejection_reason || undefined,
-              reviewedBy: app.reviewed_by || undefined,
-              reviewedAt: app.reviewed_at ? formatTimestamp(app.reviewed_at) : undefined,
-              createdAt: formatTimestamp(app.created_at),
-            }))
+            (doctorAppsRes.data as DbDoctorApplicationRow[]).map(mapDoctorApplicationRow)
           )
         }
       } catch (err) {
@@ -971,7 +1039,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const signIn = async (
     email: string,
     password: string
-  ): Promise<{ success: boolean; role?: Role; error?: string }> => {
+  ): Promise<{
+    success: boolean
+    role?: Role
+    error?: string
+    infoRequestedApplication?: DoctorApplicationItem
+  }> => {
     if (!isSupabaseConfigured) {
       return {
         success: false,
@@ -1007,17 +1080,32 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       } else {
         const { data: appRow } = await supabase
           .from('doctor_applications')
-          .select('status, rejection_reason')
+          .select('*')
           .eq('user_id', profile.id)
           .maybeSingle()
 
-        if (appRow?.status === 'PENDING') {
-          statusMessage =
-            'Your doctor registration request is currently pending Admin approval. You can sign in as soon as an administrator approves your credentials.'
-        } else if (appRow?.status === 'REJECTED') {
-          statusMessage = appRow.rejection_reason
-            ? `Your doctor registration request was declined: ${appRow.rejection_reason}`
-            : 'Your doctor registration request was declined by platform administration.'
+        if (appRow) {
+          const mappedApp = mapDoctorApplicationRow(appRow as DbDoctorApplicationRow)
+          if (mappedApp.status === 'INFO_REQUESTED') {
+            // Keep session active ONLY for the inline resubmit form (authUser remains null so dashboards stay locked)
+            setSession(data.session)
+            setAuthUser(null)
+            return {
+              success: false,
+              infoRequestedApplication: mappedApp,
+              error:
+                mappedApp.infoRequestMessage ||
+                'Platform administration requested additional information before approving your doctor account.',
+            }
+          }
+          if (mappedApp.status === 'PENDING') {
+            statusMessage =
+              'Your doctor registration request is currently pending Admin approval. You can sign in as soon as an administrator approves your credentials.'
+          } else if (mappedApp.status === 'REJECTED') {
+            statusMessage = mappedApp.rejectionReason
+              ? `Your doctor registration request was declined: ${mappedApp.rejectionReason}`
+              : 'Your doctor registration request was declined by platform administration.'
+          }
         }
       }
       await supabase.auth.signOut()
@@ -1151,6 +1239,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     }
 
+    const uploadedDocuments: DoctorCredentialDocument[] = []
+    if (params.credentialFiles && params.credentialFiles.length > 0) {
+      try {
+        for (const item of params.credentialFiles) {
+          const uploaded = await uploadDoctorCredentialFile(
+            data.user.id,
+            item.type,
+            item.label,
+            item.file
+          )
+          uploadedDocuments.push(uploaded)
+        }
+      } catch (uploadErr) {
+        if (data.session) {
+          await supabase.auth.signOut()
+          setSession(null)
+          setAuthUser(null)
+        }
+        const msg = uploadErr instanceof Error ? uploadErr.message : 'Failed to upload verification document.'
+        return { success: false, error: msg }
+      }
+    }
+
     const rpcParams: RpcSubmitDoctorApplicationParams = {
       p_user_id: data.user.id,
       p_email: params.email.trim(),
@@ -1164,6 +1275,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       p_consultation_fee:
         params.consultationFee && params.consultationFee > 0 ? Math.round(params.consultationFee) : 800,
       p_full_name_bn: (params.fullNameBn || params.fullName).trim(),
+      p_nid_number: params.nidNumber?.trim() || null,
+      p_documents: uploadedDocuments,
     }
 
     const { error: rpcError } = await supabase.rpc('submit_doctor_application', rpcParams)
@@ -1181,7 +1294,60 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return {
       success: true,
       message:
-        'Your doctor registration request has been submitted! An administrator will review your BMDC credentials and approve your account.',
+        'Your doctor registration request and documents have been submitted! An administrator will review your BMDC credentials and approve your account.',
+    }
+  }
+
+  const resubmitDoctorApplication = async (
+    payload: ResubmitDoctorApplicationPayload
+  ): Promise<ActionResult> => {
+    if (!isSupabaseConfigured) {
+      return { success: false, error: 'Supabase is not configured.' }
+    }
+
+    const mergedDocs: DoctorCredentialDocument[] = [...payload.existingDocuments]
+    if (payload.newCredentialFiles && payload.newCredentialFiles.length > 0) {
+      try {
+        for (const item of payload.newCredentialFiles) {
+          const uploaded = await uploadDoctorCredentialFile(
+            payload.userId,
+            item.type,
+            item.label,
+            item.file
+          )
+          mergedDocs.push(uploaded)
+        }
+      } catch (err) {
+        return {
+          success: false,
+          error: err instanceof Error ? err.message : 'Document upload failed.',
+        }
+      }
+    }
+
+    const { error } = await supabase.rpc('resubmit_doctor_application', {
+      p_application_id: payload.applicationId,
+      p_applicant_response: payload.applicantResponse.trim() || null,
+      p_phone: payload.phone?.trim() ?? null,
+      p_bmdc_reg_number: payload.bmdcRegNumber?.trim() || null,
+      p_nid_number: payload.nidNumber?.trim() ?? null,
+      p_degrees: payload.degrees?.trim() || null,
+      p_specialty: payload.specialty?.trim() || null,
+      p_affiliation: payload.affiliation?.trim() || null,
+      p_documents: mergedDocs,
+    })
+
+    if (error) {
+      return { success: false, error: error.message }
+    }
+
+    await supabase.auth.signOut()
+    setSession(null)
+    setAuthUser(null)
+    return {
+      success: true,
+      message:
+        'Your updated information and documents have been resubmitted for Admin review. You can sign in once approved.',
     }
   }
 
@@ -1703,6 +1869,87 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return { success: true }
   }
 
+  const requestMoreInfoDoctorApplication = async (
+    applicationId: string,
+    message: string
+  ): Promise<ActionResult> => {
+    if (!isSupabaseConfigured) return { success: false, error: 'Supabase is not configured.' }
+    if (!message.trim()) {
+      return { success: false, error: 'Please enter the details or documents needed from the doctor.' }
+    }
+    const { error } = await supabase.rpc('admin_request_more_info', {
+      p_application_id: applicationId,
+      p_message: message.trim(),
+    })
+    if (error) return { success: false, error: error.message }
+    await refreshAllData()
+    return { success: true }
+  }
+
+  const updateDoctorApplication = async (
+    applicationId: string,
+    updates: UpdateDoctorApplicationPayload
+  ): Promise<ActionResult> => {
+    if (!isSupabaseConfigured) return { success: false, error: 'Supabase is not configured.' }
+    const targetApp = doctorApplications.find((a) => a.id === applicationId)
+    if (!targetApp) {
+      return { success: false, error: 'Doctor application not found.' }
+    }
+
+    let finalDocuments: DoctorCredentialDocument[] | null = null
+    if (updates.existingDocuments !== undefined || (updates.newCredentialFiles && updates.newCredentialFiles.length > 0)) {
+      const merged: DoctorCredentialDocument[] = [
+        ...(updates.existingDocuments ?? targetApp.documents),
+      ]
+      if (updates.newCredentialFiles && updates.newCredentialFiles.length > 0) {
+        try {
+          for (const item of updates.newCredentialFiles) {
+            const uploaded = await uploadDoctorCredentialFile(
+              targetApp.userId,
+              item.type,
+              item.label,
+              item.file
+            )
+            merged.push(uploaded)
+          }
+        } catch (err) {
+          return {
+            success: false,
+            error: err instanceof Error ? err.message : 'Failed to upload credential document.',
+          }
+        }
+      }
+      finalDocuments = merged
+    }
+
+    const { error } = await supabase.rpc('admin_update_doctor_application', {
+      p_application_id: applicationId,
+      p_full_name: updates.fullName?.trim() || null,
+      p_full_name_bn: updates.fullNameBn?.trim() || null,
+      p_phone: updates.phone !== undefined ? updates.phone.trim() : null,
+      p_bmdc_reg_number: updates.bmdcRegNumber?.trim() || null,
+      p_nid_number: updates.nidNumber !== undefined ? updates.nidNumber.trim() : null,
+      p_degrees: updates.degrees?.trim() || null,
+      p_specialty: updates.specialty?.trim() || null,
+      p_affiliation: updates.affiliation?.trim() || null,
+      p_gender: updates.gender || null,
+      p_consultation_fee:
+        updates.consultationFee && updates.consultationFee > 0
+          ? Math.round(updates.consultationFee)
+          : null,
+      p_admin_notes: updates.adminNotes !== undefined ? updates.adminNotes.trim() : null,
+      p_documents: finalDocuments,
+    })
+
+    if (error) return { success: false, error: error.message }
+    await refreshAllData()
+    return { success: true }
+  }
+
+  const getDoctorCredentialUrl = async (storagePath: string): Promise<string> => {
+    return createDoctorCredentialSignedUrl(storagePath)
+  }
+
   const updateDoctor = async (doctorId: string, updates: Partial<Doctor>): Promise<ActionResult> => {
     return updateDoctorProfile(doctorId, updates)
   }
@@ -1877,6 +2124,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         signInWithGoogle,
         signUpPatient,
         signUpDoctor,
+        resubmitDoctorApplication,
         signOut,
         refreshAllData,
         specialties,
@@ -1918,6 +2166,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         addDoctor,
         approveDoctorApplication,
         rejectDoctorApplication,
+        requestMoreInfoDoctorApplication,
+        updateDoctorApplication,
+        getDoctorCredentialUrl,
         updateDoctor,
         toggleDoctorStatus,
         toggleDoctorVerification,

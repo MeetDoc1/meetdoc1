@@ -127,6 +127,44 @@ class Doctor {
   }
 }
 
+class DoctorCredentialDocument {
+  final String type; // 'bmdc_certificate' | 'nid' | 'medical_degree' | 'other'
+  final String label;
+  final String fileName;
+  final String fileSize;
+  final String storagePath;
+  final String uploadedAt;
+
+  DoctorCredentialDocument({
+    required this.type,
+    required this.label,
+    required this.fileName,
+    required this.fileSize,
+    required this.storagePath,
+    required this.uploadedAt,
+  });
+
+  factory DoctorCredentialDocument.fromJson(Map<String, dynamic> json) {
+    return DoctorCredentialDocument(
+      type: json['type']?.toString() ?? 'other',
+      label: json['label']?.toString() ?? 'Document',
+      fileName: json['fileName']?.toString() ?? '',
+      fileSize: json['fileSize']?.toString() ?? '',
+      storagePath: json['storagePath']?.toString() ?? '',
+      uploadedAt: json['uploadedAt']?.toString() ?? '',
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    'type': type,
+    'label': label,
+    'fileName': fileName,
+    'fileSize': fileSize,
+    'storagePath': storagePath,
+    'uploadedAt': uploadedAt,
+  };
+}
+
 class DoctorApplicationItem {
   final String id;
   final String userId;
@@ -135,13 +173,20 @@ class DoctorApplicationItem {
   final String email;
   final String phone;
   final String bmdcRegNumber;
+  final String? nidNumber;
   final String degrees;
   final String specialty;
   final String affiliation;
   final String gender;
   final int consultationFee;
-  final String status; // 'PENDING' | 'APPROVED' | 'REJECTED'
+  final List<DoctorCredentialDocument> documents;
+  final String status; // 'PENDING' | 'INFO_REQUESTED' | 'APPROVED' | 'REJECTED'
   final String? rejectionReason;
+  final String? infoRequestMessage;
+  final String? infoRequestedAt;
+  final String? applicantResponse;
+  final String? resubmittedAt;
+  final String? adminNotes;
   final String? reviewedAt;
   final String createdAt;
 
@@ -153,13 +198,20 @@ class DoctorApplicationItem {
     required this.email,
     required this.phone,
     required this.bmdcRegNumber,
+    this.nidNumber,
     required this.degrees,
     required this.specialty,
     required this.affiliation,
     required this.gender,
     required this.consultationFee,
+    this.documents = const [],
     required this.status,
     this.rejectionReason,
+    this.infoRequestMessage,
+    this.infoRequestedAt,
+    this.applicantResponse,
+    this.resubmittedAt,
+    this.adminNotes,
     this.reviewedAt,
     required this.createdAt,
   });

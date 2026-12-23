@@ -2,9 +2,11 @@ import { supabase, isSupabaseConfigured } from './supabase'
 
 export const AVATARS_BUCKET = 'avatars'
 export const MEDICAL_VAULT_BUCKET = 'medical_vault'
+export const DOCTOR_CREDENTIALS_BUCKET = 'doctor_credentials'
 
 const MAX_AVATAR_BYTES = 5 * 1024 * 1024 // 5 MB (matches 04_storage.sql)
 const MAX_MEDICAL_BYTES = 20 * 1024 * 1024 // 20 MB (matches 04_storage.sql)
+const MAX_CREDENTIAL_BYTES = 10 * 1024 * 1024 // 10 MB (matches 10_doctor_credentials_and_info_request.sql)
 
 const ALLOWED_AVATAR_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/svg+xml']
 const ALLOWED_MEDICAL_TYPES = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp']
@@ -118,4 +120,76 @@ export async function deleteMedicalVaultFile(storagePath: string): Promise<void>
   if (error) {
     throw new Error(`Failed to remove stored file: ${error.message}`)
   }
+}
+
+export interface UploadedCredentialDocument {
+  type: 'bmdc_certificate' | 'nid' | 'medical_degree' | 'other'
+  label: string
+  fileName: string
+  fileSize: string
+  storagePath: string
+  uploadedAt: string
+}
+
+/**
+ * Uploads a doctor verification document (BMDC Certificate, NID, Degree)
+ * to private bucket `doctor_credentials/{userId}/{type}_{timestamp}_{file}`.
+ */
+export async function uploadDoctorCredentialFile(
+  userId: string,
+  docType: UploadedCredentialDocument['type'],
+  label: string,
+  file: File
+): Promise<UploadedCredentialDocument> {
+  if (!isSupabaseConfigured) {
+    throw new Error('Supabase is not configured. Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY to web/.env.')
+  }
+  if (!ALLOWED_MEDICAL_TYPES.includes(file.type)) {
+    throw new Error(`Unsupported format for ${label}. Allowed: PDF, JPEG, PNG, WebP.`)
+  }
+  if (file.size > MAX_CREDENTIAL_BYTES) {
+    throw new Error(`${label} exceeds the 10 MB file size limit.`)
+  }
+
+  const cleanName = sanitizeFileName(file.name)
+  const storagePath = `${userId}/${docType}_${Date.now()}_${cleanName}`
+
+  const { error } = await supabase.storage.from(DOCTOR_CREDENTIALS_BUCKET).upload(storagePath, file, {
+    cacheControl: '3600',
+    upsert: false,
+    contentType: file.type,
+  })
+  if (error) {
+    throw new Error(`Failed to upload ${label}: ${error.message}`)
+  }
+
+  return {
+    type: docType,
+    label,
+    fileName: file.name,
+    fileSize: formatFileSize(file.size),
+    storagePath,
+    uploadedAt: new Date().toISOString(),
+  }
+}
+
+/**
+ * Generates a short-lived signed URL (default 5 minutes) for inspecting a
+ * doctor's private verification document (Admin or document owner only).
+ */
+export async function createDoctorCredentialSignedUrl(
+  storagePath: string,
+  expiresInSeconds = 300
+): Promise<string> {
+  if (!isSupabaseConfigured) {
+    throw new Error('Supabase is not configured.')
+  }
+  const { data, error } = await supabase.storage
+    .from(DOCTOR_CREDENTIALS_BUCKET)
+    .createSignedUrl(storagePath, expiresInSeconds)
+
+  if (error || !data?.signedUrl) {
+    throw new Error(error?.message || 'Unable to generate secure document preview link.')
+  }
+  return data.signedUrl
 }

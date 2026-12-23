@@ -17,6 +17,7 @@ This directory contains the production-ready PostgreSQL migrations for the centr
 | `07_oauth_profile_metadata.sql` | **OAuth Profile Metadata** | Extracts Google OAuth profile metadata (`full_name`, `avatar_url`) in `handle_new_user()` while strictly enforcing `role = 'patient'` for public/OAuth signups. |
 | `08_bkash_payment_settlement.sql` | **bKash Payment Settlement** | Adds payment settlement support for verified bKash transactions. |
 | `09_doctor_applications.sql` | **Doctor Applications & Admin Approval** | Creates `public.doctor_applications` table with RLS & Realtime, updates `handle_new_user()` for pending doctor signups, and adds `submit_doctor_application`, `admin_approve_doctor_application`, and `admin_reject_doctor_application` RPCs. |
+| `10_doctor_credentials_and_info_request.sql` | **Doctor Credentials & Info Requests** | Creates private `doctor_credentials` storage bucket (BMDC certificate, NID, degree uploads), adds `INFO_REQUESTED` status, and adds `admin_request_more_info`, `admin_update_doctor_application`, and `resubmit_doctor_application` RPCs. |
 
 ---
 

@@ -32,10 +32,13 @@ class _LoginScreenState extends State<LoginScreen> {
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   final _bmdcController = TextEditingController();
+  final _nidController = TextEditingController();
   final _degreesController = TextEditingController();
   final _affiliationController = TextEditingController();
+  final _responseController = TextEditingController();
   String _selectedSpecialty = 'Family Medicine & Primary Care';
   String _selectedGender = 'male';
+  bool _isInfoRequestMode = false;
 
   @override
   void didChangeDependencies() {
@@ -69,8 +72,10 @@ class _LoginScreenState extends State<LoginScreen> {
     _emailController.dispose();
     _passwordController.dispose();
     _bmdcController.dispose();
+    _nidController.dispose();
     _degreesController.dispose();
     _affiliationController.dispose();
+    _responseController.dispose();
     super.dispose();
   }
 
@@ -140,6 +145,7 @@ class _LoginScreenState extends State<LoginScreen> {
           fullName: _fullNameController.text.trim(),
           phone: _phoneController.text.trim(),
           bmdcRegNumber: _bmdcController.text.trim(),
+          nidNumber: _nidController.text.trim(),
           specialty: _selectedSpecialty,
           degrees: _degreesController.text.trim(),
           affiliation: _affiliationController.text.trim(),
@@ -161,6 +167,7 @@ class _LoginScreenState extends State<LoginScreen> {
         _emailController.clear();
         _passwordController.clear();
         _bmdcController.clear();
+        _nidController.clear();
         _degreesController.clear();
         _affiliationController.clear();
         setState(() {
@@ -200,6 +207,22 @@ class _LoginScreenState extends State<LoginScreen> {
       if (!mounted) return;
       setState(() => _isLoading = false);
 
+      if (res.message == 'info_requested' &&
+          state.pendingInfoRequestApp != null) {
+        final app = state.pendingInfoRequestApp!;
+        _phoneController.text = app.phone;
+        _bmdcController.text = app.bmdcRegNumber;
+        _nidController.text = app.nidNumber ?? '';
+        _degreesController.text = app.degrees;
+        _affiliationController.text = app.affiliation;
+        _responseController.clear();
+        setState(() {
+          _isInfoRequestMode = true;
+          _errorText = null;
+        });
+        return;
+      }
+
       if (!res.success) {
         setState(() => _errorText = res.error ?? 'Authentication failed.');
         return;
@@ -207,6 +230,41 @@ class _LoginScreenState extends State<LoginScreen> {
 
       _navigateByRole(state.currentRole);
     }
+  }
+
+  Future<void> _handleResubmitInfoRequest() async {
+    final state = AppStateProvider.of(context);
+    final app = state.pendingInfoRequestApp;
+    if (app == null) return;
+
+    setState(() {
+      _isLoading = true;
+      _errorText = null;
+    });
+
+    final res = await state.resubmitDoctorApplication(
+      applicationId: app.id,
+      applicantResponse: _responseController.text.trim(),
+      phone: _phoneController.text.trim(),
+      bmdcRegNumber: _bmdcController.text.trim(),
+      nidNumber: _nidController.text.trim(),
+      degrees: _degreesController.text.trim(),
+      affiliation: _affiliationController.text.trim(),
+    );
+
+    if (!mounted) return;
+    setState(() => _isLoading = false);
+
+    if (!res.success) {
+      setState(() => _errorText = res.error ?? 'Failed to resubmit application.');
+      return;
+    }
+
+    setState(() {
+      _isInfoRequestMode = false;
+      _statusText =
+          'Your updated information has been sent back to Admin for verification.';
+    });
   }
 
   Future<void> _handleGoogleSignIn() async {
@@ -481,6 +539,122 @@ class _LoginScreenState extends State<LoginScreen> {
                             ),
                           ),
 
+                        if (_isInfoRequestMode &&
+                            state.pendingInfoRequestApp != null) ...[
+                          Container(
+                            padding: const EdgeInsets.all(12),
+                            margin: const EdgeInsets.only(bottom: 12),
+                            decoration: BoxDecoration(
+                              color: AppColors.warning.withValues(alpha: 0.14),
+                              border: Border.all(color: AppColors.warning),
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text(
+                                  'Additional Information Requested by Admin',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 13,
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  state.pendingInfoRequestApp!
+                                          .infoRequestMessage ??
+                                      'Please update the requested details below.',
+                                  style: const TextStyle(fontSize: 12.5),
+                                ),
+                              ],
+                            ),
+                          ),
+                          TextField(
+                            controller: _bmdcController,
+                            style: TextStyle(color: titleColor, fontSize: 14),
+                            decoration: _pillDecoration(
+                              hint: 'BMDC License ID',
+                              icon: Icons.verified_user_outlined,
+                              isDark: isDark,
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          TextField(
+                            controller: _nidController,
+                            style: TextStyle(color: titleColor, fontSize: 14),
+                            decoration: _pillDecoration(
+                              hint: 'NID Number',
+                              icon: Icons.badge_outlined,
+                              isDark: isDark,
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          TextField(
+                            controller: _phoneController,
+                            keyboardType: TextInputType.phone,
+                            style: TextStyle(color: titleColor, fontSize: 14),
+                            decoration: _pillDecoration(
+                              hint: 'Phone',
+                              icon: Icons.phone_outlined,
+                              isDark: isDark,
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          TextField(
+                            controller: _degreesController,
+                            style: TextStyle(color: titleColor, fontSize: 14),
+                            decoration: _pillDecoration(
+                              hint: 'Degrees',
+                              icon: Icons.school_outlined,
+                              isDark: isDark,
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          TextField(
+                            controller: _affiliationController,
+                            style: TextStyle(color: titleColor, fontSize: 14),
+                            decoration: _pillDecoration(
+                              hint: 'Hospital / Clinic Affiliation',
+                              icon: Icons.business_outlined,
+                              isDark: isDark,
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          TextField(
+                            controller: _responseController,
+                            maxLines: 3,
+                            style: TextStyle(color: titleColor, fontSize: 14),
+                            decoration: InputDecoration(
+                              hintText: 'Your response to Admin...',
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(16),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 14),
+                          SizedBox(
+                            height: 48,
+                            child: FilledButton(
+                              onPressed: _isLoading
+                                  ? null
+                                  : _handleResubmitInfoRequest,
+                              child: Text(
+                                _isLoading
+                                    ? 'Submitting...'
+                                    : 'Resubmit for Admin Review',
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          TextButton(
+                            onPressed: () async {
+                              await state.signOut();
+                              if (!mounted) return;
+                              setState(() => _isInfoRequestMode = false);
+                            },
+                            child: const Text('Cancel & Sign Out'),
+                          ),
+                        ] else ...[
                         if (_isRegisterMode) ...[
                           // Role Selector: Patient vs Doctor
                           Container(
@@ -637,6 +811,16 @@ class _LoginScreenState extends State<LoginScreen> {
                               decoration: _pillDecoration(
                                 hint: 'BMDC License ID (e.g. A-58210)',
                                 icon: Icons.verified_user_outlined,
+                                isDark: isDark,
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            TextField(
+                              controller: _nidController,
+                              style: TextStyle(color: titleColor, fontSize: 14),
+                              decoration: _pillDecoration(
+                                hint: 'NID Number (e.g. 1990123456789)',
+                                icon: Icons.badge_outlined,
                                 isDark: isDark,
                               ),
                             ),
@@ -917,6 +1101,7 @@ class _LoginScreenState extends State<LoginScreen> {
                             ),
                           ),
                         ),
+                        ],
                       ],
                     ),
                   ),
