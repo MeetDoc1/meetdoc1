@@ -7,6 +7,7 @@ export interface AuthUserProfile {
   email: string
   phone: string
   avatarUrl?: string
+  age?: number
   role: Role
   accountStatus: 'active' | 'suspended' | 'inactive'
   preferredLanguage: 'en' | 'bn'
@@ -67,10 +68,12 @@ export interface Appointment {
   /** Optional human-readable code e.g. 'APT-8401' */
   customId?: string
   patientId: string
+  patientCustomId?: string
   patientName: string
   patientNameBn: string
   patientPhone: string
   doctorId: string
+  doctorCustomId?: string
   doctorName: string
   doctorNameBn: string
   doctorSpecialty: string
@@ -84,6 +87,7 @@ export interface Appointment {
   reschedulingFee?: number
   status: AppointmentStatus
   paymentStatus: PaymentStatus
+  paymentExpiresAt?: string
   reasonForVisit: string
   symptoms?: string[]
   notes?: string
@@ -105,6 +109,13 @@ export interface Appointment {
   cancellationReason?: string
   rescheduledFromId?: string
   meetingRoomId: string
+  doctorInCall?: boolean
+  patientInCall?: boolean
+  doctorEverJoined?: boolean
+  patientEverJoined?: boolean
+  callClosed?: boolean
+  callLastHeartbeatAt?: string
+  callStartedAt?: string
   isDelayed?: boolean
   delayMinutes?: number
   delayReason?: string
@@ -174,6 +185,7 @@ export interface ReviewItem {
   id: string
   customId?: string
   appointmentId: string
+  appointmentCustomId?: string
   patientId: string
   patientName: string
   doctorId: string
@@ -190,6 +202,7 @@ export interface DisputeItem {
   id: string
   customId?: string
   appointmentId: string
+  appointmentCustomId?: string
   patientId: string
   patientName: string
   doctorId: string
@@ -205,6 +218,7 @@ export interface AuditSession {
   id: string
   customId?: string
   appointmentId: string
+  appointmentCustomId?: string
   doctorName: string
   patientName: string
   startTime: string
@@ -216,6 +230,7 @@ export interface AuditSession {
 
 export interface AuditLogItem {
   id: string
+  customId?: string
   action: string
   actorId?: string
   actorName: string
@@ -226,12 +241,32 @@ export interface AuditLogItem {
   timestamp: string
 }
 
+export interface CallScreenshotRecord {
+  id: string
+  appointmentId: string
+  meetingRoomId: string
+  appointmentCustomId?: string
+  doctorName: string
+  patientName: string
+  capturedByRole: 'doctor' | 'patient'
+  presentParticipants: string
+  doctorPresent: boolean
+  patientPresent: boolean
+  elapsedSeconds: number
+  storagePath: string
+  captureSource: string
+  capturedDate: string
+  capturedAt: string
+  expiresAt: string
+}
+
 export interface MedicalRecordItem {
   id: string
   customId?: string
   patientId: string
   doctorId?: string
   appointmentId?: string
+  appointmentCustomId?: string
   title: string
   titleBn: string
   type: 'Prescription' | 'Lab Report' | 'Imaging' | 'Clinical Summary'

@@ -70,10 +70,12 @@ class Appointment {
   final String id;
   final String? customId;
   final String patientId;
+  final String? patientCustomId;
   final String patientName;
   final String patientNameBn;
   final String patientPhone;
   final String doctorId;
+  final String? doctorCustomId;
   final String doctorName;
   final String doctorNameBn;
   final String doctorSpecialty;
@@ -96,6 +98,13 @@ class Appointment {
   String? cancellationReason;
   String? rescheduledFromId;
   final String meetingRoomId;
+  bool doctorInCall;
+  bool patientInCall;
+  bool doctorEverJoined;
+  bool patientEverJoined;
+  bool callClosed;
+  DateTime? callLastHeartbeatAt;
+  DateTime? callStartedAt;
   bool isDelayed;
   int delayMinutes;
   String? delayReason;
@@ -104,10 +113,12 @@ class Appointment {
     required this.id,
     this.customId,
     required this.patientId,
+    this.patientCustomId,
     required this.patientName,
     required this.patientNameBn,
     required this.patientPhone,
     required this.doctorId,
+    this.doctorCustomId,
     required this.doctorName,
     required this.doctorNameBn,
     required this.doctorSpecialty,
@@ -130,6 +141,13 @@ class Appointment {
     this.cancellationReason,
     this.rescheduledFromId,
     required this.meetingRoomId,
+    this.doctorInCall = false,
+    this.patientInCall = false,
+    this.doctorEverJoined = false,
+    this.patientEverJoined = false,
+    this.callClosed = false,
+    this.callLastHeartbeatAt,
+    this.callStartedAt,
     this.isDelayed = false,
     this.delayMinutes = 0,
     this.delayReason,

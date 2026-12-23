@@ -9,30 +9,10 @@ import {
 import { useLanguage } from '../../context/useLanguage'
 import { useApp } from '../../context/AppContext'
 
+import type { PatientProfile as PatientProfileModel } from '../../types/models'
+
 export const PatientProfile = () => {
-  const { t, language, setLanguage } = useLanguage()
-  const { currentPatient, updatePatientProfile, uploadUserAvatar, dataLoading } = useApp()
-
-  const [name, setName] = useState(currentPatient?.name || '')
-  const [nameBn, setNameBn] = useState(currentPatient?.nameBn || '')
-  const [email] = useState(currentPatient?.email || '')
-  const [phone, setPhone] = useState(currentPatient?.phone || '')
-  const [age, setAge] = useState(currentPatient?.age || 0)
-  const [bloodGroup, setBloodGroup] = useState(currentPatient?.bloodGroup || '')
-  const [address, setAddress] = useState(currentPatient?.address || '')
-
-  const [emergencyName, setEmergencyName] = useState(currentPatient?.emergencyContact.name || '')
-  const [emergencyRel, setEmergencyRel] = useState(currentPatient?.emergencyContact.relationship || '')
-  const [emergencyPhone, setEmergencyPhone] = useState(currentPatient?.emergencyContact.phone || '')
-
-  const [allergyInput, setAllergyInput] = useState('')
-  const [allergies, setAllergies] = useState<string[]>(currentPatient?.allergies || [])
-
-  const [smsReminders, setSmsReminders] = useState(true)
-  const [emailAlerts, setEmailAlerts] = useState(true)
-  const [savedSuccess, setSavedSuccess] = useState(false)
-  const [saveError, setSaveError] = useState<string | null>(null)
-  const [isSaving, setIsSaving] = useState(false)
+  const { currentPatient, dataLoading } = useApp()
 
   if (dataLoading && !currentPatient) {
     return <div className="dashboard-card" style={{ padding: '2rem', textAlign: 'center' }}>Loading patient profile from Supabase...</div>
@@ -41,6 +21,38 @@ export const PatientProfile = () => {
   if (!currentPatient) {
     return <div className="dashboard-card" style={{ padding: '2rem', textAlign: 'center' }}>No patient profile available.</div>
   }
+
+  const profileKey = `${currentPatient.id}:${currentPatient.name}:${currentPatient.phone}:${currentPatient.age}:${currentPatient.gender}:${currentPatient.bloodGroup}:${currentPatient.address}:${currentPatient.allergies.join(',')}:${currentPatient.chronicConditions.join(',')}`
+  return <PatientProfileForm key={profileKey} currentPatient={currentPatient} />
+}
+
+const PatientProfileForm = ({ currentPatient }: { currentPatient: PatientProfileModel }) => {
+  const { t, language, setLanguage } = useLanguage()
+  const { updatePatientProfile, uploadUserAvatar } = useApp()
+
+  const [name, setName] = useState(currentPatient.name || '')
+  const [nameBn, setNameBn] = useState(currentPatient.nameBn || '')
+  const [email] = useState(currentPatient.email || '')
+  const [phone, setPhone] = useState(currentPatient.phone || '')
+  const [age, setAge] = useState(currentPatient.age || 0)
+  const [gender, setGender] = useState<'male' | 'female' | 'other'>(currentPatient.gender || 'male')
+  const [bloodGroup, setBloodGroup] = useState(currentPatient.bloodGroup || '')
+  const [address, setAddress] = useState(currentPatient.address || '')
+
+  const [emergencyName, setEmergencyName] = useState(currentPatient.emergencyContact.name || '')
+  const [emergencyRel, setEmergencyRel] = useState(currentPatient.emergencyContact.relationship || '')
+  const [emergencyPhone, setEmergencyPhone] = useState(currentPatient.emergencyContact.phone || '')
+
+  const [allergyInput, setAllergyInput] = useState('')
+  const [allergies, setAllergies] = useState<string[]>(currentPatient.allergies || [])
+  const [chronicInput, setChronicInput] = useState('')
+  const [chronicConditions, setChronicConditions] = useState<string[]>(currentPatient.chronicConditions || [])
+
+  const [smsReminders, setSmsReminders] = useState(true)
+  const [emailAlerts, setEmailAlerts] = useState(true)
+  const [savedSuccess, setSavedSuccess] = useState(false)
+  const [saveError, setSaveError] = useState<string | null>(null)
+  const [isSaving, setIsSaving] = useState(false)
 
   const handleAvatarChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
@@ -65,6 +77,17 @@ export const PatientProfile = () => {
     setAllergies(allergies.filter((a) => a !== item))
   }
 
+  const handleAddChronicCondition = () => {
+    if (chronicInput.trim() && !chronicConditions.includes(chronicInput.trim())) {
+      setChronicConditions([...chronicConditions, chronicInput.trim()])
+      setChronicInput('')
+    }
+  }
+
+  const handleRemoveChronicCondition = (item: string) => {
+    setChronicConditions(chronicConditions.filter((c) => c !== item))
+  }
+
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault()
     setSaveError(null)
@@ -74,9 +97,11 @@ export const PatientProfile = () => {
       nameBn,
       phone,
       age: Number(age),
+      gender,
       bloodGroup,
       address,
       allergies,
+      chronicConditions,
       preferredLanguage: language,
       emergencyContact: {
         name: emergencyName,
@@ -153,7 +178,7 @@ export const PatientProfile = () => {
             <span>{language === 'bn' ? 'ব্যক্তিগত তথ্য' : 'Personal & Contact Information'}</span>
           </h3>
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '1rem' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 220px), 1fr))', gap: '1rem' }}>
             <div>
               <label className="form-label" style={{ fontWeight: 600 }}>Full Legal Name (English):</label>
               <input
@@ -207,14 +232,16 @@ export const PatientProfile = () => {
             </div>
 
             <div>
-              <label className="form-label" style={{ fontWeight: 600 }}>Age:</label>
+              <label htmlFor="patient-age-input" className="form-label" style={{ fontWeight: 600 }}>Age:</label>
               <input
+                id="patient-age-input"
                 type="number"
                 min="1"
                 max="120"
                 className="form-input"
-                value={age}
-                onChange={(e) => setAge(Number(e.target.value))}
+                placeholder="e.g. 28"
+                value={age > 0 ? age : ''}
+                onChange={(e) => setAge(e.target.value ? Number(e.target.value) : 0)}
               />
             </div>
 
@@ -225,6 +252,7 @@ export const PatientProfile = () => {
                 value={bloodGroup}
                 onChange={(e) => setBloodGroup(e.target.value)}
               >
+                <option value="">Select</option>
                 <option value="A+">A+</option>
                 <option value="A-">A-</option>
                 <option value="B+">B+</option>
@@ -233,6 +261,20 @@ export const PatientProfile = () => {
                 <option value="AB-">AB-</option>
                 <option value="O+">O+</option>
                 <option value="O-">O-</option>
+              </select>
+            </div>
+
+            <div>
+              <label htmlFor="patient-gender-select" className="form-label" style={{ fontWeight: 600 }}>Gender:</label>
+              <select
+                id="patient-gender-select"
+                className="form-input"
+                value={gender}
+                onChange={(e) => setGender(e.target.value as 'male' | 'female' | 'other')}
+              >
+                <option value="male">Male</option>
+                <option value="female">Female</option>
+                <option value="other">Other</option>
               </select>
             </div>
 
@@ -255,7 +297,7 @@ export const PatientProfile = () => {
             <span>{language === 'bn' ? 'জরুরি যোগাযোগের ব্যক্তি' : 'Emergency Contact'}</span>
           </h3>
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '1rem' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))', gap: '1rem' }}>
             <div>
               <label className="form-label" style={{ fontWeight: 600 }}>Contact Name:</label>
               <input
@@ -296,45 +338,99 @@ export const PatientProfile = () => {
           </h3>
 
           <div style={{ marginBottom: '1rem' }}>
-            <div style={{ display: 'flex', gap: '8px', marginBottom: '8px' }}>
+            <div style={{ display: 'flex', gap: '8px', marginBottom: '8px', flexWrap: 'wrap' }}>
               <input
                 type="text"
                 className="form-input"
-                placeholder="Add drug or food allergy (e.g. Penicillin, Sulfa, Peanuts)..."
+                style={{ flex: '1 1 200px' }}
+                placeholder="Add allergy (e.g. Penicillin, Peanuts)..."
                 value={allergyInput}
                 onChange={(e) => setAllergyInput(e.target.value)}
               />
-              <button type="button" className="btn btn-secondary" onClick={handleAddAllergy}>
+              <button type="button" className="btn btn-secondary btn-sm" onClick={handleAddAllergy}>
                 Add
               </button>
             </div>
 
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
-              {allergies.map((item) => (
-                <span
-                  key={item}
-                  style={{
-                    padding: '4px 10px',
-                    borderRadius: '9999px',
-                    backgroundColor: '#fee2e2',
-                    color: '#991b1b',
-                    fontSize: '0.82rem',
-                    fontWeight: 600,
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                  }}
-                >
-                  <span>⚠️ {item}</span>
-                  <button
-                    type="button"
-                    onClick={() => handleRemoveAllergy(item)}
-                    style={{ background: 'none', border: 'none', color: '#991b1b', cursor: 'pointer', padding: 0 }}
+              {allergies.length === 0 ? (
+                <span style={{ fontSize: '0.82rem', color: 'var(--color-text-muted)' }}>None recorded</span>
+              ) : (
+                allergies.map((item) => (
+                  <span
+                    key={item}
+                    style={{
+                      padding: '4px 10px',
+                      borderRadius: '9999px',
+                      backgroundColor: '#fee2e2',
+                      color: '#991b1b',
+                      fontSize: '0.82rem',
+                      fontWeight: 600,
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                    }}
                   >
-                    ×
-                  </button>
-                </span>
-              ))}
+                    <span>⚠️ {item}</span>
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveAllergy(item)}
+                      style={{ background: 'none', border: 'none', color: '#991b1b', cursor: 'pointer', padding: 0 }}
+                    >
+                      ×
+                    </button>
+                  </span>
+                ))
+              )}
+            </div>
+          </div>
+
+          <div>
+            <label className="form-label" style={{ fontWeight: 600 }}>Chronic Conditions:</label>
+            <div style={{ display: 'flex', gap: '8px', marginBottom: '8px', flexWrap: 'wrap' }}>
+              <input
+                type="text"
+                className="form-input"
+                style={{ flex: '1 1 200px' }}
+                placeholder="Add chronic condition (e.g. Asthma, Diabetes)..."
+                value={chronicInput}
+                onChange={(e) => setChronicInput(e.target.value)}
+              />
+              <button type="button" className="btn btn-secondary btn-sm" onClick={handleAddChronicCondition}>
+                Add
+              </button>
+            </div>
+
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+              {chronicConditions.length === 0 ? (
+                <span style={{ fontSize: '0.82rem', color: 'var(--color-text-muted)' }}>None recorded</span>
+              ) : (
+                chronicConditions.map((item) => (
+                  <span
+                    key={item}
+                    style={{
+                      padding: '4px 10px',
+                      borderRadius: '9999px',
+                      backgroundColor: '#fef3c7',
+                      color: '#92400e',
+                      fontSize: '0.82rem',
+                      fontWeight: 600,
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                    }}
+                  >
+                    <span>{item}</span>
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveChronicCondition(item)}
+                      style={{ background: 'none', border: 'none', color: '#92400e', cursor: 'pointer', padding: 0 }}
+                    >
+                      ×
+                    </button>
+                  </span>
+                ))
+              )}
             </div>
           </div>
         </div>
@@ -374,7 +470,7 @@ export const PatientProfile = () => {
                   checked={smsReminders}
                   onChange={(e) => setSmsReminders(e.target.checked)}
                 />
-                <span>SMS notification 24 hours and 1 hour before scheduled call</span>
+                <span>SMS reminders before visits</span>
               </label>
 
               <label className="checkbox-label">
@@ -383,7 +479,7 @@ export const PatientProfile = () => {
                   checked={emailAlerts}
                   onChange={(e) => setEmailAlerts(e.target.checked)}
                 />
-                <span>Email summary when digital prescription or clinical note is uploaded</span>
+                <span>Email prescription summaries</span>
               </label>
             </div>
           </div>
@@ -391,7 +487,7 @@ export const PatientProfile = () => {
 
         {/* Submit */}
         <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-          <button type="submit" disabled={isSaving} className="btn btn-primary btn-lg" style={{ minWidth: '180px' }}>
+          <button type="submit" disabled={isSaving} className="btn btn-primary">
             {isSaving ? 'Saving...' : t.dashboard.saveChanges}
           </button>
         </div>

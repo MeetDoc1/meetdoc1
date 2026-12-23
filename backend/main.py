@@ -1,22 +1,60 @@
 import os
+import sys
+import time
 import uuid
-from typing import Any, Dict, List, Optional
+from collections import defaultdict, deque
+from typing import Deque, Dict
+
+# Ensure sibling backend modules (disease_specialties, llm, query, retrieval, session)
+# resolve even when a serverless host imports backend.main from the repository root.
+_BACKEND_DIR = os.path.dirname(os.path.abspath(__file__))
+if _BACKEND_DIR not in sys.path:
+    sys.path.insert(0, _BACKEND_DIR)
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException, status
+from fastapi import FastAPI, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, Field
 
 from disease_specialties import (
     SPECIALTIES,
-    get_specialist_for_disease,
-    get_specialty_for_disease,
     is_emergency_disease,
 )
+from llm.clinical_copilot import (
+    generate_soap_draft,
+    interpret_medical_document,
+)
+from llm.groq_client import (
+    analyze_medical_document,
+    ask_ai_json,
+    is_anthropic_configured,
+    is_groq_configured,
+    is_llm_refusal,
+    resolve_llm_provider,
+)
+from llm.specialist_router import recommend_doctor_specialist
+from llm.triage_orchestrator import LLM_REFUSAL_FALLBACK_MESSAGE
+from llm.voice_command_router import resolve_voice_command, transcribe_voice_audio
 from query import is_medication_request, process_session_message
+from retrieval.chroma_search import resolve_data_path
+from schemas import (
+    CandidateDisease,
+    ChatRequest,
+    ChatResponse,
+    ChatTurn,
+    DraftSoapRequest,
+    DraftSoapResponse,
+    InterpretRecordRequest,
+    InterpretRecordResponse,
+    TranscribeAudioRequest,
+    TranscribeAudioResponse,
+    VoiceCommandParams,
+    VoiceCommandRequest,
+    VoiceCommandResponse,
+)
 from session.session_manager import MedicalSession
+from webrtc_ice import get_ice_configuration
 
-load_dotenv()
+load_dotenv(os.path.join(_BACKEND_DIR, ".env"))
 
 app = FastAPI(
     title="MeetDoc Cura AI Clinical Assistant API",
@@ -25,46 +63,82 @@ app = FastAPI(
 )
 
 # CORS configuration for Web (Vite dev / prod) and Mobile clients
+DEFAULT_ALLOWED_ORIGINS = [
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+    "http://localhost:4173",
+    "http://127.0.0.1:4173",
+    "https://meetdoc.websy.bd",
+]
+raw_origins = os.getenv("ALLOWED_ORIGINS", "")
+allowed_origins = (
+    [o.strip().rstrip("/") for o in raw_origins.split(",") if o.strip()]
+    if raw_origins.strip()
+    else DEFAULT_ALLOWED_ORIGINS
+)
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=allowed_origins,
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Content-Type", "Authorization"],
 )
+
+
+@app.middleware("http")
+async def add_security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
 
 # In-memory session store: maps session_id -> MedicalSession
 sessions: Dict[str, MedicalSession] = {}
 
+# Sliding-window per-IP rate limiter to protect LLM API credits
+rate_limit_buckets: Dict[str, Deque[float]] = defaultdict(deque)
 
-class ChatRequest(BaseModel):
-    session_id: Optional[str] = Field(default=None, description="Unique session identifier for conversation continuity")
-    message: str = Field(..., min_length=1, max_length=2000, description="Patient medical query or response")
-    is_first_message: bool = Field(
-        default=False, description="Explicit flag indicating start of a new clinical session"
+
+def enforce_rate_limit(http_request: Request) -> None:
+    try:
+        limit = max(1, int(os.getenv("AI_RATE_LIMIT_PER_MIN", "30")))
+    except ValueError:
+        limit = 30
+    client_ip = http_request.headers.get("x-forwarded-for", "").split(",")[0].strip() or (
+        http_request.client.host if http_request.client else "unknown"
     )
+    now = time.monotonic()
+    bucket = rate_limit_buckets[client_ip]
+    while bucket and (now - bucket[0]) > 60.0:
+        bucket.popleft()
+    if len(bucket) >= limit:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Rate limit exceeded for AI requests. Please wait a minute and retry.",
+        )
+    bucket.append(now)
 
 
-class CandidateDisease(BaseModel):
-    disease: str
-    chunk_count: Optional[int] = None
-    ranking_score: Optional[float] = None
-
-
-class ChatResponse(BaseModel):
-    session_id: str
-    status: str  # FINAL | FOLLOWUP_REQUIRED | REJECT | UNKNOWN | ERROR
-    reply: str
-    followup_question: Optional[str] = None
-    followup_count: int = 0
-    max_followups: int = 5
-    disease: Optional[str] = None
-    recommended_specialty: str
-    recommended_specialist: Optional[str] = None
-    confidence: Optional[str] = None
-    citation: Optional[str] = None
-    is_emergency: bool = False
-    candidate_diseases: Optional[List[Dict[str, Any]]] = None
+# Schema exports remain re-exported above for backward compatibility with callers & tests.
+__all__ = [
+    "CandidateDisease",
+    "ChatRequest",
+    "ChatResponse",
+    "ChatTurn",
+    "DraftSoapRequest",
+    "DraftSoapResponse",
+    "InterpretRecordRequest",
+    "InterpretRecordResponse",
+    "TranscribeAudioRequest",
+    "TranscribeAudioResponse",
+    "VoiceCommandParams",
+    "VoiceCommandRequest",
+    "VoiceCommandResponse",
+]
 
 
 EMERGENCY_KEYWORDS = [
@@ -98,10 +172,17 @@ def health_check():
         os.path.exists(chroma_dir) and len(os.listdir(chroma_dir)) > 0 if os.path.exists(chroma_dir) else False
     )
 
-    groq_key = os.getenv("GROQ_API_KEY")
-    groq_ready = bool(groq_key and groq_key.strip() and groq_key != "your_groq_api_key_here")
+    groq_ready = is_groq_configured()
+    anthropic_ready = is_anthropic_configured()
+    active_provider = resolve_llm_provider() if (groq_ready or anthropic_ready) else "unconfigured"
+    raw_base_url = (os.getenv("ANTHROPIC_BASE_URL") or "").strip()
+    endpoint_type = (
+        "custom_proxy"
+        if (active_provider == "anthropic" and raw_base_url and "api.anthropic.com" not in raw_base_url.lower())
+        else ("direct_anthropic" if active_provider == "anthropic" else active_provider)
+    )
 
-    data_dir = os.getenv("DATA_PATH", os.path.join(base_dir, "data", "Medical data"))
+    data_dir = resolve_data_path()
     pdf_count = len([f for f in os.listdir(data_dir) if f.endswith(".pdf")]) if os.path.exists(data_dir) else 0
 
     return {
@@ -111,12 +192,18 @@ def health_check():
         "vector_database": {
             "path": chroma_dir,
             "ready": chroma_ready,
+            "retrieval_mode": "chromadb" if chroma_ready else ("pdf_fallback" if pdf_count > 0 else "unavailable"),
         },
         "knowledge_base": {
             "pdf_count": pdf_count,
             "path": data_dir,
         },
         "groq_configured": groq_ready,
+        "anthropic_configured": anthropic_ready,
+        "whisper_ready": groq_ready,
+        "llm_provider": active_provider,
+        "llm_endpoint_type": endpoint_type,
+        "ai_ready": groq_ready or anthropic_ready,
         "active_sessions": len(sessions),
     }
 
@@ -128,6 +215,14 @@ def list_specialties():
     return {
         "specialties": list(SPECIALTIES.values()),
     }
+
+
+@app.get("/webrtc/ice-servers")
+@app.get("/api/webrtc/ice-servers")
+def get_webrtc_ice_servers(http_request: Request):
+    """Returns WebRTC STUN/TURN ICE configuration for cross-network video consultations."""
+    enforce_rate_limit(http_request)
+    return get_ice_configuration()
 
 
 @app.post("/reset-session")
@@ -143,11 +238,12 @@ def reset_session(request: Dict[str, str]):
 
 @app.post("/ask", response_model=ChatResponse)
 @app.post("/api/ask", response_model=ChatResponse)
-def ask_medical_question(request: ChatRequest):
+def ask_medical_question(request: ChatRequest, http_request: Request):
     """
     Primary endpoint for patient medical queries.
     Passes questions through Cura AI clinical RAG pipeline and returns standardized triage output.
     """
+    enforce_rate_limit(http_request)
     clean_message = request.message.strip()
     if not clean_message:
         raise HTTPException(
@@ -188,7 +284,7 @@ def ask_medical_question(request: ChatRequest):
                 "Please book a consultation with a MeetDoc doctor for prescription management."
             ),
             followup_count=0,
-            recommended_specialty=SPECIALTIES["FAMILY_MEDICINE"],
+            recommended_specialty=SPECIALTIES["GENERAL_MEDICINE"],
             confidence="REJECT",
             is_emergency=emergency_in_query,
         )
@@ -206,7 +302,7 @@ def ask_medical_question(request: ChatRequest):
             session_id=session_id,
             status="ERROR",
             reply=f"AI service configuration notice: {str(ve)}",
-            recommended_specialty=SPECIALTIES["FAMILY_MEDICINE"],
+            recommended_specialty=SPECIALTIES["GENERAL_MEDICINE"],
             is_emergency=emergency_in_query,
         )
     except Exception as exc:
@@ -218,20 +314,71 @@ def ask_medical_question(request: ChatRequest):
                 "Our clinical assistant encountered an unexpected error processing your query. "
                 "Please try rephrasing your symptoms or connect directly with a doctor in the MeetDoc directory."
             ),
-            recommended_specialty=SPECIALTIES["FAMILY_MEDICINE"],
+            recommended_specialty=SPECIALTIES["GENERAL_MEDICINE"],
             is_emergency=emergency_in_query,
         )
 
-    # 5. Format standardized response
+    # 5. Format standardized response (keep follow-up, disease, and specialist strictly synchronized)
     result_status = raw_result.get("status", "UNKNOWN")
+    confidence = raw_result.get("confidence")
     best_disease = raw_result.get("best_disease")
-    recommended_specialty = get_specialty_for_disease(best_disease)
-    recommended_specialist = get_specialist_for_disease(best_disease)
+    present_symptoms = raw_result.get("present_symptoms", session.present_symptoms)
+    ruled_out_symptoms = raw_result.get("ruled_out_symptoms", session.ruled_out_symptoms)
     is_emergency = emergency_in_query or is_emergency_disease(best_disease)
 
-    # Extract citation if present
-    citation = None
-    if "final_answer" in raw_result:
+    # Guard against upstream LLM refusal leaks ("I'm Kiro...", "cannot diagnose", etc.)
+    candidate_reply_text = (
+        raw_result.get("final_answer") or raw_result.get("followup_question") or raw_result.get("reason") or ""
+    )
+    if raw_result.get("llm_refused") or is_llm_refusal(candidate_reply_text):
+        session.completed = True
+        return ChatResponse(
+            session_id=session_id,
+            status="FALLBACK",
+            reply=LLM_REFUSAL_FALLBACK_MESSAGE,
+            followup_question=None,
+            followup_count=raw_result.get("followup_count", session.followup_count),
+            max_followups=raw_result.get("max_followups", 4),
+            disease=None,
+            recommended_specialty=SPECIALTIES["GENERAL_MEDICINE"],
+            recommended_specialist="General Physician",
+            confidence=None,
+            citation=None,
+            is_emergency=is_emergency,
+            candidate_diseases=None,
+            specialist_reason="A General Physician or Internal Medicine specialist can safely evaluate your symptoms.",
+            knowledge_source=None,
+            present_symptoms=present_symptoms,
+            ruled_out_symptoms=ruled_out_symptoms,
+        )
+
+    is_low_conf_followup = result_status == "FOLLOWUP_REQUIRED" and (confidence or "LOW") == "LOW" and not is_emergency
+
+    if is_low_conf_followup:
+        # Never prematurely lock in a disease or specialist card during low-confidence follow-ups
+        best_disease = None
+        recommended_specialist = None
+        recommended_specialty = SPECIALTIES["GENERAL_MEDICINE"]
+        specialist_reason = None
+    elif "recommended_specialist" in raw_result:
+        recommended_specialist = raw_result.get("recommended_specialist")
+        recommended_specialty = raw_result.get("recommended_specialty") or SPECIALTIES["GENERAL_MEDICINE"]
+        specialist_reason = raw_result.get("specialist_reason")
+    else:
+        positive_summary = ", ".join(present_symptoms) or clean_message
+        routing = recommend_doctor_specialist(
+            user_query=positive_summary,
+            condition_name=best_disease,
+            clinical_summary=raw_result.get("final_answer"),
+            use_llm_fallback=(result_status != "REJECT"),
+        )
+        recommended_specialty = routing["recommended_specialty"]
+        recommended_specialist = routing["recommended_specialist"]
+        specialist_reason = routing.get("specialist_reason")
+
+    # Extract citation if present (verified NIH MedlinePlus URL, PDF source, or answer tail)
+    citation = raw_result.get("citation")
+    if not citation and "final_answer" in raw_result and raw_result["final_answer"]:
         answer_text = raw_result["final_answer"]
         if "Source" in answer_text:
             idx = answer_text.rfind("Source")
@@ -239,12 +386,15 @@ def ask_medical_question(request: ChatRequest):
 
     # Determine user-facing reply text based on pipeline status
     if is_emergency:
+        session.completed = True
+        if result_status == "FOLLOWUP_REQUIRED":
+            result_status = "FINAL"
         reply = (
             "CRITICAL EMERGENCY WARNING: The reported symptoms may indicate an acute or life-threatening medical emergency. "
             "Please call emergency services (999) or proceed immediately to the nearest hospital emergency department. Do not wait for an online consultation."
         )
-    elif result_status == "FINAL":
-        reply = raw_result.get("final_answer", "")
+    elif result_status in {"FINAL", "FALLBACK"}:
+        reply = raw_result.get("final_answer") or LLM_REFUSAL_FALLBACK_MESSAGE
     elif result_status == "FOLLOWUP_REQUIRED":
         reply = raw_result.get(
             "followup_question",
@@ -257,14 +407,14 @@ def ask_medical_question(request: ChatRequest):
         )
     elif result_status == "UNKNOWN":
         reply = (
-            "I could not find enough verified information in our medical knowledge base to adequately evaluate this query. "
-            "Because your health is important, please schedule a consultation with a qualified healthcare professional on MeetDoc."
+            "Unusual or complex symptom combination — please consult an Internal Medicine specialist or "
+            "General Physician on MeetDoc for personalized evaluation (or seek Emergency Care if severe)."
         )
     else:
         reply = raw_result.get("final_answer") or raw_result.get("reason") or "Triage complete."
 
     candidates = None
-    if "candidate_diseases" in raw_result and raw_result["candidate_diseases"]:
+    if not is_low_conf_followup and "candidate_diseases" in raw_result and raw_result["candidate_diseases"]:
         candidates = [
             {"disease": d.get("disease", ""), "ranking_score": d.get("ranking_score")}
             for d in raw_result["candidate_diseases"]
@@ -276,14 +426,140 @@ def ask_medical_question(request: ChatRequest):
         reply=reply,
         followup_question=raw_result.get("followup_question"),
         followup_count=raw_result.get("followup_count", session.followup_count),
-        max_followups=raw_result.get("max_followups", 5),
+        max_followups=raw_result.get("max_followups", 4),
         disease=best_disease,
         recommended_specialty=recommended_specialty,
         recommended_specialist=recommended_specialist,
-        confidence=raw_result.get("confidence"),
+        confidence=confidence,
         citation=citation,
         is_emergency=is_emergency,
         candidate_diseases=candidates,
+        specialist_reason=specialist_reason,
+        knowledge_source=raw_result.get("knowledge_source"),
+        present_symptoms=present_symptoms,
+        ruled_out_symptoms=ruled_out_symptoms,
+    )
+
+
+@app.post("/draft-soap", response_model=DraftSoapResponse)
+@app.post("/api/draft-soap", response_model=DraftSoapResponse)
+def draft_soap_notes(request: DraftSoapRequest, http_request: Request):
+    """Generate structured SOAP clinical notes & bilingual patient advice from consultation context."""
+    enforce_rate_limit(http_request)
+    try:
+        result = generate_soap_draft(
+            patient_name=request.patient_name,
+            chief_complaint=request.chief_complaint,
+            chat_transcript=request.chat_transcript,
+            current_notes=request.current_notes,
+            shared_records=request.shared_records,
+            llm_json_fn=ask_ai_json,
+            provider_fn=resolve_llm_provider,
+        )
+    except ValueError as ve:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(ve))
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Unable to generate SOAP draft right now: {exc}",
+        )
+    return DraftSoapResponse(**result)
+
+
+@app.post("/interpret-record", response_model=InterpretRecordResponse)
+@app.post("/api/interpret-record", response_model=InterpretRecordResponse)
+def interpret_medical_record(request: InterpretRecordRequest, http_request: Request):
+    """Analyze a patient's uploaded PDF/image lab report or clinical record in English and Bangla."""
+    enforce_rate_limit(http_request)
+
+    if not request.file_base64 and not request.text_excerpt:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Provide either file_base64 or text_excerpt to analyze this record.",
+        )
+
+    try:
+        result = interpret_medical_document(
+            title=request.title,
+            record_type=request.record_type,
+            file_name=request.file_name,
+            file_base64=request.file_base64,
+            mime_type=request.mime_type,
+            text_excerpt=request.text_excerpt,
+            doc_analyze_fn=analyze_medical_document,
+            provider_fn=resolve_llm_provider,
+        )
+    except ValueError as ve:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(ve))
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Unable to analyze medical document right now: {exc}",
+        )
+    return InterpretRecordResponse(**result)
+
+
+@app.post("/transcribe", response_model=TranscribeAudioResponse)
+@app.post("/api/transcribe", response_model=TranscribeAudioResponse)
+def transcribe_audio_endpoint(request: TranscribeAudioRequest, http_request: Request):
+    """Wispr-Flow-style Groq Whisper speech-to-text endpoint for English, Bangla, and Banglish."""
+    enforce_rate_limit(http_request)
+    try:
+        result = transcribe_voice_audio(
+            audio_base64=request.audio_base64,
+            mime_type=request.mime_type,
+            language=request.language,
+            mode=request.mode,
+        )
+    except ValueError as ve:
+        msg = str(ve)
+        status_code = (
+            status.HTTP_503_SERVICE_UNAVAILABLE if "not configured" in msg.lower() else status.HTTP_400_BAD_REQUEST
+        )
+        raise HTTPException(status_code=status_code, detail=msg)
+    except Exception as exc:
+        err_text = str(exc)
+        if "429" in err_text or "rate limit" in err_text.lower():
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Whisper free-tier rate limit reached. Falling back to device speech recognition.",
+            )
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"Unable to transcribe voice audio right now: {exc}",
+        )
+    return TranscribeAudioResponse(**result)
+
+
+@app.post("/voice-command", response_model=VoiceCommandResponse)
+@app.post("/api/voice-command", response_model=VoiceCommandResponse)
+def parse_voice_command_endpoint(request: VoiceCommandRequest, http_request: Request):
+    """Role-aware bilingual AI fallback router converting natural-language voice transcripts into safe app actions."""
+    enforce_rate_limit(http_request)
+    clean_transcript = request.transcript.strip()
+    if not clean_transcript:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Voice transcript cannot be empty.",
+        )
+
+    llm_fn = ask_ai_json if (is_anthropic_configured() or is_groq_configured()) else None
+    result = resolve_voice_command(
+        transcript=clean_transcript,
+        role=request.role,
+        language=request.language,
+        current_route=request.current_route,
+        llm_json_fn=llm_fn,
+    )
+    return VoiceCommandResponse(
+        action=result["action"],
+        target=result.get("target"),
+        params=VoiceCommandParams(**(result.get("params") or {})),
+        confidence=result.get("confidence", "medium"),
+        reply_en=result["reply_en"],
+        reply_bn=result["reply_bn"],
+        requires_confirmation=bool(result.get("requires_confirmation", False)),
+        source=result.get("source", "ai"),
     )
 
 

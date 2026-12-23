@@ -6,11 +6,37 @@ on:
     branches:
       - main
       - najmus-**
+      - Mahin-**
   pull_request:
     branches:
       - main
 
 jobs:
+  payments-ci:
+    name: Payments Tests
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: payments
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: payments/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run payment gateway & webhook tests
+        run: npm test
+
   web-ci:
     name: Web Tests and Build
     runs-on: ubuntu-latest

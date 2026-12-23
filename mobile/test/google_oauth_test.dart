@@ -156,4 +156,101 @@ void main() {
       expect(find.byType(PatientShell), findsOneWidget);
     },
   );
+
+  testWidgets(
+    'Doctor registration fields keep prefix icons clear of editable text without overlap',
+    (WidgetTester tester) async {
+      final state = _OAuthTestAppState();
+
+      await tester.pumpWidget(
+        AppStateProvider(
+          notifier: state,
+          child: const MaterialApp(home: LoginScreen()),
+        ),
+      );
+
+      await tester.tap(find.text('New here? Create account'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Doctor'));
+      await tester.pumpAndSettle();
+
+      final bmdcField = find.widgetWithText(TextField, 'BMDC License ID (e.g. A-58210)');
+      expect(bmdcField, findsOneWidget);
+
+      await tester.ensureVisible(bmdcField);
+      await tester.pumpAndSettle();
+
+      final bmdcIcon = find.descendant(
+        of: bmdcField,
+        matching: find.byIcon(Icons.verified_user_outlined),
+      );
+      final bmdcEditable = find.descendant(
+        of: bmdcField,
+        matching: find.byType(EditableText),
+      );
+
+      expect(bmdcIcon, findsOneWidget);
+      expect(bmdcEditable, findsOneWidget);
+
+      final iconRect = tester.getRect(bmdcIcon);
+      final editableRect = tester.getRect(bmdcEditable);
+
+      expect(iconRect.right, lessThanOrEqualTo(editableRect.left));
+    },
+  );
+
+  testWidgets(
+    'Doctor registration specialty dropdown displays all 20 scrollable specialties',
+    (WidgetTester tester) async {
+      final state = _OAuthTestAppState();
+
+      await tester.pumpWidget(
+        AppStateProvider(
+          notifier: state,
+          child: const MaterialApp(home: LoginScreen()),
+        ),
+      );
+
+      await tester.tap(find.text('New here? Create account'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Doctor'));
+      await tester.pumpAndSettle();
+
+      final pickerField = find.byKey(const Key('doctor_specialty_picker'));
+      expect(pickerField, findsOneWidget);
+
+      await tester.ensureVisible(pickerField);
+      await tester.pumpAndSettle();
+
+      await tester.tap(pickerField);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Select Medical Specialty (20)'), findsOneWidget);
+      expect(
+        find.text('Showing 20 of 20 specialties (scroll to view all)'),
+        findsOneWidget,
+      );
+
+      final listFinder = find.byType(ListView);
+      expect(listFinder, findsOneWidget);
+      final listView = tester.widget<ListView>(listFinder);
+      expect(listView.childrenDelegate.estimatedChildCount, 39); // 20 items + 19 dividers
+
+      final radiologyItem = find.text('Radiology');
+      await tester.scrollUntilVisible(
+        radiologyItem,
+        240,
+        scrollable: find.byType(Scrollable).last,
+      );
+      await tester.pumpAndSettle();
+      expect(radiologyItem, findsOneWidget);
+
+      await tester.tap(radiologyItem);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Radiology'), findsOneWidget);
+    },
+  );
 }

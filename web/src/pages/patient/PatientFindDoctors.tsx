@@ -14,55 +14,26 @@ import { BookingPaymentModal } from '../../components/common/BookingPaymentModal
 import { SlotPicker7Day } from '../../components/common/SlotPicker7Day'
 import { useLanguage } from '../../context/useLanguage'
 import { useApp } from '../../context/AppContext'
+import { matchDoctorSpecialty, resolveSpecialtyOptions } from '../../constants/specialties'
 import type { Doctor } from '../../types/doctor'
-
-const matchDoctorSpecialty = (doctorSpec: string, filterVal: string): boolean => {
-  if (!filterVal || filterVal === 'all') return true
-  const docLower = doctorSpec.toLowerCase().trim()
-  const filterLower = filterVal.toLowerCase().trim()
-
-  // Exact or substring match
-  if (docLower.includes(filterLower) || filterLower.includes(docLower)) return true
-
-  // Medical root stems mapping (specialist title <-> department)
-  const rootPairs: [string, string][] = [
-    ['cardiolog', 'cardiology'],
-    ['dermatolog', 'dermatology'],
-    ['neurolog', 'neurology'],
-    ['pediatric', 'pediatrics'],
-    ['psychiatr', 'mental health'],
-    ['psycholog', 'mental health'],
-    ['gynecolog', 'women'],
-    ['obstetric', 'women'],
-    ['urgent care', 'urgent care'],
-    ['infectious', 'infections'],
-    ['family medicine', 'family medicine'],
-    ['primary care', 'primary care'],
-    ['general physician', 'family medicine'],
-    ['gastroenterol', 'gastroenterology'],
-    ['pulmonolog', 'pulmonology'],
-    ['ophthalmolog', 'ophthalmology'],
-    ['endocrinolog', 'endocrinology'],
-    ['nephrolog', 'nephrology'],
-    ['urolog', 'urology'],
-  ]
-
-  for (const [stem, target] of rootPairs) {
-    if (filterLower.includes(stem)) {
-      return docLower.includes(stem) || docLower.includes(target)
-    }
-  }
-
-  return false
-}
 
 export const PatientFindDoctors = () => {
   const { language } = useLanguage()
-  const { doctors, appointments, blackoutDates } = useApp()
+  const { doctors, specialties, appointments, blackoutDates } = useApp()
+  const specialtyOptions = useMemo(() => resolveSpecialtyOptions(specialties), [specialties])
   const [searchParams, setSearchParams] = useSearchParams()
 
-  // State filters (synchronize with ?specialty= query param if present)
-  const [searchTerm, setSearchTerm] = useState('')
+  // State filters (synchronize with ?specialty= and ?q= query params if present)
+  const searchTerm = searchParams.get('q') || ''
+  const setSearchTerm = (val: string) => {
+    const newParams = new URLSearchParams(searchParams)
+    if (val) {
+      newParams.set('q', val)
+    } else {
+      newParams.delete('q')
+    }
+    setSearchParams(newParams, { replace: true })
+  }
   const selectedSpecialty = searchParams.get('specialty') || 'all'
   const [selectedFeeMax, setSelectedFeeMax] = useState<number>(2000)
   const [selectedMinRating, setSelectedMinRating] = useState<number>(4.0)
@@ -211,8 +182,8 @@ export const PatientFindDoctors = () => {
       <div className="dashboard-card" style={{ marginBottom: '1.5rem' }}>
         <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
           {/* Top row: search & date */}
-          <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
-            <div className="input-with-icon" style={{ flex: 1, minWidth: '260px' }}>
+          <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center' }}>
+            <div className="input-with-icon" style={{ flex: '1 1 220px', minWidth: 0 }}>
               <SearchIcon size={18} className="input-icon" />
               <input
                 type="text"
@@ -254,7 +225,7 @@ export const PatientFindDoctors = () => {
           <div
             style={{
               display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 175px), 1fr))',
               gap: '12px',
               alignItems: 'center',
               paddingTop: '0.75rem',
@@ -273,21 +244,17 @@ export const PatientFindDoctors = () => {
                 style={{ padding: '6px 10px', fontSize: '0.85rem', marginTop: '4px' }}
               >
                 <option value="all">{language === 'bn' ? 'সকল বিভাগ' : 'All Specialties'}</option>
-                {/* Dynamically display recommended specialist option if not listed in static departments */}
                 {selectedSpecialty !== 'all' &&
-                  !['family medicine', 'pediatrics', 'dermatology', 'mental health', 'cardiology', 'women', 'urgent care', 'neurology'].some(
-                    (s) => s === selectedSpecialty.toLowerCase()
+                  !specialtyOptions.some(
+                    (s) => s.name.toLowerCase() === selectedSpecialty.toLowerCase()
                   ) && (
                     <option value={selectedSpecialty}>{selectedSpecialty}</option>
                   )}
-                <option value="family medicine">Family Medicine & Primary Care</option>
-                <option value="pediatrics">Pediatrics (Child Health)</option>
-                <option value="dermatology">Dermatology & Skin Care</option>
-                <option value="mental health">Mental Health & Therapy</option>
-                <option value="cardiology">Cardiology & Heart Health</option>
-                <option value="women">Women’s Health & OB-GYN</option>
-                <option value="urgent care">Urgent Care & Infections</option>
-                <option value="neurology">Neurology</option>
+                {specialtyOptions.map((s) => (
+                  <option key={s.id} value={s.name}>
+                    {language === 'bn' ? s.nameBn : s.name}
+                  </option>
+                ))}
               </select>
             </div>
 
@@ -498,24 +465,23 @@ export const PatientFindDoctors = () => {
                   )}
                 </div>
 
-                {/* Card Actions */}
-                <div style={{ display: 'flex', gap: '8px', marginTop: '12px', paddingTop: '10px', borderTop: '1px solid var(--color-border)' }}>
+                <div style={{ display: 'flex', gap: '8px', marginTop: '10px', paddingTop: '10px', borderTop: '1px solid var(--color-border)' }}>
                   <Link
                     to={`/patient/find-doctors/${doc.id}`}
-                    className="btn btn-secondary"
-                    style={{ flex: 1, justifyContent: 'center', fontSize: '0.82rem', padding: '8px' }}
+                    className="btn btn-secondary btn-sm"
+                    style={{ flex: 1, justifyContent: 'center' }}
                   >
-                    {language === 'bn' ? 'প্রোফাইল দেখুন' : 'View Profile'}
+                    {language === 'bn' ? 'প্রোফাইল' : 'Profile'}
                   </Link>
                   <button
                     type="button"
-                    className="btn btn-primary"
+                    className="btn btn-primary btn-sm"
                     disabled={isFullyBooked}
                     onClick={() => handleOpenBooking(doc)}
-                    style={{ flex: 1, justifyContent: 'center', fontSize: '0.82rem', padding: '8px', gap: '6px' }}
+                    style={{ flex: 1, justifyContent: 'center' }}
                   >
                     <VideoIcon size={14} />
-                    <span>{isFullyBooked ? 'Full' : language === 'bn' ? 'স্লট বুক করুন' : 'Book'}</span>
+                    <span>{isFullyBooked ? 'Full' : language === 'bn' ? 'বুক করুন' : 'Book'}</span>
                   </button>
                 </div>
               </div>
@@ -524,15 +490,10 @@ export const PatientFindDoctors = () => {
         </div>
       ) : (
         <div className="empty-state-box">
-          <SearchIcon size={44} className="empty-state-icon" />
-          <h3 style={{ fontSize: '1.15rem', color: 'var(--color-text-title)' }}>
-            {language === 'bn' ? 'কোনো ডাক্তার পাওয়া যায়নি' : 'No doctors match your filter selection'}
+          <SearchIcon size={36} className="empty-state-icon" />
+          <h3 style={{ fontSize: '1.05rem', color: 'var(--color-text-title)' }}>
+            {language === 'bn' ? 'কোনো ডাক্তার পাওয়া যায়নি' : 'No doctors match filters'}
           </h3>
-          <p style={{ fontSize: '0.85rem' }}>
-            {language === 'bn'
-              ? 'অনুগ্রহ করে সার্চ বা ফি রেঞ্জের ফিল্টার পরিবর্তন করে পুনরায় চেষ্টা করুন।'
-              : 'Try broadening your search keyword, adjusting the fee slider, or clearing the specialty filter.'}
-          </p>
         </div>
       )}
 

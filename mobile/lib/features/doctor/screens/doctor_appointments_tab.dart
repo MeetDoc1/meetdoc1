@@ -4,8 +4,10 @@ import '../../../state/app_state.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/localization/app_translations.dart';
 import '../../../shared/widgets/doctor_consultation_launcher.dart';
+import '../../../shared/widgets/patient_records_sheet.dart';
 import '../../../shared/widgets/status_badge.dart';
 import '../../../utils/appointment_filters.dart';
+import '../../../utils/display_id.dart';
 
 class DoctorAppointmentsTab extends StatefulWidget {
   final AppState state;
@@ -293,10 +295,12 @@ class _DoctorAppointmentsTabState extends State<DoctorAppointmentsTab> {
     final lang = widget.state.language;
     final doctorId = widget.state.currentDoctor.id;
 
+    final clinicNow = widget.state.clinicNow;
     final docAppointments = filterDoctorAppointments(
       widget.state.appointments,
       doctorId,
       statusFilter: _selectedStatusFilter,
+      clinicNowUtc: clinicNow,
     );
 
     return Column(
@@ -356,8 +360,12 @@ class _DoctorAppointmentsTabState extends State<DoctorAppointmentsTab> {
                   separatorBuilder: (_, _) => const SizedBox(height: 10),
                   itemBuilder: (context, idx) {
                     final apt = docAppointments[idx];
+                    final displayStatus = effectiveAppointmentStatus(
+                      apt,
+                      clinicNow,
+                    );
                     final isSelected = _selectedAppointmentIds.contains(apt.id);
-                    final isDelayEligible = isDelayEligibleStatus(apt.status);
+                    final isDelayEligible = isDelayEligibleStatus(displayStatus);
 
                     return Container(
                       padding: const EdgeInsets.all(12),
@@ -395,7 +403,7 @@ class _DoctorAppointmentsTabState extends State<DoctorAppointmentsTab> {
                                       MainAxisAlignment.spaceBetween,
                                   children: [
                                     Text(
-                                      apt.id,
+                                      formatDisplayId(apt.customId, rawId: apt.id),
                                       style: const TextStyle(
                                         fontWeight: FontWeight.bold,
                                         fontSize: 13,
@@ -403,7 +411,7 @@ class _DoctorAppointmentsTabState extends State<DoctorAppointmentsTab> {
                                       ),
                                     ),
                                     StatusBadge(
-                                      status: apt.status,
+                                      status: displayStatus,
                                       language: lang,
                                     ),
                                   ],
@@ -437,7 +445,7 @@ class _DoctorAppointmentsTabState extends State<DoctorAppointmentsTab> {
                               ],
                             ),
                           ),
-                          if (apt.status == 'COMPLETED')
+                          if (displayStatus == 'COMPLETED')
                             IconButton(
                               tooltip: 'View Consultation Summary',
                               icon: const Icon(
@@ -450,29 +458,100 @@ class _DoctorAppointmentsTabState extends State<DoctorAppointmentsTab> {
                                 lang,
                               ),
                             )
+                          else if (displayStatus == 'CANCELLED' ||
+                              displayStatus == 'NO_SHOW')
+                            IconButton(
+                              tooltip: 'View Past Medical Records',
+                              icon: const Icon(
+                                Icons.folder_shared_outlined,
+                                color: AppColors.primary,
+                                size: 20,
+                              ),
+                              onPressed: () => showPatientRecordsSheet(
+                                context,
+                                widget.state,
+                                patientId: apt.patientId,
+                                patientName: lang == 'bn'
+                                    ? apt.patientNameBn
+                                    : apt.patientName,
+                              ),
+                            )
                           else
                             Builder(
                               builder: (context) {
                                 final canStart = widget.state.canDoctorJoinCall(
                                   apt,
                                 );
-                                return IconButton(
-                                  tooltip: canStart
-                                      ? 'Start / Join Consultation'
-                                      : 'Available 10m before scheduled slot',
-                                  icon: Icon(
-                                    Icons.video_call_rounded,
-                                    color: canStart
-                                        ? AppColors.primary
-                                        : AppColors.lightTextMuted,
-                                  ),
-                                  onPressed: canStart
-                                      ? () => launchDoctorConsultation(
-                                          context,
-                                          widget.state,
-                                          apt,
-                                        )
-                                      : null,
+                                return Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    IconButton(
+                                      tooltip: 'View Past Medical Records',
+                                      icon: const Icon(
+                                        Icons.folder_shared_outlined,
+                                        color: AppColors.primary,
+                                        size: 20,
+                                      ),
+                                      onPressed: () => showPatientRecordsSheet(
+                                        context,
+                                        widget.state,
+                                        patientId: apt.patientId,
+                                        patientName: lang == 'bn'
+                                            ? apt.patientNameBn
+                                            : apt.patientName,
+                                      ),
+                                    ),
+                                    OutlinedButton(
+                                      style: OutlinedButton.styleFrom(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 8,
+                                          vertical: 4,
+                                        ),
+                                        minimumSize: const Size(0, 32),
+                                        tapTargetSize:
+                                            MaterialTapTargetSize.shrinkWrap,
+                                      ),
+                                      onPressed: canStart
+                                          ? () => launchDoctorConsultation(
+                                              context,
+                                              widget.state,
+                                              apt,
+                                            )
+                                          : null,
+                                      child: Text(
+                                        apt.callClosed
+                                            ? (lang == 'bn'
+                                                  ? 'কল শেষ'
+                                                  : 'Call Ended')
+                                            : canStart
+                                            ? (lang == 'bn'
+                                                  ? 'কল শুরু'
+                                                  : 'Start Call')
+                                            : 'Starts ${apt.time}',
+                                        style: const TextStyle(fontSize: 11),
+                                      ),
+                                    ),
+                                    IconButton(
+                                      tooltip: canStart
+                                          ? 'Start / Join Consultation'
+                                          : apt.callClosed
+                                          ? 'Call ended after both exited'
+                                          : 'Starts at ${apt.time}',
+                                      icon: Icon(
+                                        Icons.video_call_rounded,
+                                        color: canStart
+                                            ? AppColors.primary
+                                            : AppColors.lightTextMuted,
+                                      ),
+                                      onPressed: canStart
+                                          ? () => launchDoctorConsultation(
+                                              context,
+                                              widget.state,
+                                              apt,
+                                            )
+                                          : null,
+                                    ),
+                                  ],
                                 );
                               },
                             ),

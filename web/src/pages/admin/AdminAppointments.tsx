@@ -5,31 +5,47 @@ import {
 } from '../../components/Icons'
 import { StatusBadge } from '../../components/common/StatusBadge'
 import { useApp } from '../../context/AppContext'
+import { formatDisplayId } from '../../utils/displayId'
+import { withEffectiveAppointmentStatus } from '../../utils/callEligibility'
+import { matchDoctorSpecialty, resolveSpecialtyOptions } from '../../constants/specialties'
 import type { Appointment } from '../../types/models'
 
 export const AdminAppointments = () => {
-  const { appointments, doctors } = useApp()
+  const { appointments, doctors, specialties } = useApp()
+  const specialtyOptions = useMemo(() => resolveSpecialtyOptions(specialties), [specialties])
 
   const [searchTerm, setSearchTerm] = useState('')
   const [selectedStatus, setSelectedStatus] = useState<string>('all')
   const [selectedDoctorId, setSelectedDoctorId] = useState<string>('all')
+  const [selectedSpecialty, setSelectedSpecialty] = useState<string>('all')
   const [selectedAppointment, setSelectedAppointment] = useState<Appointment | null>(null)
 
+  const effectiveAppointments = useMemo(
+    () => appointments.map((apt) => withEffectiveAppointmentStatus(apt)),
+    [appointments]
+  )
+
   const filtered = useMemo(() => {
-    return appointments.filter((apt) => {
+    return effectiveAppointments.filter((apt) => {
       if (selectedStatus !== 'all' && apt.status !== selectedStatus) return false
       if (selectedDoctorId !== 'all' && apt.doctorId !== selectedDoctorId) return false
+      if (selectedSpecialty !== 'all' && !matchDoctorSpecialty(apt.doctorSpecialty, selectedSpecialty)) return false
 
       if (searchTerm.trim()) {
         const q = searchTerm.toLowerCase()
         const matchesPat = apt.patientName.toLowerCase().includes(q)
         const matchesDoc = apt.doctorName.toLowerCase().includes(q)
-        const matchesId = apt.id.toLowerCase().includes(q)
-        if (!matchesPat && !matchesDoc && !matchesId) return false
+        const matchesSpec =
+          apt.doctorSpecialty.toLowerCase().includes(q) ||
+          apt.doctorSpecialtyBn.toLowerCase().includes(q)
+        const matchesId =
+          apt.id.toLowerCase().includes(q) ||
+          (apt.customId || '').toLowerCase().includes(q)
+        if (!matchesPat && !matchesDoc && !matchesSpec && !matchesId) return false
       }
       return true
     })
-  }, [appointments, selectedStatus, selectedDoctorId, searchTerm])
+  }, [effectiveAppointments, selectedStatus, selectedDoctorId, selectedSpecialty, searchTerm])
 
   return (
     <div>
@@ -51,7 +67,7 @@ export const AdminAppointments = () => {
             <input
               type="text"
               className="search-input"
-              placeholder="Search by ID, patient name, or doctor..."
+              placeholder="Search by ID, patient, doctor, or specialty..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
             />
@@ -66,6 +82,7 @@ export const AdminAppointments = () => {
           >
             <option value="all">All Statuses</option>
             <option value="UPCOMING">Upcoming</option>
+            <option value="IN_PROGRESS">In Progress</option>
             <option value="COMPLETED">Completed</option>
             <option value="CANCELLED">Cancelled</option>
             <option value="RESCHEDULED">Rescheduled</option>
@@ -83,6 +100,22 @@ export const AdminAppointments = () => {
             {doctors.map((d) => (
               <option key={d.id} value={d.id}>
                 {d.name}
+              </option>
+            ))}
+          </select>
+
+          {/* Specialty Filter (from Supabase) */}
+          <select
+            className="form-input"
+            value={selectedSpecialty}
+            onChange={(e) => setSelectedSpecialty(e.target.value)}
+            style={{ width: '220px' }}
+            aria-label="Filter appointments by specialty"
+          >
+            <option value="all">All Specialties</option>
+            {specialtyOptions.map((s) => (
+              <option key={s.id} value={s.name}>
+                {s.name}
               </option>
             ))}
           </select>
@@ -109,7 +142,7 @@ export const AdminAppointments = () => {
             <tbody>
               {filtered.map((apt) => (
                 <tr key={apt.id}>
-                  <td><strong>{apt.id}</strong></td>
+                  <td><strong>{formatDisplayId(apt.customId, apt.id, 'Appointment')}</strong></td>
                   <td>
                     <div>
                       <strong>{apt.patientName}</strong>
@@ -162,7 +195,9 @@ export const AdminAppointments = () => {
         <div className="modal-overlay" onClick={() => setSelectedAppointment(null)}>
           <div className="modal-dialog" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
-              <h3 className="modal-title">Admin Audit — {selectedAppointment.id}</h3>
+              <h3 className="modal-title">
+                Admin Audit — {formatDisplayId(selectedAppointment.customId, selectedAppointment.id, 'Appointment')}
+              </h3>
               <button
                 type="button"
                 className="btn btn-ghost"
@@ -184,14 +219,12 @@ export const AdminAppointments = () => {
               </div>
 
               <div
+                className="responsive-modal-grid"
                 style={{
                   backgroundColor: 'var(--color-bg-card-alt)',
                   padding: '12px',
                   borderRadius: '8px',
                   fontSize: '0.85rem',
-                  display: 'grid',
-                  gridTemplateColumns: '1fr 1fr',
-                  gap: '8px',
                 }}
               >
                 <div>Date & Time: <strong>{selectedAppointment.date} {selectedAppointment.time}</strong></div>

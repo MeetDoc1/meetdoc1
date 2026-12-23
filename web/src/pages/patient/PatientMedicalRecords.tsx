@@ -1,4 +1,4 @@
-import { useState, useRef } from 'react'
+import { useState, useRef, useEffect } from 'react'
 import {
   FileTextIcon,
   DownloadIcon,
@@ -10,8 +10,27 @@ import {
 } from '../../components/Icons'
 import { useLanguage } from '../../context/useLanguage'
 import { useApp } from '../../context/AppContext'
+import { interpretMedicalRecordWithAi } from '../../lib/aiClient'
 import type { MedicalRecordItem } from '../../types/models'
 import type { DbMedicalRecordType } from '../../types/database'
+
+function blobToBase64(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onloadend = () => resolve(String(reader.result || ''))
+    reader.onerror = () => reject(new Error('Failed to read file bytes for AI analysis.'))
+    reader.readAsDataURL(blob)
+  })
+}
+
+function inferMimeType(fileName: string, blobType?: string): string {
+  if (blobType && blobType !== 'application/octet-stream') return blobType
+  const lower = fileName.toLowerCase()
+  if (lower.endsWith('.pdf')) return 'application/pdf'
+  if (lower.endsWith('.png')) return 'image/png'
+  if (lower.endsWith('.webp')) return 'image/webp'
+  return 'image/jpeg'
+}
 
 export const PatientMedicalRecords = () => {
   const { language } = useLanguage()
@@ -22,7 +41,12 @@ export const PatientMedicalRecords = () => {
     uploadMedicalRecord,
     deleteMedicalRecord,
     getMedicalRecordDownloadUrl,
+    syncPatientsFromSupabase,
   } = useApp()
+
+  useEffect(() => {
+    void syncPatientsFromSupabase?.()
+  }, [syncPatientsFromSupabase])
 
   const [selectedRecordId, setSelectedRecordId] = useState<string | null>(null)
   const [showUploadModal, setShowUploadModal] = useState(false)
@@ -35,11 +59,18 @@ export const PatientMedicalRecords = () => {
   const [uploadSuccess, setUploadSuccess] = useState(false)
   const [actionError, setActionError] = useState<string | null>(null)
   const [downloadingId, setDownloadingId] = useState<string | null>(null)
+  const [analyzingId, setAnalyzingId] = useState<string | null>(null)
+  const [aiInterpretations, setAiInterpretations] = useState<
+    Record<string, NonNullable<MedicalRecordItem['interpretation']>>
+  >({})
 
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   const selectedRecord: MedicalRecordItem | null =
     medicalRecords.find((r) => r.id === selectedRecordId) || medicalRecords[0] || null
+  const activeInterpretation = selectedRecord
+    ? selectedRecord.interpretation || aiInterpretations[selectedRecord.id] || null
+    : null
 
   const handleUploadSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -100,45 +131,147 @@ export const PatientMedicalRecords = () => {
     }
   }
 
+  const handleAnalyzeWithAi = async (rec: MedicalRecordItem) => {
+    setActionError(null)
+    setAnalyzingId(rec.id)
+    try {
+      let fileBase64: string | undefined
+      let mimeType: string | undefined
+
+      if (rec.fileUrl) {
+        const signedUrl = await getMedicalRecordDownloadUrl(rec.fileUrl)
+        const fileResp = await fetch(signedUrl)
+        if (!fileResp.ok) {
+          throw new Error(`Unable to fetch document bytes (HTTP ${fileResp.status}).`)
+        }
+        const blob = await fileResp.blob()
+        fileBase64 = await blobToBase64(blob)
+        mimeType = inferMimeType(rec.fileName, blob.type)
+      }
+
+      const result = await interpretMedicalRecordWithAi({
+        title: rec.title,
+        record_type: rec.type,
+        file_name: rec.fileName,
+        file_base64: fileBase64,
+        mime_type: mimeType,
+        text_excerpt: fileBase64
+          ? undefined
+          : `${rec.title} (${rec.type}) on ${rec.date} reviewed by ${rec.doctorName}.`,
+      })
+
+      setAiInterpretations((prev) => ({
+        ...prev,
+        [rec.id]: {
+          summary: result.summary,
+          summaryBn: result.summary_bn,
+          findings: result.findings,
+          findingsBn: result.findings_bn,
+          medicines: [],
+        },
+      }))
+    } catch (err) {
+      setActionError(
+        err instanceof Error
+          ? err.message
+          : 'Unable to analyze record. Ensure backend and ANTHROPIC_API_KEY are configured.'
+      )
+    } finally {
+      setAnalyzingId(null)
+    }
+  }
+
   return (
     <div>
-      <div
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          flexWrap: 'wrap',
-          gap: '12px',
-          marginBottom: '1.5rem',
-        }}
-      >
-        <div>
-          <h2 style={{ fontSize: '1.4rem', fontWeight: 700, margin: 0, color: 'var(--color-text-title)' }}>
-            {language === 'bn'
-              ? 'ডিজিটাল মেডিকেল রেকর্ড ও প্রেসক্রিপশন ভিউয়ার'
-              : 'Medical Records & Prescription Vault'}
-          </h2>
-          <span style={{ fontSize: '0.85rem', color: 'var(--color-text-muted)' }}>
-            {language === 'bn'
-              ? 'আপনার সকল ই-প্রেসক্রিপশন ও ডায়াগনস্টিক রিপোর্ট প্রাইভেট সুপাবেজ স্টোরেজে সুরক্ষিত।'
-              : 'Private RLS-protected Supabase Storage vault (medical_vault). Files are accessed only via signed URLs.'}
-          </span>
-        </div>
+      <div className="portal-page-header">
+        <h2 className="portal-page-title">
+          {language === 'bn' ? 'মেডিকেল রেকর্ড ও প্রেসক্রিপশন' : 'Medical Records'}
+        </h2>
 
         <button
           type="button"
-          className="btn btn-primary"
+          className="btn btn-primary btn-sm"
           disabled={!currentPatient}
           onClick={() => {
             setUploadError(null)
             setShowUploadModal(true)
           }}
-          style={{ gap: '6px' }}
         >
-          <PlusIcon size={16} />
-          <span>{language === 'bn' ? 'নথি আপলোড করুন' : 'Upload Medical Document'}</span>
+          <PlusIcon size={15} />
+          <span>{language === 'bn' ? 'নথি আপলোড' : 'Upload Document'}</span>
         </button>
       </div>
+
+      {currentPatient && (
+        <div
+          className="dashboard-card"
+          style={{
+            marginBottom: '1.1rem',
+            padding: '1rem 1.2rem',
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 240px), 1fr))',
+            gap: '1rem',
+          }}
+        >
+          <div>
+            <div style={{ fontSize: '0.76rem', fontWeight: 700, color: 'var(--color-text-muted)', textTransform: 'uppercase', marginBottom: '6px' }}>
+              {language === 'bn' ? 'অ্যালার্জি (Allergies)' : 'Known Allergies'}
+            </div>
+            {(currentPatient.allergies ?? []).length === 0 ? (
+              <span style={{ fontSize: '0.84rem', color: 'var(--color-text-muted)' }}>
+                {language === 'bn' ? 'কোনো অ্যালার্জি নেই' : 'None recorded'}
+              </span>
+            ) : (
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                {(currentPatient.allergies ?? []).map((item) => (
+                  <span
+                    key={item}
+                    style={{
+                      padding: '4px 10px',
+                      borderRadius: '9999px',
+                      backgroundColor: '#fee2e2',
+                      color: '#991b1b',
+                      fontSize: '0.8rem',
+                      fontWeight: 600,
+                    }}
+                  >
+                    ⚠️ {item}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div>
+            <div style={{ fontSize: '0.76rem', fontWeight: 700, color: 'var(--color-text-muted)', textTransform: 'uppercase', marginBottom: '6px' }}>
+              {language === 'bn' ? 'দীর্ঘমেয়াদী রোগ (Chronic Conditions)' : 'Chronic Conditions'}
+            </div>
+            {(currentPatient.chronicConditions ?? []).length === 0 ? (
+              <span style={{ fontSize: '0.84rem', color: 'var(--color-text-muted)' }}>
+                {language === 'bn' ? 'কোনো দীর্ঘমেয়াদী রোগ নেই' : 'None recorded'}
+              </span>
+            ) : (
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                {(currentPatient.chronicConditions ?? []).map((cond) => (
+                  <span
+                    key={cond}
+                    style={{
+                      padding: '4px 10px',
+                      borderRadius: '9999px',
+                      backgroundColor: '#fef3c7',
+                      color: '#92400e',
+                      fontSize: '0.8rem',
+                      fontWeight: 600,
+                    }}
+                  >
+                    {cond}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       {actionError && (
         <div
@@ -162,11 +295,11 @@ export const PatientMedicalRecords = () => {
           Loading medical records from Supabase...
         </div>
       ) : medicalRecords.length === 0 ? (
-        <div className="dashboard-card empty-state-box" style={{ padding: '2.5rem' }}>
-          <FileTextIcon size={40} className="empty-state-icon" />
+        <div className="dashboard-card empty-state-box" style={{ padding: '2rem' }}>
+          <FileTextIcon size={36} className="empty-state-icon" />
           <h3>No Medical Records Yet</h3>
-          <p style={{ color: 'var(--color-text-muted)' }}>
-            Upload lab reports, imaging scans, or outside prescriptions—or complete a consultation to receive an e-prescription.
+          <p style={{ color: 'var(--color-text-muted)', fontSize: '0.85rem' }}>
+            Upload lab reports or complete a consultation to receive e-prescriptions.
           </p>
         </div>
       ) : (
@@ -313,7 +446,26 @@ export const PatientMedicalRecords = () => {
                     </div>
                   </div>
 
-                  <div style={{ display: 'flex', gap: '8px' }}>
+                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      disabled={analyzingId === selectedRecord.id}
+                      onClick={() => void handleAnalyzeWithAi(selectedRecord)}
+                      style={{ gap: '6px', fontSize: '0.85rem' }}
+                      title="Summarize findings in English and Bangla using Claude AI"
+                    >
+                      <SparklesIcon size={16} />
+                      <span>
+                        {analyzingId === selectedRecord.id
+                          ? language === 'bn'
+                            ? 'বিশ্লেষণ চলছে...'
+                            : 'Analyzing...'
+                          : language === 'bn'
+                          ? 'এআই দিয়ে বিশ্লেষণ'
+                          : 'Analyze with AI'}
+                      </span>
+                    </button>
                     {selectedRecord.fileUrl && (
                       <button
                         type="button"
@@ -386,7 +538,7 @@ export const PatientMedicalRecords = () => {
                 </div>
               </div>
 
-              {selectedRecord.interpretation && (
+              {activeInterpretation && (
                 <div className="dashboard-card">
                   <div className="dashboard-card-header">
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -427,20 +579,20 @@ export const PatientMedicalRecords = () => {
                     </strong>
                     <p style={{ fontSize: '0.85rem', color: 'var(--color-text-body)', margin: '4px 0', lineHeight: 1.5 }}>
                       {interpretationLang === 'bn'
-                        ? selectedRecord.interpretation.summaryBn
-                        : selectedRecord.interpretation.summary}
+                        ? activeInterpretation.summaryBn
+                        : activeInterpretation.summary}
                     </p>
                   </div>
 
-                  {selectedRecord.interpretation.findings.length > 0 && (
+                  {activeInterpretation.findings.length > 0 && (
                     <div style={{ marginBottom: '1.25rem' }}>
                       <strong style={{ fontSize: '0.88rem', color: 'var(--color-text-title)' }}>
                         {interpretationLang === 'bn' ? 'মূল ফলাফল ও পর্যবেক্ষণ:' : 'Key Findings & Advice:'}
                       </strong>
                       <ul style={{ paddingLeft: '1.25rem', margin: '6px 0 0', fontSize: '0.85rem', color: 'var(--color-text-body)' }}>
                         {(interpretationLang === 'bn'
-                          ? selectedRecord.interpretation.findingsBn
-                          : selectedRecord.interpretation.findings
+                          ? activeInterpretation.findingsBn
+                          : activeInterpretation.findings
                         ).map((f, i) => (
                           <li key={i}>{f}</li>
                         ))}
@@ -448,7 +600,7 @@ export const PatientMedicalRecords = () => {
                     </div>
                   )}
 
-                  {selectedRecord.interpretation.medicines.length > 0 && (
+                  {activeInterpretation.medicines.length > 0 && (
                     <div>
                       <strong style={{ fontSize: '0.88rem', color: 'var(--color-text-title)', display: 'block', marginBottom: '8px' }}>
                         {interpretationLang === 'bn'
@@ -466,7 +618,7 @@ export const PatientMedicalRecords = () => {
                             </tr>
                           </thead>
                           <tbody>
-                            {selectedRecord.interpretation.medicines.map((med, idx) => (
+                            {activeInterpretation.medicines.map((med, idx) => (
                               <tr key={idx}>
                                 <td>
                                   <strong>{med.name}</strong>

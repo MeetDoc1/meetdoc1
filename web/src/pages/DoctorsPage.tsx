@@ -13,6 +13,7 @@ import {
 import type { Doctor } from '../types/doctor'
 import { useLanguage } from '../context/useLanguage'
 import { useApp } from '../context/AppContext'
+import { matchDoctorSpecialty, resolveSpecialtyOptions } from '../constants/specialties'
 
 export const DoctorsPage = () => {
   const { t, language } = useLanguage()
@@ -21,10 +22,21 @@ export const DoctorsPage = () => {
   const [searchParams, setSearchParams] = useSearchParams()
 
   const selectedSpecialty = searchParams.get('specialty') || 'all'
-  const [searchTerm, setSearchTerm] = useState('')
+  const searchTerm = searchParams.get('q') || ''
+  const setSearchTerm = (val: string) => {
+    const newParams = new URLSearchParams(searchParams)
+    if (val) {
+      newParams.set('q', val)
+    } else {
+      newParams.delete('q')
+    }
+    setSearchParams(newParams, { replace: true })
+  }
   const [selectedAvailability, setSelectedAvailability] = useState<'all' | 'today' | 'online'>('all')
   const [selectedGender, setSelectedGender] = useState<'all' | 'female' | 'male'>('all')
   const [bookingDoctor, setBookingDoctor] = useState<Doctor | null>(null)
+
+  const specialtyOptions = useMemo(() => resolveSpecialtyOptions(specialties), [specialties])
 
   const activeDoctors = useMemo(() => {
     return doctors.filter((doc) => doc.status !== 'inactive' && doc.isVerified !== false)
@@ -44,11 +56,7 @@ export const DoctorsPage = () => {
       }
 
       if (selectedSpecialty !== 'all') {
-        const cleanSelected = selectedSpecialty.toLowerCase()
-        const matchesSpec =
-          doc.specialty.toLowerCase().includes(cleanSelected) ||
-          cleanSelected.includes(doc.specialty.toLowerCase())
-        if (!matchesSpec) return false
+        if (!matchDoctorSpecialty(doc.specialty, selectedSpecialty)) return false
       }
 
       if (selectedAvailability === 'online' && !doc.isOnline) {
@@ -147,7 +155,7 @@ export const DoctorsPage = () => {
                   aria-label={t.doctorsPage.filterSpecialty}
                 >
                   <option value="all">{t.doctorsPage.allSpecialties}</option>
-                  {specialties.map((s) => (
+                  {specialtyOptions.map((s) => (
                     <option key={s.id} value={s.name}>
                       {language === 'bn' ? s.nameBn : s.name}
                     </option>

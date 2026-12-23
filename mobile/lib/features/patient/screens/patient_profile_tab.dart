@@ -1,7 +1,11 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../../../state/app_state.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/localization/app_translations.dart';
+import '../../../utils/display_id.dart';
 import '../../auth/login_screen.dart';
 
 class PatientProfileTab extends StatefulWidget {
@@ -16,29 +20,83 @@ class PatientProfileTab extends StatefulWidget {
 class _PatientProfileTabState extends State<PatientProfileTab> {
   late TextEditingController _phoneController;
   late TextEditingController _emailController;
+  late TextEditingController _ageController;
   late TextEditingController _addressController;
+  final TextEditingController _allergyController = TextEditingController();
+  final TextEditingController _chronicController = TextEditingController();
+  List<String> _allergies = [];
+  List<String> _chronicConditions = [];
+  String _syncedPatientId = '';
+  int _syncedAge = 0;
+  List<String> _syncedAllergies = [];
+  List<String> _syncedChronicConditions = [];
 
   @override
   void initState() {
     super.initState();
+    unawaited(widget.state.syncPatientsFromSupabase());
     final p = widget.state.currentPatient;
+    _syncedPatientId = p.id;
+    _syncedAge = p.age;
+    _allergies = List<String>.from(p.allergies);
+    _chronicConditions = List<String>.from(p.chronicConditions);
+    _syncedAllergies = List<String>.from(p.allergies);
+    _syncedChronicConditions = List<String>.from(p.chronicConditions);
     _phoneController = TextEditingController(text: p.phone);
     _emailController = TextEditingController(text: p.email);
+    _ageController = TextEditingController(text: p.age > 0 ? p.age.toString() : '');
     _addressController = TextEditingController(text: p.address);
+  }
+
+  @override
+  void didUpdateWidget(covariant PatientProfileTab oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final p = widget.state.currentPatient;
+    if (p.id != _syncedPatientId ||
+        p.age != _syncedAge ||
+        !listEquals(p.allergies, _syncedAllergies) ||
+        !listEquals(p.chronicConditions, _syncedChronicConditions)) {
+      _syncedPatientId = p.id;
+      _syncedAge = p.age;
+      _syncedAllergies = List<String>.from(p.allergies);
+      _syncedChronicConditions = List<String>.from(p.chronicConditions);
+      _allergies = List<String>.from(p.allergies);
+      _chronicConditions = List<String>.from(p.chronicConditions);
+      _phoneController.text = p.phone;
+      _emailController.text = p.email;
+      _ageController.text = p.age > 0 ? p.age.toString() : '';
+      _addressController.text = p.address;
+    }
   }
 
   @override
   void dispose() {
     _phoneController.dispose();
     _emailController.dispose();
+    _ageController.dispose();
     _addressController.dispose();
+    _allergyController.dispose();
+    _chronicController.dispose();
     super.dispose();
   }
 
   Future<void> _saveProfile() async {
+    final parsedAge = int.tryParse(_ageController.text.trim());
+    if (parsedAge == null || parsedAge < 1 || parsedAge > 120) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Please enter a valid age between 1 and 120.'),
+          backgroundColor: AppColors.danger,
+        ),
+      );
+      return;
+    }
     final res = await widget.state.updatePatientProfile(
       phone: _phoneController.text.trim(),
       address: _addressController.text.trim(),
+      age: parsedAge,
+      allergies: _allergies,
+      chronicConditions: _chronicConditions,
     );
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
@@ -79,7 +137,7 @@ class _PatientProfileTabState extends State<PatientProfileTab> {
                   style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
                 ),
                 Text(
-                  'ID: ${patient.id} • Joined ${patient.joinedDate}',
+                  'ID: ${formatDisplayId(patient.customId, rawId: patient.id)} • Joined ${patient.joinedDate}',
                   style: const TextStyle(fontSize: 12, color: AppColors.lightTextMuted),
                 ),
               ],
@@ -103,24 +161,104 @@ class _PatientProfileTabState extends State<PatientProfileTab> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceAround,
                   children: [
-                    _buildInfoColumn('Blood Group', patient.bloodGroup),
-                    _buildInfoColumn('Age', '${patient.age} yrs'),
+                    _buildInfoColumn('Blood Group', patient.bloodGroup.isNotEmpty ? patient.bloodGroup : '—'),
+                    _buildInfoColumn('Age', patient.age > 0 ? '${patient.age} yrs' : '—'),
                     _buildInfoColumn('Gender', patient.gender.toUpperCase()),
                   ],
                 ),
                 const Divider(height: 20),
                 const Text('Known Allergies:', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
                 const SizedBox(height: 6),
-                Wrap(
-                  spacing: 6,
-                  children: patient.allergies
-                      .map((a) => Chip(
-                            label: Text(a, style: const TextStyle(fontSize: 11)),
-                            backgroundColor: Colors.red.withValues(alpha: 0.1),
-                            labelStyle: const TextStyle(color: Colors.red),
-                            padding: EdgeInsets.zero,
-                          ))
-                      .toList(),
+                if (_allergies.isEmpty)
+                  const Text('None', style: TextStyle(fontSize: 12, color: AppColors.lightTextMuted))
+                else
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: _allergies
+                        .map((a) => Chip(
+                              label: Text(a, style: const TextStyle(fontSize: 11)),
+                              backgroundColor: Colors.red.withValues(alpha: 0.1),
+                              labelStyle: const TextStyle(color: Colors.red),
+                              deleteIconColor: Colors.red,
+                              onDeleted: () => setState(() => _allergies.remove(a)),
+                              padding: EdgeInsets.zero,
+                            ))
+                        .toList(),
+                  ),
+                const SizedBox(height: 6),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _allergyController,
+                        decoration: const InputDecoration(
+                          hintText: 'Add allergy (e.g., Dust, Penicillin)',
+                          isDense: true,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    OutlinedButton(
+                      onPressed: () {
+                        final item = _allergyController.text.trim();
+                        if (item.isNotEmpty && !_allergies.contains(item)) {
+                          setState(() {
+                            _allergies.add(item);
+                            _allergyController.clear();
+                          });
+                        }
+                      },
+                      child: const Text('Add'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                const Text('Chronic Conditions:', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                const SizedBox(height: 6),
+                if (_chronicConditions.isEmpty)
+                  const Text('None', style: TextStyle(fontSize: 12, color: AppColors.lightTextMuted))
+                else
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: _chronicConditions
+                        .map((c) => Chip(
+                              label: Text(c, style: const TextStyle(fontSize: 11)),
+                              backgroundColor: Colors.amber.withValues(alpha: 0.15),
+                              labelStyle: const TextStyle(color: Color(0xFF92400E)),
+                              deleteIconColor: const Color(0xFF92400E),
+                              onDeleted: () => setState(() => _chronicConditions.remove(c)),
+                              padding: EdgeInsets.zero,
+                            ))
+                        .toList(),
+                  ),
+                const SizedBox(height: 6),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _chronicController,
+                        decoration: const InputDecoration(
+                          hintText: 'Add condition (e.g., Asthma, Diabetes)',
+                          isDense: true,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    OutlinedButton(
+                      onPressed: () {
+                        final item = _chronicController.text.trim();
+                        if (item.isNotEmpty && !_chronicConditions.contains(item)) {
+                          setState(() {
+                            _chronicConditions.add(item);
+                            _chronicController.clear();
+                          });
+                        }
+                      },
+                      child: const Text('Add'),
+                    ),
+                  ],
                 ),
               ],
             ),
@@ -147,7 +285,14 @@ class _PatientProfileTabState extends State<PatientProfileTab> {
                 const SizedBox(height: 10),
                 TextField(
                   controller: _emailController,
+                  readOnly: true,
                   decoration: const InputDecoration(labelText: 'Email Address', prefixIcon: Icon(Icons.email, size: 18)),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: _ageController,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(labelText: 'Age (Years)', prefixIcon: Icon(Icons.cake_outlined, size: 18)),
                 ),
                 const SizedBox(height: 10),
                 TextField(

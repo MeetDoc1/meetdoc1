@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../../models/models.dart';
 import '../../../state/app_state.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/voice/voice_controller.dart';
 import '../services/ai_service.dart';
 
 class ChatMessageItem {
@@ -18,6 +19,8 @@ class ChatMessageItem {
   final String? confidence;
   final String? citation;
   final String? status;
+  final String? specialistReason;
+  final String? knowledgeSource;
 
   ChatMessageItem({
     required this.id,
@@ -33,17 +36,27 @@ class ChatMessageItem {
     this.confidence,
     this.citation,
     this.status,
+    this.specialistReason,
+    this.knowledgeSource,
   });
 }
 
 class AiAssistantTab extends StatefulWidget {
   final AppState state;
   final void Function(int index, [String? specialty]) onTabChange;
+  final AiService? aiService;
+  final String? initialPrompt;
+  final VoidCallback? onPromptConsumed;
+  final VoiceController? voiceController;
 
   const AiAssistantTab({
     super.key,
     required this.state,
     required this.onTabChange,
+    this.aiService,
+    this.initialPrompt,
+    this.onPromptConsumed,
+    this.voiceController,
   });
 
   @override
@@ -53,7 +66,11 @@ class AiAssistantTab extends StatefulWidget {
 class _AiAssistantTabState extends State<AiAssistantTab> {
   final _inputController = TextEditingController();
   final _scrollController = ScrollController();
-  final _aiService = AiService();
+  late final AiService _aiService;
+  late final VoiceController _voiceController;
+  late final bool _ownsVoiceController;
+  bool _autoSpeak = false;
+  String? _lastConsumedPrompt;
 
   late String _sessionId;
   final List<ChatMessageItem> _messages = [];
@@ -89,6 +106,9 @@ class _AiAssistantTabState extends State<AiAssistantTab> {
   @override
   void initState() {
     super.initState();
+    _aiService = widget.aiService ?? AiService();
+    _ownsVoiceController = widget.voiceController == null;
+    _voiceController = widget.voiceController ?? VoiceController(aiService: _aiService);
     _sessionId = 'mobile-${DateTime.now().millisecondsSinceEpoch}';
     final lang = widget.state.language;
     _messages.add(
@@ -101,12 +121,36 @@ class _AiAssistantTabState extends State<AiAssistantTab> {
         time: '10:00 AM',
       ),
     );
+    _consumeInitialPromptIfNeeded();
+  }
+
+  @override
+  void didUpdateWidget(covariant AiAssistantTab oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.initialPrompt != oldWidget.initialPrompt) {
+      _consumeInitialPromptIfNeeded();
+    }
+  }
+
+  void _consumeInitialPromptIfNeeded() {
+    final prompt = widget.initialPrompt?.trim();
+    if (prompt == null || prompt.isEmpty || prompt == _lastConsumedPrompt) return;
+    _lastConsumedPrompt = prompt;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      widget.onPromptConsumed?.call();
+      _inputController.text = prompt;
+      _handleSend();
+    });
   }
 
   @override
   void dispose() {
     _inputController.dispose();
     _scrollController.dispose();
+    if (_ownsVoiceController) {
+      _voiceController.dispose();
+    }
     super.dispose();
   }
 
@@ -160,21 +204,37 @@ class _AiAssistantTabState extends State<AiAssistantTab> {
     final deptLower = (specialtyDepartment ?? '').toLowerCase().trim();
 
     const specialistMappings = {
-      'cardiologist': ['cardiology & heart health', 'cardiology'],
-      'dermatologist': ['dermatology & skin care', 'dermatology'],
+      'cardiologist': ['cardiology'],
+      'dermatologist': ['dermatology'],
+      'urologist': ['urology', 'general medicine'],
       'neurologist': ['neurology'],
-      'psychiatrist': ['mental health & therapy', 'mental health'],
-      'clinical psychologist': ['mental health & therapy', 'mental health'],
-      'educational psychologist': ['mental health & therapy', 'mental health'],
-      'pediatrician': ['pediatrics (child health)', 'pediatrics'],
-      'gynecologist': ['gynecology & obstetrics', "women’s health & ob-gyn", "women's health & ob-gyn"],
-      'obstetrician': ['gynecology & obstetrics', "women’s health & ob-gyn", "women's health & ob-gyn"],
-      'infectious disease specialist': ['urgent care & infections'],
-      'urgent care physician': ['urgent care & infections'],
-      'emergency care physician': ['urgent care & infections'],
-      'emergency care surgeon': ['urgent care & infections'],
-      'general physician': ['family medicine & primary care', 'family medicine'],
-      'primary care physician': ['family medicine & primary care', 'family medicine'],
+      'orthopedic specialist': ['orthopedics', 'general medicine'],
+      'gynecologist': ['gynecology & obstetrics'],
+      'obstetrician': ['gynecology & obstetrics'],
+      'pediatrician': ['pediatrics'],
+      'ophthalmologist': ['ophthalmology', 'general medicine'],
+      'ent specialist': ['ent (otolaryngology)', 'general medicine'],
+      'gastroenterologist': ['gastroenterology', 'general medicine'],
+      'endocrinologist': ['endocrinology', 'general medicine'],
+      'nephrologist': ['nephrology', 'general medicine'],
+      'pulmonologist': ['pulmonology', 'general medicine'],
+      'psychiatrist': ['psychiatry'],
+      'clinical psychologist': ['psychiatry'],
+      'educational psychologist': ['psychiatry'],
+      'oncologist': ['oncology', 'general medicine'],
+      'dentist': ['dentistry', 'general medicine'],
+      'general physician': ['general medicine'],
+      'internal medicine specialist': ['general medicine'],
+      'internal medicine / general physician': ['general medicine'],
+      'primary care physician': ['general medicine'],
+      'infectious disease specialist': ['general medicine'],
+      'urgent care physician': ['general medicine'],
+      'emergency care physician': ['general medicine'],
+      'general surgeon': ['general surgery', 'general medicine'],
+      'emergency care surgeon': ['general surgery', 'general medicine'],
+      'rheumatologist': ['rheumatology', 'general medicine'],
+      'radiologist': ['radiology', 'general medicine'],
+      'hematologist': ['general medicine'],
     };
 
     final mapped = specialistMappings[sLower] ?? [];
@@ -194,7 +254,7 @@ class _AiAssistantTabState extends State<AiAssistantTab> {
       alternatives = allDoctors.where((doc) {
         if (doc.status == 'inactive') return false;
         final docSpecLower = doc.specialty.toLowerCase();
-        return docSpecLower.contains('family medicine') || docSpecLower.contains('primary care');
+        return docSpecLower.contains('general medicine');
       }).toList();
     }
 
@@ -221,11 +281,22 @@ class _AiAssistantTabState extends State<AiAssistantTab> {
 
       setState(() {
         _isTyping = false;
-        _recommendedSpecialty = response.recommendedSpecialty;
-        _recommendedSpecialist = response.recommendedSpecialist;
+        final isLowConfFollowup = response.status == 'FOLLOWUP_REQUIRED' &&
+            (response.confidence == null || response.confidence == 'LOW' || response.recommendedSpecialist == null) &&
+            !response.isEmergency;
 
-        if (response.disease != null && !_extractedSymptoms.contains(response.disease!)) {
-          _extractedSymptoms.add(response.disease!);
+        // Bind Symptom Summary chips exclusively to backend present_symptoms
+        _extractedSymptoms
+          ..clear()
+          ..addAll(response.presentSymptoms);
+
+        // Never prematurely lock a specialist card during LOW-confidence follow-ups
+        if (isLowConfFollowup) {
+          _recommendedSpecialty = null;
+          _recommendedSpecialist = null;
+        } else {
+          _recommendedSpecialty = response.recommendedSpecialty;
+          _recommendedSpecialist = response.recommendedSpecialist;
         }
 
         if (response.isEmergency) {
@@ -234,27 +305,32 @@ class _AiAssistantTabState extends State<AiAssistantTab> {
               : 'CRITICAL WARNING: The reported symptoms may indicate an emergency. Please call 999 or visit the nearest emergency department immediately.';
         }
 
+        final resolvedSpecialist = isLowConfFollowup ? null : response.recommendedSpecialist;
+        final resolvedSpecialty = isLowConfFollowup ? null : response.recommendedSpecialty;
+        final resolvedDisease = isLowConfFollowup ? null : response.disease;
+        final resolvedReason = isLowConfFollowup ? null : response.specialistReason;
+
         String finalText = response.reply.isNotEmpty ? response.reply : 'Clinical review complete.';
         List<Doctor> matching = [];
         List<Doctor> alternatives = [];
 
-        if (response.status == 'FINAL' && !response.isEmergency) {
+        if ((response.status == 'FINAL' || response.status == 'FALLBACK') && !response.isEmergency) {
           final docResult = _findMatchingDoctors(
             widget.state.doctors,
-            response.recommendedSpecialist,
-            response.recommendedSpecialty,
+            resolvedSpecialist,
+            resolvedSpecialty,
           );
           matching = docResult['matching'] ?? [];
           alternatives = docResult['alternatives'] ?? [];
 
           final buffer = StringBuffer();
-          if (response.disease != null && response.disease!.isNotEmpty) {
-            buffer.writeln('**Possible condition: ${response.disease!}**\n');
+          if (resolvedDisease != null && resolvedDisease.isNotEmpty) {
+            buffer.writeln('**Possible condition: $resolvedDisease**\n');
           }
           buffer.writeln('${response.reply}\n');
 
-          if (response.recommendedSpecialist != null && response.recommendedSpecialist!.isNotEmpty) {
-            buffer.writeln('**Recommended specialist:** ${response.recommendedSpecialist!}\n');
+          if (resolvedSpecialist != null && resolvedSpecialist.isNotEmpty) {
+            buffer.writeln('**Recommended specialist:** $resolvedSpecialist\n');
           }
 
           buffer.writeln('**MeetDoc doctors:**');
@@ -265,7 +341,7 @@ class _AiAssistantTabState extends State<AiAssistantTab> {
               buffer.writeln('• $docName (${doc.degrees}) – $docSpec (Fee: ${doc.currency}${doc.consultationFee})');
             }
           } else {
-            final specName = response.recommendedSpecialist ?? 'specialist';
+            final specName = resolvedSpecialist ?? 'specialist';
             final plural = specName.toLowerCase().endsWith('s') ? specName : '${specName}s';
             buffer.writeln('No $plural are currently available on MeetDoc.');
 
@@ -288,16 +364,21 @@ class _AiAssistantTabState extends State<AiAssistantTab> {
             text: finalText,
             time: 'Just now',
             isEmergency: response.isEmergency,
-            disease: response.disease,
-            recommendedSpecialist: response.recommendedSpecialist,
-            recommendedSpecialty: response.recommendedSpecialty,
+            disease: resolvedDisease,
+            recommendedSpecialist: resolvedSpecialist,
+            recommendedSpecialty: resolvedSpecialty,
             matchingDoctors: matching,
             alternativeDoctors: alternatives,
             confidence: response.confidence,
             citation: response.citation,
             status: response.status,
+            specialistReason: resolvedReason,
+            knowledgeSource: response.knowledgeSource,
           ),
         );
+        if (_autoSpeak && finalText.isNotEmpty) {
+          _voiceController.speak(finalText.replaceAll('*', ''), lang);
+        }
       });
       _scrollToBottom();
     } catch (e) {
@@ -333,11 +414,6 @@ class _AiAssistantTabState extends State<AiAssistantTab> {
 
     setState(() {
       _messages.add(userMsg);
-      if (prompt.containsKey('symptoms')) {
-        for (final s in prompt['symptoms'] as List<String>) {
-          if (!_extractedSymptoms.contains(s)) _extractedSymptoms.add(s);
-        }
-      }
     });
 
     _sendToBackend(label);
@@ -358,10 +434,6 @@ class _AiAssistantTabState extends State<AiAssistantTab> {
 
     setState(() {
       _messages.add(userMsg);
-      final snippet = text.length > 25 ? '${text.substring(0, 25)}...' : text;
-      if (!_extractedSymptoms.contains(snippet)) {
-        _extractedSymptoms.add(snippet);
-      }
     });
 
     _sendToBackend(text);
@@ -392,6 +464,25 @@ class _AiAssistantTabState extends State<AiAssistantTab> {
               IconButton(
                 padding: EdgeInsets.zero,
                 constraints: const BoxConstraints(),
+                icon: Icon(
+                  _autoSpeak ? Icons.volume_up_rounded : Icons.volume_off_rounded,
+                  size: 18,
+                  color: const Color(0xFFB45309),
+                ),
+                tooltip: _autoSpeak
+                    ? (lang == 'bn' ? 'ভয়েস পড়া বন্ধ করুন' : 'Auto-Speak ON')
+                    : (lang == 'bn' ? 'ভয়েস পড়া চালু করুন' : 'Auto-Speak OFF'),
+                onPressed: () {
+                  setState(() => _autoSpeak = !_autoSpeak);
+                  if (!_autoSpeak) {
+                    _voiceController.stopSpeaking();
+                  }
+                },
+              ),
+              const SizedBox(width: 8),
+              IconButton(
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(),
                 icon: const Icon(Icons.refresh_rounded, size: 18, color: Color(0xFFB45309)),
                 tooltip: lang == 'bn' ? 'নতুন সেশন' : 'Reset Session',
                 onPressed: _resetSession,
@@ -419,7 +510,30 @@ class _AiAssistantTabState extends State<AiAssistantTab> {
             ),
           ),
 
-        // Recommendation / Triage Summary Card
+        // Symptom Summary Chips (bound strictly to backend present_symptoms)
+        if (_extractedSymptoms.isNotEmpty)
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            decoration: const BoxDecoration(
+              border: Border(bottom: BorderSide(color: AppColors.lightBorder)),
+            ),
+            child: Wrap(
+              spacing: 6,
+              runSpacing: 4,
+              children: _extractedSymptoms
+                  .map(
+                    (sym) => Chip(
+                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      visualDensity: VisualDensity.compact,
+                      label: Text('✓ $sym', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
+                    ),
+                  )
+                  .toList(),
+            ),
+          ),
+
+        // Recommendation / Triage Summary Card (hidden while LOW follow-up is unresolved)
         if (_recommendedSpecialty != null || _recommendedSpecialist != null)
           Container(
             margin: const EdgeInsets.all(12),
@@ -520,14 +634,53 @@ class _AiAssistantTabState extends State<AiAssistantTab> {
                   controller: _inputController,
                   enabled: !_isTyping,
                   decoration: InputDecoration(
-                    hintText: lang == 'bn' ? 'আপনার উপসর্গ বিস্তারিত লিখুন...' : 'Describe your symptoms...',
+                    hintText: lang == 'bn'
+                        ? 'আপনার উপসর্গ লিখুন বা মাইকে বলুন...'
+                        : 'Describe your symptoms or tap mic...',
                     contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                     border: OutlineInputBorder(borderRadius: BorderRadius.circular(24)),
                   ),
                   onSubmitted: (_) => _handleSend(),
                 ),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 4),
+              AnimatedBuilder(
+                animation: _voiceController,
+                builder: (context, _) {
+                  final listening = _voiceController.isListening;
+                  return IconButton(
+                    key: const Key('cura_ai_dictation_mic'),
+                    tooltip: listening
+                        ? (lang == 'bn' ? 'রেকর্ডিং বন্ধ করুন' : 'Stop dictation')
+                        : (lang == 'bn' ? 'ভয়েসে উপসর্গ বলুন' : 'Dictate symptoms'),
+                    icon: Icon(
+                      listening ? Icons.mic_off_rounded : Icons.mic_rounded,
+                      color: listening
+                          ? Colors.red.shade600
+                          : (_isTyping ? Colors.grey : AppColors.primary),
+                    ),
+                    onPressed: _isTyping
+                        ? null
+                        : () {
+                            if (listening) {
+                              _voiceController.stopListening();
+                            } else {
+                              _voiceController.startListening(
+                                language: lang,
+                                onFinalTranscript: (spoken) {
+                                  final existing = _inputController.text.trim();
+                                  _inputController.text =
+                                      existing.isEmpty ? spoken : '$existing $spoken';
+                                  _inputController.selection = TextSelection.fromPosition(
+                                    TextPosition(offset: _inputController.text.length),
+                                  );
+                                },
+                              );
+                            }
+                          },
+                  );
+                },
+              ),
               IconButton(
                 icon: Icon(
                   Icons.send_rounded,
@@ -683,6 +836,13 @@ class _AiAssistantTabState extends State<AiAssistantTab> {
               isAi: msg.isAi,
               isEmergency: msg.isEmergency,
             ),
+            if (msg.isAi && msg.specialistReason != null && msg.specialistReason!.isNotEmpty && !msg.isEmergency) ...[
+              const SizedBox(height: 6),
+              Text(
+                msg.specialistReason!,
+                style: const TextStyle(fontSize: 11, color: AppColors.lightTextMuted),
+              ),
+            ],
             if (msg.isAi && specialistTarget != null && !msg.isEmergency) ...[
               const SizedBox(height: 10),
               SizedBox(
@@ -717,7 +877,9 @@ class _AiAssistantTabState extends State<AiAssistantTab> {
                   ),
                 ),
                 child: Text(
-                  'Source: ${msg.citation}',
+                  msg.knowledgeSource != null && msg.knowledgeSource!.isNotEmpty
+                      ? 'Source (${msg.knowledgeSource}): ${msg.citation}'
+                      : 'Source: ${msg.citation}',
                   style: const TextStyle(
                     fontSize: 10,
                     fontStyle: FontStyle.italic,
@@ -727,15 +889,43 @@ class _AiAssistantTabState extends State<AiAssistantTab> {
               ),
             ],
             const SizedBox(height: 4),
-            Align(
-              alignment: Alignment.bottomRight,
-              child: Text(
-                msg.time,
-                style: TextStyle(
-                  fontSize: 9,
-                  color: msg.isAi ? AppColors.lightTextMuted : Colors.white70,
+            Row(
+              mainAxisAlignment:
+                  msg.isAi ? MainAxisAlignment.spaceBetween : MainAxisAlignment.end,
+              children: [
+                if (msg.isAi)
+                  InkWell(
+                    onTap: () => _voiceController.speak(
+                      msg.text.replaceAll('*', ''),
+                      lang,
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 2, horizontal: 2),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(Icons.volume_up_rounded, size: 13, color: AppColors.primary),
+                          const SizedBox(width: 3),
+                          Text(
+                            lang == 'bn' ? 'শুনুন' : 'Listen',
+                            style: const TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.primary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                Text(
+                  msg.time,
+                  style: TextStyle(
+                    fontSize: 9,
+                    color: msg.isAi ? AppColors.lightTextMuted : Colors.white70,
+                  ),
                 ),
-              ),
+              ],
             ),
           ],
         ),

@@ -9,7 +9,7 @@ import { useApp } from '../../context/AppContext'
 
 export const DoctorProfile = () => {
   const { language } = useLanguage()
-  const { currentDoctor, updateDoctorProfile, uploadUserAvatar, dataLoading } = useApp()
+  const { currentDoctor, authUser, updateDoctorProfile, uploadUserAvatar, dataLoading } = useApp()
 
   const [about, setAbout] = useState(currentDoctor?.about || '')
   const [aboutBn, setAboutBn] = useState(currentDoctor?.aboutBn || '')
@@ -115,7 +115,7 @@ export const DoctorProfile = () => {
         <div
           style={{
             display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))',
             gap: '12px',
             backgroundColor: 'var(--color-bg-card-alt)',
             padding: '14px',
@@ -147,6 +147,10 @@ export const DoctorProfile = () => {
             <span style={{ color: 'var(--color-text-muted)', fontSize: '0.75rem' }}>Consultation Fee:</span>
             <div><strong>{currentDoctor.currency}{currentDoctor.consultationFee}</strong> (Standard Session)</div>
           </div>
+          <div>
+            <span style={{ color: 'var(--color-text-muted)', fontSize: '0.75rem' }}>Age:</span>
+            <div><strong>{(currentDoctor.age ?? authUser?.age) ? `${currentDoctor.age ?? authUser?.age} yrs` : '—'}</strong></div>
+          </div>
         </div>
       </div>
 
@@ -158,7 +162,7 @@ export const DoctorProfile = () => {
           </h3>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
+            <div className="responsive-modal-grid">
               <div>
                 <label className="form-label" style={{ fontWeight: 600 }}>Phone (Telehealth Clinic Contact):</label>
                 <input

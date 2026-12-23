@@ -286,11 +286,12 @@ img, svg {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  min-height: 44px;
+  gap: 6px;
+  min-height: 36px;
   font-weight: 600;
-  font-size: 0.94rem;
-  padding: 10px 22px;
+  font-size: 0.86rem;
+  line-height: 1.2;
+  padding: 7px 14px;
   border-radius: var(--radius-full);
   transition: transform 0.18s ease, background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease;
   white-space: nowrap;
@@ -302,11 +303,34 @@ img, svg {
   outline-offset: 2px;
 }
 
+.btn-sm {
+  min-height: 30px;
+  padding: 5px 10px;
+  font-size: 0.78rem;
+  gap: 5px;
+}
+
 .btn-lg {
-  min-height: 48px;
-  padding: 12px 26px;
-  font-size: 0.98rem;
+  min-height: 42px;
+  padding: 9px 20px;
+  font-size: 0.92rem;
   border-radius: var(--radius-full);
+}
+
+@media (hover: none) and (pointer: coarse) {
+  .btn {
+    min-height: 40px;
+  }
+  .btn-lg {
+    min-height: 44px;
+  }
+}
+
+@media (max-width: 640px) {
+  .btn {
+    white-space: normal;
+    text-align: center;
+  }
 }
 
 .btn-primary {

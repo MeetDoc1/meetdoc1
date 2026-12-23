@@ -1,20 +1,54 @@
 import express from 'express'
 import {
+  computeAuthoritativePaymentAmount,
   createBkashCheckout,
   executeBkashCheckout,
   fetchAuthoritativeAppointment,
   getBkashConfig,
   settleAppointmentInSupabase,
 } from './bkashClient.mjs'
+import {
+  getEmailConfig,
+  sendDoctorDecisionEmail,
+  verifyAdminCaller,
+} from './emailNotifier.mjs'
 
 export function createPaymentsApp({ env = process.env, fetchImpl = globalThis.fetch } = {}) {
   const app = express()
-  app.use(express.json())
+  app.use(express.json({ limit: '1mb' }))
+
+  const defaultAllowed = [
+    'http://localhost:5173',
+    'http://127.0.0.1:5173',
+    'http://localhost:4173',
+    'https://meetdoc.websy.bd',
+  ]
+  const rawAllowed = (env.ALLOWED_ORIGINS || '').trim()
+  const allowlist = new Set(
+    rawAllowed
+      ? rawAllowed.split(',').map((o) => o.trim().replace(/\/+$/, '')).filter(Boolean)
+      : defaultAllowed
+  )
+  const publicOrigin = (env.PUBLIC_APP_URL || '').trim().replace(/\/+$/, '')
+  if (publicOrigin) allowlist.add(publicOrigin)
 
   app.use((req, res, next) => {
-    res.setHeader('Access-Control-Allow-Origin', '*')
+    const reqOrigin = (req.headers.origin || '').trim().replace(/\/+$/, '')
+    const isAllowed = allowlist.has(reqOrigin)
+
+    res.setHeader('Vary', 'Origin')
+    if (isAllowed && reqOrigin) {
+      res.setHeader('Access-Control-Allow-Origin', reqOrigin)
+    } else if (!reqOrigin) {
+      res.setHeader('Access-Control-Allow-Origin', publicOrigin || 'https://meetdoc.websy.bd')
+    }
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization')
+    res.setHeader('X-Content-Type-Options', 'nosniff')
+    res.setHeader('X-Frame-Options', 'DENY')
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin')
+    res.setHeader('Cache-Control', 'no-store')
+
     if (req.method === 'OPTIONS') {
       res.status(204).end()
       return
@@ -40,7 +74,7 @@ export function createPaymentsApp({ env = process.env, fetchImpl = globalThis.fe
       if (!config.bkashConfigured) {
         res.status(503).json({
           error:
-            'bKash Tokenized Checkout is not configured yet. Set BKASH_APP_KEY, BKASH_APP_SECRET, BKASH_USERNAME, and BKASH_PASSWORD in Vercel Environment Variables.',
+            'bKash Tokenized Checkout is not configured yet. Set BKASH_APP_KEY, BKASH_APP_SECRET, BKASH_USERNAME, and BKASH_PASSWORD in Hostnin environment variables.',
         })
         return
       }
@@ -52,22 +86,36 @@ export function createPaymentsApp({ env = process.env, fetchImpl = globalThis.fe
         payerReference,
         callbackOrigin,
         source = 'web',
+        paymentPurpose = 'ALL',
       } = req.body || {}
 
+      let effectivePurpose = paymentPurpose === 'RESCHEDULING_FEE' ? 'RESCHEDULING_FEE' : 'ALL'
       let authoritativeAmount = amount
       let invoiceNumber = customId || (appointmentId ? `APT-${String(appointmentId).slice(0, 8)}` : `MD-${Date.now()}`)
 
       if (appointmentId && config.supabaseSettlementConfigured) {
         const apt = await fetchAuthoritativeAppointment(config, appointmentId, fetchImpl)
-        if (apt.payment_status === 'PAID') {
-          res.status(409).json({ error: 'This appointment has already been paid.' })
+        const computed = computeAuthoritativePaymentAmount(apt, effectivePurpose)
+        if (computed.alreadyPaid) {
+          res.status(409).json({
+            error:
+              effectivePurpose === 'RESCHEDULING_FEE'
+                ? 'There is no pending rescheduling fee for this appointment.'
+                : 'This appointment has already been paid.',
+          })
           return
         }
-        authoritativeAmount = apt.consultation_fee
+        authoritativeAmount = computed.amount
+        effectivePurpose = computed.purpose
         if (apt.custom_id) {
           invoiceNumber = apt.custom_id
         }
       }
+
+      const merchantInvoiceNumber =
+        effectivePurpose === 'RESCHEDULING_FEE'
+          ? `${invoiceNumber}-R${Date.now().toString(36).slice(-4).toUpperCase()}`
+          : invoiceNumber
 
       const origin =
         typeof callbackOrigin === 'string' && /^https?:\/\/[^/\s]+$/i.test(callbackOrigin.trim())
@@ -77,6 +125,7 @@ export function createPaymentsApp({ env = process.env, fetchImpl = globalThis.fe
       const query = new URLSearchParams()
       if (appointmentId) query.set('appointmentId', String(appointmentId))
       if (invoiceNumber) query.set('customId', String(invoiceNumber))
+      query.set('purpose', effectivePurpose)
 
       let callbackURL
       if (source === 'mobile') {
@@ -92,13 +141,14 @@ export function createPaymentsApp({ env = process.env, fetchImpl = globalThis.fe
           amount: authoritativeAmount,
           payerReference: payerReference || invoiceNumber,
           callbackURL,
-          merchantInvoiceNumber: invoiceNumber,
+          merchantInvoiceNumber,
         },
         fetchImpl
       )
 
       res.json({
         success: true,
+        paymentPurpose: effectivePurpose,
         ...checkout,
       })
     } catch (err) {
@@ -111,23 +161,30 @@ export function createPaymentsApp({ env = process.env, fetchImpl = globalThis.fe
   router.post('/execute', async (req, res) => {
     try {
       const config = getBkashConfig(env)
-      const { paymentID, appointmentId } = req.body || {}
+      const { paymentID, appointmentId, paymentPurpose = 'ALL' } = req.body || {}
 
       if (!paymentID) {
         res.status(400).json({ error: 'paymentID is required.' })
         return
       }
 
+      const normalizedPurpose = paymentPurpose === 'RESCHEDULING_FEE' ? 'RESCHEDULING_FEE' : 'ALL'
       const executed = await executeBkashCheckout(config, paymentID, fetchImpl)
       const settlement = await settleAppointmentInSupabase(
         config,
-        { appointmentId, trxID: executed.trxID, paymentMethod: 'bKash' },
+        {
+          appointmentId,
+          trxID: executed.trxID,
+          paymentMethod: 'bKash',
+          paymentPurpose: normalizedPurpose,
+        },
         fetchImpl
       )
 
       res.json({
         success: true,
         status: 'PAID',
+        paymentPurpose: normalizedPurpose,
         paymentID: executed.paymentID,
         trxID: executed.trxID,
         amount: executed.amount,
@@ -151,6 +208,7 @@ export function createPaymentsApp({ env = process.env, fetchImpl = globalThis.fe
     const appointmentId = typeof req.query.appointmentId === 'string' ? req.query.appointmentId : ''
     const customId = typeof req.query.customId === 'string' ? req.query.customId : ''
     const source = typeof req.query.source === 'string' ? req.query.source : 'web'
+    const purpose = req.query.purpose === 'RESCHEDULING_FEE' ? 'RESCHEDULING_FEE' : 'ALL'
 
     const redirectBase =
       source === 'mobile'
@@ -160,6 +218,7 @@ export function createPaymentsApp({ env = process.env, fetchImpl = globalThis.fe
     const params = new URLSearchParams()
     if (appointmentId) params.set('appointmentId', appointmentId)
     if (customId) params.set('customId', customId)
+    params.set('purpose', purpose)
 
     if (status !== 'success' || !paymentID) {
       params.set('status', status || 'cancelled')
@@ -171,12 +230,18 @@ export function createPaymentsApp({ env = process.env, fetchImpl = globalThis.fe
       const executed = await executeBkashCheckout(config, paymentID, fetchImpl)
       await settleAppointmentInSupabase(
         config,
-        { appointmentId, trxID: executed.trxID, paymentMethod: 'bKash' },
+        {
+          appointmentId,
+          trxID: executed.trxID,
+          paymentMethod: 'bKash',
+          paymentPurpose: purpose,
+        },
         fetchImpl
       )
       params.set('status', 'success')
       params.set('trxID', executed.trxID)
       params.set('paymentID', executed.paymentID)
+      if (executed.amount) params.set('amount', String(executed.amount))
       res.redirect(302, `${redirectBase}?${params.toString()}`)
     } catch (err) {
       params.set('status', 'failure')
@@ -185,9 +250,49 @@ export function createPaymentsApp({ env = process.env, fetchImpl = globalThis.fe
     }
   })
 
-  // Mount at both /api/bkash (Vercel services path preservation) and root (standalone local)
+  // Mount at both /api/bkash (unified reverse proxy / Hostnin gateway) and root (standalone local)
   app.use('/api/bkash', router)
   app.use('/', router)
+
+  const notificationRouter = express.Router()
+
+  notificationRouter.get('/status', (_req, res) => {
+    const emailCfg = getEmailConfig(env)
+    res.json({
+      configured: emailCfg.configured,
+      provider: emailCfg.provider,
+    })
+  })
+
+  notificationRouter.post('/doctor-decision', async (req, res) => {
+    try {
+      const authCheck = await verifyAdminCaller(env, req.headers.authorization, fetchImpl)
+      if (!authCheck.ok) {
+        res.status(authCheck.status).json({ sent: false, error: authCheck.error })
+        return
+      }
+
+      const { to, doctorName, decision, message, consultationFee, bmdcRegNumber } = req.body || {}
+      if (!['APPROVED', 'REJECTED', 'INFO_REQUESTED'].includes(decision)) {
+        res.status(400).json({ sent: false, error: 'decision must be APPROVED, REJECTED, or INFO_REQUESTED.' })
+        return
+      }
+
+      const result = await sendDoctorDecisionEmail(
+        env,
+        { to, doctorName, decision, message, consultationFee, bmdcRegNumber },
+        fetchImpl
+      )
+      res.json(result)
+    } catch (err) {
+      res.status(502).json({
+        sent: false,
+        error: err instanceof Error ? err.message : 'Failed to deliver decision email.',
+      })
+    }
+  })
+
+  app.use('/api/notifications', notificationRouter)
 
   return app
 }

@@ -13,6 +13,7 @@ import { AboutPage } from './pages/AboutPage'
 import { FaqPage } from './pages/FaqPage'
 import { LoginPage } from './pages/LoginPage'
 import { RegisterPage } from './pages/RegisterPage'
+import { DoctorOnboardingPage } from './pages/DoctorOnboardingPage'
 import { BkashCallbackPage } from './pages/BkashCallbackPage'
 
 // Patient Pages
@@ -42,9 +43,11 @@ import { AdminAppointments } from './pages/admin/AdminAppointments'
 import { AdminTransactions } from './pages/admin/AdminTransactions'
 import { AdminReviews } from './pages/admin/AdminReviews'
 import { AdminAudit } from './pages/admin/AdminAudit'
+import { AdminCallRecords } from './pages/admin/AdminCallRecords'
 import { AdminReports } from './pages/admin/AdminReports'
 
 import { ScrollToTop } from './components/ScrollToTop'
+import { VoiceCommandWidget } from './components/VoiceCommandWidget'
 import './App.css'
 import './dashboard.css'
 
@@ -65,8 +68,13 @@ function App() {
                 <Route path="faq" element={<FaqPage />} />
                 <Route path="login" element={<LoginPage />} />
                 <Route path="register" element={<RegisterPage />} />
-                <Route path="payment/bkash/callback" element={<BkashCallbackPage />} />
               </Route>
+
+              {/* Standalone Distraction-Free bKash Checkout Callback & Receipt */}
+              <Route path="/payment/bkash/callback" element={<BkashCallbackPage />} />
+
+              {/* Authenticated Doctor Onboarding & Mandatory Certification Upload */}
+              <Route path="/doctor-onboarding" element={<DoctorOnboardingPage />} />
 
               {/* Patient Dashboard Routes (Authenticated Patient Only) */}
               <Route
@@ -124,12 +132,14 @@ function App() {
                 <Route path="transactions" element={<AdminTransactions />} />
                 <Route path="reviews" element={<AdminReviews />} />
                 <Route path="audit" element={<AdminAudit />} />
+                <Route path="records" element={<AdminCallRecords />} />
                 <Route path="reports" element={<AdminReports />} />
               </Route>
 
               {/* Fallback route */}
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
+            <VoiceCommandWidget />
           </BrowserRouter>
         </AppProvider>
       </LanguageProvider>

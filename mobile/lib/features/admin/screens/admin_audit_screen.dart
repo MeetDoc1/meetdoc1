@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import '../../../state/app_state.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../utils/display_id.dart';
+import 'admin_call_records_screen.dart';
 
 class AdminAuditScreen extends StatelessWidget {
   final AppState state;
@@ -14,6 +16,20 @@ class AdminAuditScreen extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Active Telemetry & Security Audit'),
+        actions: [
+          TextButton.icon(
+            onPressed: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => AdminCallRecordsScreen(state: state),
+                ),
+              );
+            },
+            icon: const Icon(Icons.photo_library_rounded, size: 18),
+            label: const Text('Records'),
+          ),
+        ],
       ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(16),
@@ -67,7 +83,10 @@ class AdminAuditScreen extends StatelessWidget {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Text(s.id, style: const TextStyle(fontWeight: FontWeight.bold, color: AppColors.primary, fontSize: 13)),
+                          Text(
+                            formatDisplayId(s.customId, rawId: s.id),
+                            style: const TextStyle(fontWeight: FontWeight.bold, color: AppColors.primary, fontSize: 13),
+                          ),
                           Container(
                             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                             decoration: BoxDecoration(

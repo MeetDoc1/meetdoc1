@@ -7,8 +7,12 @@ import {
   EditIcon,
   StarIcon,
   ExternalLinkIcon,
+  FileTextIcon,
 } from '../../components/Icons'
+import { CredentialViewerModal } from '../../components/common/CredentialViewerModal'
 import { useApp, type DoctorCredentialFileInput } from '../../context/AppContext'
+import { formatDisplayId } from '../../utils/displayId'
+import { matchDoctorSpecialty, normalizeSpecialtyName, resolveSpecialtyOptions } from '../../constants/specialties'
 import type { Doctor } from '../../types/doctor'
 import type { DoctorApplicationItem, DoctorCredentialDocument } from '../../types/models'
 
@@ -22,6 +26,7 @@ const INFO_REQUEST_PRESETS = [
 export const AdminDoctors = () => {
   const {
     doctors,
+    specialties,
     doctorApplications,
     addDoctor,
     approveDoctorApplication,
@@ -33,6 +38,8 @@ export const AdminDoctors = () => {
     toggleDoctorStatus,
     toggleDoctorVerification,
   } = useApp()
+
+  const specialtyOptions = useMemo(() => resolveSpecialtyOptions(specialties), [specialties])
 
   const [activeTab, setActiveTab] = useState<'doctors' | 'requests'>('doctors')
   const [requestStatusFilter, setRequestStatusFilter] = useState<
@@ -54,7 +61,12 @@ export const AdminDoctors = () => {
   const [editAppDocs, setEditAppDocs] = useState<DoctorCredentialDocument[]>([])
   const [editAppNewCertFile, setEditAppNewCertFile] = useState<File | null>(null)
   const [editAppNewNidFile, setEditAppNewNidFile] = useState<File | null>(null)
-  const [openingDocPath, setOpeningDocPath] = useState<string | null>(null)
+  const [viewingCredentials, setViewingCredentials] = useState<{
+    applicantName: string
+    applicantSubline: string
+    documents: DoctorCredentialDocument[]
+    activeIndex: number
+  } | null>(null)
   const [actionBanner, setActionBanner] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
 
   // New Doctor Form State
@@ -64,7 +76,7 @@ export const AdminDoctors = () => {
   const [newPassword, setNewPassword] = useState('')
   const [newGender, setNewGender] = useState<'male' | 'female'>('male')
   const [newDegrees, setNewDegrees] = useState('MBBS, FCPS')
-  const [newSpecialty, setNewSpecialty] = useState('Family Medicine & Primary Care')
+  const [newSpecialty, setNewSpecialty] = useState('General Medicine')
   const [newFee, setNewFee] = useState(800)
   const [newAffiliation, setNewAffiliation] = useState('Dhaka Medical College & Hospital')
   const [newBmdc, setNewBmdc] = useState('')
@@ -98,20 +110,18 @@ export const AdminDoctors = () => {
     })
   }, [doctorApplications, requestStatusFilter, searchTerm])
 
-  const handleOpenCredentialDoc = async (doc: DoctorCredentialDocument) => {
-    setActionBanner(null)
-    setOpeningDocPath(doc.storagePath)
-    try {
-      const signedUrl = await getDoctorCredentialUrl(doc.storagePath)
-      window.open(signedUrl, '_blank', 'noopener,noreferrer')
-    } catch (err) {
-      setActionBanner({
-        type: 'error',
-        text: err instanceof Error ? err.message : 'Unable to open verification document.',
-      })
-    } finally {
-      setOpeningDocPath(null)
-    }
+  const handleOpenCredentialViewer = (
+    app: Pick<DoctorApplicationItem, 'fullName' | 'bmdcRegNumber' | 'nidNumber'>,
+    docs: DoctorCredentialDocument[],
+    index: number
+  ) => {
+    if (docs.length === 0) return
+    setViewingCredentials({
+      applicantName: app.fullName,
+      applicantSubline: `BMDC: ${app.bmdcRegNumber}${app.nidNumber ? ` • NID: ${app.nidNumber}` : ''}`,
+      documents: docs,
+      activeIndex: index,
+    })
   }
 
   const handleRequestMoreInfo = async (e: React.FormEvent) => {
@@ -134,7 +144,7 @@ export const AdminDoctors = () => {
     }
     setActionBanner({
       type: 'success',
-      text: `Additional information request sent to ${requestingInfoApp.fullName}. They can sign in to upload/update the requested details.`,
+      text: `Additional information request sent to ${requestingInfoApp.fullName}. ${res.message || 'In-app notification delivered.'}`,
     })
     setRequestingInfoApp(null)
     setInfoRequestText('')
@@ -204,7 +214,7 @@ export const AdminDoctors = () => {
     }
     setActionBanner({
       type: 'success',
-      text: `${approvingApp.fullName} has been approved and added to Active Doctors.`,
+      text: `${approvingApp.fullName} has been approved and added to Active Doctors. ${res.message || 'In-app notification delivered.'}`,
     })
     setApprovingApp(null)
   }
@@ -222,7 +232,7 @@ export const AdminDoctors = () => {
     }
     setActionBanner({
       type: 'success',
-      text: `${rejectingApp.fullName}'s registration request has been marked as rejected.`,
+      text: `${rejectingApp.fullName}'s registration request has been marked as rejected. ${res.message || 'In-app notification delivered.'}`,
     })
     setRejectingApp(null)
     setRejectReason('')
@@ -238,7 +248,7 @@ export const AdminDoctors = () => {
         const matchesBmdc = doc.bmdcRegNumber?.toLowerCase().includes(q)
         if (!matchesName && !matchesId && !matchesBmdc) return false
       }
-      if (selectedSpecialty !== 'all' && !doc.specialty.toLowerCase().includes(selectedSpecialty.toLowerCase())) {
+      if (selectedSpecialty !== 'all' && !matchDoctorSpecialty(doc.specialty, selectedSpecialty)) {
         return false
       }
       return true
@@ -385,7 +395,7 @@ export const AdminDoctors = () => {
       {/* Filter and Search */}
       <div className="dashboard-card" style={{ marginBottom: '1.5rem', padding: '1rem' }}>
         <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', alignItems: 'center' }}>
-          <div className="input-with-icon" style={{ flex: 1, minWidth: '240px' }}>
+          <div className="input-with-icon" style={{ flex: '1 1 220px', minWidth: 0 }}>
             <SearchIcon size={18} className="input-icon" />
             <input
               type="text"
@@ -405,15 +415,14 @@ export const AdminDoctors = () => {
               className="form-input"
               value={selectedSpecialty}
               onChange={(e) => setSelectedSpecialty(e.target.value)}
-              style={{ width: '220px' }}
+              style={{ width: 'min(100%, 220px)' }}
             >
               <option value="all">All Specialties</option>
-              <option value="family">Family Medicine</option>
-              <option value="pediatrics">Pediatrics</option>
-              <option value="dermatology">Dermatology</option>
-              <option value="mental health">Mental Health</option>
-              <option value="cardiology">Cardiology</option>
-              <option value="neurology">Neurology</option>
+              {specialtyOptions.map((s) => (
+                <option key={s.id} value={s.name}>
+                  {s.name}
+                </option>
+              ))}
             </select>
           ) : (
             <select
@@ -430,7 +439,7 @@ export const AdminDoctors = () => {
                     | 'REJECTED'
                 )
               }
-              style={{ width: '240px' }}
+              style={{ width: 'min(100%, 240px)' }}
             >
               <option value="NEEDS_ACTION">Pending &amp; Info Requested</option>
               <option value="PENDING">Pending Only</option>
@@ -519,23 +528,23 @@ export const AdminDoctors = () => {
                           </div>
                           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', marginTop: '6px' }}>
                             {app.documents.length > 0 ? (
-                              app.documents.map((doc) => (
+                              app.documents.map((doc, docIndex) => (
                                 <button
-                                  key={doc.storagePath}
+                                  key={`${doc.storagePath}-${docIndex}`}
                                   type="button"
                                   className="btn btn-ghost"
-                                  disabled={openingDocPath === doc.storagePath}
-                                  onClick={() => void handleOpenCredentialDoc(doc)}
+                                  onClick={() => handleOpenCredentialViewer(app, app.documents, docIndex)}
                                   style={{
-                                    padding: '2px 7px',
+                                    padding: '3px 8px',
                                     fontSize: '0.72rem',
                                     border: '1px solid var(--color-border)',
-                                    borderRadius: '6px',
+                                    borderRadius: '7px',
+                                    gap: '5px',
                                   }}
-                                  title={`${doc.fileName} (${doc.fileSize})`}
+                                  title={`Preview ${doc.fileName} (${doc.fileSize})`}
                                 >
-                                  <ExternalLinkIcon size={12} />
-                                  <span>{openingDocPath === doc.storagePath ? 'Opening...' : doc.label}</span>
+                                  <FileTextIcon size={12} />
+                                  <span>{doc.label}</span>
                                 </button>
                               ))
                             ) : (
@@ -722,7 +731,7 @@ export const AdminDoctors = () => {
 
                 return (
                   <tr key={doc.id}>
-                    <td><strong>{doc.id}</strong></td>
+                    <td><strong>{formatDisplayId(doc.customId, doc.id, 'Doctor')}</strong></td>
                     <td>
                       <div>
                         <strong>{doc.name}</strong>
@@ -832,7 +841,7 @@ export const AdminDoctors = () => {
               </button>
             </div>
             <form onSubmit={handleCreateDoctor}>
-              <div className="modal-body" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
+              <div className="modal-body responsive-modal-grid">
                 <div>
                   <label className="form-label" style={{ fontWeight: 600 }}>Doctor Full Name (English):</label>
                   <input
@@ -883,13 +892,11 @@ export const AdminDoctors = () => {
                     value={newSpecialty}
                     onChange={(e) => setNewSpecialty(e.target.value)}
                   >
-                    <option value="Family Medicine & Primary Care">Family Medicine & Primary Care</option>
-                    <option value="Pediatrics (Child Health)">Pediatrics (Child Health)</option>
-                    <option value="Dermatology & Skin Care">Dermatology & Skin Care</option>
-                    <option value="Cardiology & Heart Health">Cardiology & Heart Health</option>
-                    <option value="Mental Health & Therapy">Mental Health & Therapy</option>
-                    <option value="Women’s Health & OB-GYN">Women’s Health & OB-GYN</option>
-                    <option value="Neurology">Neurology</option>
+                    {specialtyOptions.map((s) => (
+                      <option key={s.id} value={s.name}>
+                        {s.name}
+                      </option>
+                    ))}
                   </select>
                 </div>
                 <div>
@@ -991,12 +998,20 @@ export const AdminDoctors = () => {
                 </div>
                 <div>
                   <label className="form-label" style={{ fontWeight: 600 }}>Specialty:</label>
-                  <input
-                    type="text"
+                  <select
                     className="form-input"
-                    value={editingDoctor.specialty}
+                    value={normalizeSpecialtyName(editingDoctor.specialty)}
                     onChange={(e) => setEditingDoctor({ ...editingDoctor, specialty: e.target.value })}
-                  />
+                  >
+                    {!specialtyOptions.some((s) => s.name === normalizeSpecialtyName(editingDoctor.specialty)) && (
+                      <option value={editingDoctor.specialty}>{editingDoctor.specialty}</option>
+                    )}
+                    {specialtyOptions.map((s) => (
+                      <option key={s.id} value={s.name}>
+                        {s.name}
+                      </option>
+                    ))}
+                  </select>
                 </div>
                 <div>
                   <label className="form-label" style={{ fontWeight: 600 }}>Degrees:</label>
@@ -1221,7 +1236,7 @@ export const AdminDoctors = () => {
               </button>
             </div>
             <form onSubmit={(e) => void handleUpdateApplication(e)}>
-              <div className="modal-body" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.85rem' }}>
+              <div className="modal-body responsive-modal-grid">
                 <div>
                   <label className="form-label" style={{ fontWeight: 600 }}>Full Name:</label>
                   <input
@@ -1262,13 +1277,21 @@ export const AdminDoctors = () => {
                 </div>
                 <div>
                   <label className="form-label" style={{ fontWeight: 600 }}>Specialty:</label>
-                  <input
-                    type="text"
+                  <select
                     required
                     className="form-input"
-                    value={editingApp.specialty}
+                    value={normalizeSpecialtyName(editingApp.specialty)}
                     onChange={(e) => setEditingApp({ ...editingApp, specialty: e.target.value })}
-                  />
+                  >
+                    {!specialtyOptions.some((s) => s.name === normalizeSpecialtyName(editingApp.specialty)) && (
+                      <option value={editingApp.specialty}>{editingApp.specialty}</option>
+                    )}
+                    {specialtyOptions.map((s) => (
+                      <option key={s.id} value={s.name}>
+                        {s.name}
+                      </option>
+                    ))}
+                  </select>
                 </div>
                 <div>
                   <label className="form-label" style={{ fontWeight: 600 }}>Degrees:</label>
@@ -1342,9 +1365,9 @@ export const AdminDoctors = () => {
                   <div style={{ gridColumn: '1 / -1', fontSize: '0.8rem' }}>
                     <strong>Attached Documents ({editAppDocs.length}):</strong>
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginTop: '6px' }}>
-                      {editAppDocs.map((doc) => (
+                      {editAppDocs.map((doc, docIdx) => (
                         <span
-                          key={doc.storagePath}
+                          key={`${doc.storagePath}-${docIdx}`}
                           style={{
                             display: 'inline-flex',
                             alignItems: 'center',
@@ -1354,7 +1377,16 @@ export const AdminDoctors = () => {
                             border: '1px solid var(--color-border)',
                           }}
                         >
-                          <span>{doc.label}: {doc.fileName}</span>
+                          <button
+                            type="button"
+                            className="btn btn-ghost"
+                            style={{ padding: '0 2px', fontSize: '0.78rem', gap: '4px' }}
+                            onClick={() => handleOpenCredentialViewer(editingApp, editAppDocs, docIdx)}
+                            title="Preview certification"
+                          >
+                            <FileTextIcon size={12} />
+                            <span>{doc.label}: {doc.fileName}</span>
+                          </button>
                           <button
                             type="button"
                             className="btn btn-ghost"
@@ -1390,6 +1422,21 @@ export const AdminDoctors = () => {
             </form>
           </div>
         </div>
+      )}
+
+      {/* MODAL 7: In-Tab Certification Viewer with Left/Right Navigation */}
+      {viewingCredentials && (
+        <CredentialViewerModal
+          applicantName={viewingCredentials.applicantName}
+          applicantSubline={viewingCredentials.applicantSubline}
+          documents={viewingCredentials.documents}
+          activeIndex={viewingCredentials.activeIndex}
+          onChangeIndex={(nextIdx) =>
+            setViewingCredentials((prev) => (prev ? { ...prev, activeIndex: nextIdx } : null))
+          }
+          onClose={() => setViewingCredentials(null)}
+          resolveUrl={getDoctorCredentialUrl}
+        />
       )}
     </div>
   )

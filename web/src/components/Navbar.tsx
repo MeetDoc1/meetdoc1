@@ -11,6 +11,7 @@ import {
 } from './Icons'
 import { useLanguage } from '../context/useLanguage'
 import { useTheme } from '../context/useTheme'
+import { useOptionalApp } from '../context/AppContext'
 
 interface NavbarProps {
   onOpenAuthNotice?: (type: 'login' | 'register') => void
@@ -22,6 +23,8 @@ export const Navbar = (_props: NavbarProps) => {
   const { t, language, toggleLanguage } = useLanguage()
   const { theme, toggleTheme } = useTheme()
   const { pathname } = useLocation()
+  const app = useOptionalApp()
+  const portal = app?.accountPortal ?? null
 
   const handleHomeOrLogoClick = (closeMenu = false) => {
     if (closeMenu) {
@@ -33,20 +36,40 @@ export const Navbar = (_props: NavbarProps) => {
   }
 
   const authAction =
-    pathname === '/login'
+    portal === 'doctor'
       ? {
-          to: '/register',
-          label: language === 'bn' ? 'নিবন্ধন' : 'Register',
+          to: '/doctor/dashboard',
+          label: language === 'bn' ? 'ডাক্তার প্যানেল' : 'Doctor Panel',
         }
-      : pathname === '/register'
+      : portal === 'doctor_pending'
         ? {
-            to: '/login',
-            label: language === 'bn' ? 'লগইন' : 'Login',
+            to: '/doctor-onboarding',
+            label: language === 'bn' ? 'ডাক্তার যাচাইকরণ' : 'Doctor Verification',
           }
-        : {
-            to: '/login',
-            label: language === 'bn' ? 'লগইন / নিবন্ধন' : 'Login / Register',
-          }
+        : portal === 'admin'
+          ? {
+              to: '/admin/dashboard',
+              label: language === 'bn' ? 'অ্যাডমিন প্যানেল' : 'Admin Panel',
+            }
+          : portal === 'patient'
+            ? {
+                to: '/patient/dashboard',
+                label: language === 'bn' ? 'রোগী প্যানেল' : 'Patient Panel',
+              }
+            : pathname === '/login'
+              ? {
+                  to: '/register',
+                  label: language === 'bn' ? 'নিবন্ধন' : 'Register',
+                }
+              : pathname === '/register'
+                ? {
+                    to: '/login',
+                    label: language === 'bn' ? 'লগইন' : 'Login',
+                  }
+                : {
+                    to: '/login',
+                    label: language === 'bn' ? 'লগইন / নিবন্ধন' : 'Login / Register',
+                  }
 
   useEffect(() => {
     const handleScroll = () => {

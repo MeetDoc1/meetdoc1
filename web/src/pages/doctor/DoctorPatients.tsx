@@ -1,19 +1,34 @@
-import { useState, useMemo } from 'react'
+import { useState, useMemo, useEffect } from 'react'
 import {
   UsersIcon,
   SearchIcon,
   CloseIcon,
+  FileTextIcon,
+  DownloadIcon,
 } from '../../components/Icons'
 import { useLanguage } from '../../context/useLanguage'
 import { useApp } from '../../context/AppContext'
+import { formatDisplayId } from '../../utils/displayId'
 import type { PatientProfile } from '../../types/models'
 
 export const DoctorPatients = () => {
   const { language } = useLanguage()
-  const { currentDoctor, appointments, patients } = useApp()
+  const {
+    currentDoctor,
+    appointments,
+    patients,
+    medicalRecords = [],
+    getMedicalRecordDownloadUrl,
+    syncPatientsFromSupabase,
+  } = useApp()
+
+  useEffect(() => {
+    void syncPatientsFromSupabase?.()
+  }, [syncPatientsFromSupabase])
 
   const [searchTerm, setSearchTerm] = useState('')
   const [selectedPatient, setSelectedPatient] = useState<PatientProfile | null>(null)
+  const [openingRecordId, setOpeningRecordId] = useState<string | null>(null)
 
   // Find all patient IDs that have appointments with currentDoctor
   const assignedPatientIds = useMemo(() => {
@@ -38,9 +53,10 @@ export const DoctorPatients = () => {
       if (searchTerm.trim()) {
         const q = searchTerm.toLowerCase()
         const matchesName = p.name.toLowerCase().includes(q) || p.nameBn.includes(q)
+        const matchesId = p.id.toLowerCase().includes(q) || (p.customId || '').toLowerCase().includes(q)
         const matchesPhone = p.phone.includes(q)
         const matchesEmail = p.email.toLowerCase().includes(q)
-        if (!matchesName && !matchesPhone && !matchesEmail) return false
+        if (!matchesName && !matchesId && !matchesPhone && !matchesEmail) return false
       }
       return true
     })
@@ -108,7 +124,7 @@ export const DoctorPatients = () => {
 
                   return (
                     <tr key={pat.id}>
-                      <td><strong>{pat.id}</strong></td>
+                      <td><strong>{formatDisplayId(pat.customId, pat.id, 'Patient')}</strong></td>
                       <td>
                         <strong>{language === 'bn' ? pat.nameBn : pat.name}</strong>
                       </td>
@@ -117,15 +133,15 @@ export const DoctorPatients = () => {
                         <div style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)' }}>{pat.email}</div>
                       </td>
                       <td>
-                        {pat.age} yrs • <strong style={{ color: 'var(--color-rose)' }}>{pat.bloodGroup}</strong>
+                        {pat.age > 0 ? `${pat.age} yrs` : '—'} • <strong style={{ color: 'var(--color-rose)' }}>{pat.bloodGroup || '—'}</strong>
                       </td>
                       <td>
                         <strong>{visitCount}</strong> consultation(s)
                       </td>
                       <td>
-                        {pat.allergies.length > 0 ? (
+                        {(pat.allergies ?? []).length > 0 ? (
                           <span style={{ color: '#b91c1c', fontSize: '0.8rem', fontWeight: 600 }}>
-                            ⚠️ {pat.allergies.join(', ')}
+                            ⚠️ {(pat.allergies ?? []).join(', ')}
                           </span>
                         ) : (
                           <span style={{ color: 'var(--color-text-muted)', fontSize: '0.8rem' }}>None</span>
@@ -165,7 +181,7 @@ export const DoctorPatients = () => {
                   Patient Clinical Profile — {selectedPatient.name}
                 </h3>
                 <span style={{ fontSize: '0.8rem', color: 'var(--color-text-muted)' }}>
-                  ID: {selectedPatient.id} • Registered: {selectedPatient.joinedDate}
+                  ID: {formatDisplayId(selectedPatient.customId, selectedPatient.id, 'Patient')} • Registered: {selectedPatient.joinedDate}
                 </span>
               </div>
               <button
@@ -192,7 +208,7 @@ export const DoctorPatients = () => {
               >
                 <div>
                   <span style={{ color: 'var(--color-text-muted)', fontSize: '0.75rem' }}>Age & Gender:</span>
-                  <div><strong>{selectedPatient.age} yrs • {selectedPatient.gender}</strong></div>
+                  <div><strong>{selectedPatient.age > 0 ? `${selectedPatient.age} yrs` : '—'} • {selectedPatient.gender}</strong></div>
                 </div>
                 <div>
                   <span style={{ color: 'var(--color-text-muted)', fontSize: '0.75rem' }}>Blood Group:</span>
@@ -204,8 +220,14 @@ export const DoctorPatients = () => {
                   <div style={{ fontSize: '0.75rem' }}>{selectedPatient.emergencyContact.phone}</div>
                 </div>
                 <div>
+                  <span style={{ color: 'var(--color-text-muted)', fontSize: '0.75rem' }}>Known Allergies:</span>
+                  <div style={{ color: (selectedPatient.allergies ?? []).length > 0 ? '#b91c1c' : undefined, fontWeight: (selectedPatient.allergies ?? []).length > 0 ? 600 : undefined }}>
+                    {(selectedPatient.allergies ?? []).length > 0 ? (selectedPatient.allergies ?? []).join(', ') : 'None'}
+                  </div>
+                </div>
+                <div>
                   <span style={{ color: 'var(--color-text-muted)', fontSize: '0.75rem' }}>Chronic Conditions:</span>
-                  <div>{selectedPatient.chronicConditions.join(', ') || 'None'}</div>
+                  <div>{(selectedPatient.chronicConditions ?? []).join(', ') || 'None'}</div>
                 </div>
               </div>
 
@@ -249,6 +271,68 @@ export const DoctorPatients = () => {
                     </tbody>
                   </table>
                 </div>
+              </div>
+
+              {/* Uploaded Lab Reports & Past Prescriptions */}
+              <div>
+                <strong style={{ fontSize: '0.92rem', color: 'var(--color-text-title)', display: 'block', marginBottom: '8px' }}>
+                  Past Medical Records & Lab Reports ({medicalRecords.filter((r) => r.patientId === selectedPatient.id).length}):
+                </strong>
+                {medicalRecords.filter((r) => r.patientId === selectedPatient.id).length === 0 ? (
+                  <div style={{ fontSize: '0.82rem', color: 'var(--color-text-muted)' }}>
+                    No uploaded lab reports or prior medical records for {selectedPatient.name}.
+                  </div>
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                    {medicalRecords
+                      .filter((r) => r.patientId === selectedPatient.id)
+                      .map((rec) => (
+                        <div
+                          key={rec.id}
+                          style={{
+                            padding: '10px 12px',
+                            borderRadius: '8px',
+                            border: '1px solid var(--color-border)',
+                            backgroundColor: 'var(--color-bg-card)',
+                            fontSize: '0.82rem',
+                          }}
+                        >
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                              <FileTextIcon size={14} className="text-teal" />
+                              <strong>{rec.title}</strong>
+                              <span style={{ color: 'var(--color-text-muted)' }}>({rec.type} • {rec.date})</span>
+                            </div>
+                            {rec.fileUrl && (
+                              <button
+                                type="button"
+                                className="btn btn-secondary btn-sm"
+                                disabled={openingRecordId === rec.id}
+                                onClick={async () => {
+                                  setOpeningRecordId(rec.id)
+                                  try {
+                                    const url = await getMedicalRecordDownloadUrl(rec.fileUrl!)
+                                    if (url) window.open(url, '_blank', 'noopener,noreferrer')
+                                  } finally {
+                                    setOpeningRecordId(null)
+                                  }
+                                }}
+                                style={{ gap: '4px' }}
+                              >
+                                <DownloadIcon size={12} />
+                                <span>{openingRecordId === rec.id ? 'Opening...' : 'Open'}</span>
+                              </button>
+                            )}
+                          </div>
+                          {rec.interpretation?.summary && (
+                            <div style={{ marginTop: '4px', color: 'var(--color-text-body)' }}>
+                              {rec.interpretation.summary}
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                  </div>
+                )}
               </div>
             </div>
 

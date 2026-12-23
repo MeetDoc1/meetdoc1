@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../../state/app_state.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../shared/widgets/patient_records_sheet.dart';
 
 class DoctorPatientsTab extends StatelessWidget {
   final AppState state;
@@ -65,7 +66,7 @@ class DoctorPatientsTab extends StatelessWidget {
                                   style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
                                 ),
                                 Text(
-                                  '${patient.phone} • Age ${patient.age} (${patient.gender})',
+                                  '${patient.phone} • Age ${patient.age > 0 ? '${patient.age} yrs' : '—'} (${patient.gender})',
                                   style: const TextStyle(fontSize: 12, color: AppColors.lightTextMuted),
                                 ),
                               ],
@@ -86,8 +87,37 @@ class DoctorPatientsTab extends StatelessWidget {
                       ),
                       const SizedBox(height: 10),
                       Text(
-                        'Allergies: ${patient.allergies.join(", ")}',
-                        style: const TextStyle(fontSize: 11, color: Colors.red, fontWeight: FontWeight.w600),
+                        'Allergies: ${patient.allergies.isNotEmpty ? patient.allergies.join(", ") : "None"}',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: patient.allergies.isNotEmpty ? Colors.red : AppColors.lightTextMuted,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'Chronic Conditions: ${patient.chronicConditions.isNotEmpty ? patient.chronicConditions.join(", ") : "None"}',
+                        style: const TextStyle(
+                          fontSize: 11,
+                          color: AppColors.lightTextMuted,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: TextButton.icon(
+                          icon: const Icon(Icons.folder_shared_outlined, size: 16),
+                          label: Text(
+                            'Past Records (${state.medicalRecords.where((r) => r.patientId == patient.id).length})',
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                          onPressed: () => showPatientRecordsSheet(
+                            context,
+                            state,
+                            patientId: patient.id,
+                            patientName: lang == 'bn' ? patient.nameBn : patient.name,
+                          ),
+                        ),
                       ),
                     ],
                   ),

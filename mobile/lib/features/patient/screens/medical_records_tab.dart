@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import '../../../models/models.dart';
 import '../../../state/app_state.dart';
@@ -16,6 +18,12 @@ class MedicalRecordsTab extends StatefulWidget {
 class _MedicalRecordsTabState extends State<MedicalRecordsTab> {
   MedicalRecordItem? _selectedRecord;
   String _interpretationLang = 'en';
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(widget.state.syncPatientsFromSupabase());
+  }
 
   void _showUploadDialog() {
     final titleController = TextEditingController();
@@ -132,10 +140,15 @@ class _MedicalRecordsTabState extends State<MedicalRecordsTab> {
   @override
   Widget build(BuildContext context) {
     final lang = widget.state.language;
-    final records = widget.state.medicalRecords;
-    final activeRecord = _selectedRecord ?? (records.isNotEmpty ? records.first : null);
+    return ListenableBuilder(
+      listenable: widget.state,
+      builder: (context, _) {
+        final patient = widget.state.currentPatient;
+        final records = widget.state.medicalRecords;
+        final activeRecord =
+            _selectedRecord ?? (records.isNotEmpty ? records.first : null);
 
-    return Scaffold(
+        return Scaffold(
       floatingActionButton: FloatingActionButton.extended(
         icon: const Icon(Icons.add_rounded),
         label: Text(lang == 'bn' ? 'আপলোড করুন' : 'Upload'),
@@ -164,6 +177,80 @@ class _MedicalRecordsTabState extends State<MedicalRecordsTab> {
               ],
             ),
             const SizedBox(height: 10),
+
+            // Allergies & Chronic Conditions Summary Card
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: Theme.of(context).cardTheme.color,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: AppColors.lightBorder),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    lang == 'bn' ? 'অ্যালার্জি (Known Allergies)' : 'Known Allergies',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold,
+                      color: AppColors.lightTextMuted,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  if (patient.allergies.isEmpty)
+                    Text(
+                      lang == 'bn' ? 'কোনো অ্যালার্জি নেই' : 'None recorded',
+                      style: const TextStyle(fontSize: 12.5, color: AppColors.lightTextMuted),
+                    )
+                  else
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: patient.allergies
+                          .map((a) => Chip(
+                                label: Text(a, style: const TextStyle(fontSize: 11.5)),
+                                backgroundColor: Colors.red.withValues(alpha: 0.1),
+                                labelStyle: const TextStyle(color: Colors.red, fontWeight: FontWeight.w600),
+                                padding: EdgeInsets.zero,
+                                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              ))
+                          .toList(),
+                    ),
+                  const Divider(height: 18),
+                  Text(
+                    lang == 'bn' ? 'দীর্ঘমেয়াদী রোগ (Chronic Conditions)' : 'Chronic Conditions',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.bold,
+                      color: AppColors.lightTextMuted,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  if (patient.chronicConditions.isEmpty)
+                    Text(
+                      lang == 'bn' ? 'কোনো দীর্ঘমেয়াদী রোগ নেই' : 'None recorded',
+                      style: const TextStyle(fontSize: 12.5, color: AppColors.lightTextMuted),
+                    )
+                  else
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: patient.chronicConditions
+                          .map((c) => Chip(
+                                label: Text(c, style: const TextStyle(fontSize: 11.5)),
+                                backgroundColor: Colors.amber.withValues(alpha: 0.16),
+                                labelStyle: const TextStyle(color: Color(0xFF92400E), fontWeight: FontWeight.w600),
+                                padding: EdgeInsets.zero,
+                                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              ))
+                          .toList(),
+                    ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
 
             // Horizontal Document Cards Carousel
             SizedBox(
@@ -405,6 +492,8 @@ class _MedicalRecordsTabState extends State<MedicalRecordsTab> {
           ],
         ),
       ),
+        );
+      },
     );
   }
 }

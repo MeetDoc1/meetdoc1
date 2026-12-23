@@ -9,19 +9,25 @@ import {
   AlertCircleIcon,
 } from '../../components/Icons'
 import { useApp } from '../../context/AppContext'
+import { withEffectiveAppointmentStatus } from '../../utils/callEligibility'
 
 export const AdminDashboard = () => {
   const { doctors, patients, appointments, transactions } = useApp()
 
   const [dateRange, setDateRange] = useState<'30days' | '90days' | 'year'>('30days')
 
+  const effectiveAppointments = useMemo(
+    () => appointments.map((a) => withEffectiveAppointmentStatus(a)),
+    [appointments]
+  )
+
   // Core metrics
   const totalPatients = patients.length
   const verifiedDoctors = doctors.filter((d) => d.isVerified !== false).length
-  const totalAppointments = appointments.length
-  const completedConsultations = appointments.filter((a) => a.status === 'COMPLETED').length
-  const cancelledAppointments = appointments.filter((a) => a.status === 'CANCELLED').length
-  const noShows = appointments.filter((a) => a.status === 'NO_SHOW').length
+  const totalAppointments = effectiveAppointments.length
+  const completedConsultations = effectiveAppointments.filter((a) => a.status === 'COMPLETED').length
+  const cancelledAppointments = effectiveAppointments.filter((a) => a.status === 'CANCELLED').length
+  const noShows = effectiveAppointments.filter((a) => a.status === 'NO_SHOW').length
 
   // Financial totals
   const totalGrossVolume = transactions
@@ -70,22 +76,14 @@ export const AdminDashboard = () => {
         }}
       >
         <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
-            <span className="role-badge-pill role-badge-admin">Super Admin Console</span>
-            <span style={{ fontSize: '0.8rem', color: 'var(--color-text-muted)' }}>
-              Environment: Production Telehealth Demo
-            </span>
-          </div>
-          <h2 style={{ fontSize: '1.6rem', fontWeight: 800, color: 'var(--color-text-title)', margin: '4px 0' }}>
-            Platform Operational Analytics
+          <span className="role-badge-pill role-badge-admin">Super Admin</span>
+          <h2 style={{ fontSize: '1.45rem', fontWeight: 800, color: 'var(--color-text-title)', margin: '4px 0 0' }}>
+            Platform Analytics
           </h2>
-          <p style={{ color: 'var(--color-text-body)', margin: '4px 0 0', fontSize: '0.92rem' }}>
-            Multi-specialty provider verification, financial split auditing, and clinical operations overview.
-          </p>
         </div>
 
         {/* Date Filter selector */}
-        <div style={{ display: 'flex', gap: '6px' }}>
+        <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
           <button
             type="button"
             className={`filter-btn-pill ${dateRange === '30days' ? 'active' : ''}`}
@@ -111,7 +109,7 @@ export const AdminDashboard = () => {
       </div>
 
       {/* 8 Primary Summary Cards */}
-      <div className="stat-cards-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))' }}>
+      <div className="stat-cards-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))' }}>
         <div className="stat-card">
           <div>
             <div className="stat-card-label">Registered Patients</div>
@@ -311,6 +309,12 @@ export const AdminDashboard = () => {
             <div>
               <div className="stat-card-label">Compliance</div>
               <strong style={{ color: 'var(--color-text-title)' }}>Active Sessions Audit →</strong>
+            </div>
+          </Link>
+          <Link to="/admin/records" className="stat-card" style={{ textDecoration: 'none' }}>
+            <div>
+              <div className="stat-card-label">Call Proof</div>
+              <strong style={{ color: 'var(--color-text-title)' }}>Call Records &amp; JPGs →</strong>
             </div>
           </Link>
         </div>

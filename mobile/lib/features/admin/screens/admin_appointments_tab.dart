@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 
+import '../../../core/constants/specialties.dart';
 import '../../../state/app_state.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../shared/widgets/status_badge.dart';
 import '../../../utils/appointment_filters.dart';
+import '../../../utils/display_id.dart';
 
 class AdminAppointmentsTab extends StatefulWidget {
   final AppState state;
@@ -16,6 +18,7 @@ class AdminAppointmentsTab extends StatefulWidget {
 
 class _AdminAppointmentsTabState extends State<AdminAppointmentsTab> {
   String _selectedStatus = 'ALL';
+  String _selectedSpecialty = 'all';
   final _searchController = TextEditingController();
   String _query = '';
 
@@ -28,11 +31,15 @@ class _AdminAppointmentsTabState extends State<AdminAppointmentsTab> {
   @override
   Widget build(BuildContext context) {
     final lang = widget.state.language;
+    final specOptions = resolveSpecialtyOptions(widget.state.specialties);
 
+    final clinicNow = widget.state.clinicNow;
     final apts = filterAdminAppointments(
       widget.state.appointments,
       statusFilter: _selectedStatus,
+      specialtyFilter: _selectedSpecialty,
       query: _query,
+      clinicNowUtc: clinicNow,
     );
 
     return Column(
@@ -47,7 +54,7 @@ class _AdminAppointmentsTabState extends State<AdminAppointmentsTab> {
                 controller: _searchController,
                 onChanged: (val) => setState(() => _query = val),
                 decoration: const InputDecoration(
-                  hintText: 'Search by Apt ID, patient, or doctor...',
+                  hintText: 'Search by Apt ID, patient, doctor, or specialty...',
                   prefixIcon: Icon(Icons.search, size: 20),
                   contentPadding: EdgeInsets.symmetric(vertical: 8),
                 ),
@@ -63,6 +70,41 @@ class _AdminAppointmentsTabState extends State<AdminAppointmentsTab> {
                       color: AppColors.lightTextMuted,
                     ),
                   ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: DropdownButton<String>(
+                      value: _selectedSpecialty,
+                      isExpanded: true,
+                      underline: const SizedBox(),
+                      items: [
+                        const DropdownMenuItem(
+                          value: 'all',
+                          child: Text(
+                            'All Specialties',
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 12.5),
+                          ),
+                        ),
+                        ...specOptions.map((s) {
+                          final name = s['name']?.toString() ?? '';
+                          return DropdownMenuItem(
+                            value: name,
+                            child: Text(
+                              name,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontSize: 12.5),
+                            ),
+                          );
+                        }),
+                      ],
+                      onChanged: (val) {
+                        if (val != null) {
+                          setState(() => _selectedSpecialty = val);
+                        }
+                      },
+                    ),
+                  ),
+                  const SizedBox(width: 8),
                   DropdownButton<String>(
                     value: _selectedStatus,
                     underline: const SizedBox(),
@@ -129,14 +171,17 @@ class _AdminAppointmentsTabState extends State<AdminAppointmentsTab> {
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         Text(
-                          apt.id,
+                          formatDisplayId(apt.customId, rawId: apt.id),
                           style: const TextStyle(
                             fontWeight: FontWeight.bold,
                             fontSize: 13,
                             color: AppColors.primary,
                           ),
                         ),
-                        StatusBadge(status: apt.status, language: lang),
+                        StatusBadge(
+                          status: effectiveAppointmentStatus(apt, clinicNow),
+                          language: lang,
+                        ),
                       ],
                     ),
                     const SizedBox(height: 6),

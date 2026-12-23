@@ -6,16 +6,22 @@ import {
   CreditCardIcon,
   ClockIcon,
   AlertCircleIcon,
+  ArrowRightIcon,
 } from '../Icons'
+import { BkashBirdMark, BkashLogo } from './BkashLogo'
 import type { Doctor } from '../../types/doctor'
 import { useLanguage } from '../../context/useLanguage'
 import { useApp } from '../../context/AppContext'
+import { formatDisplayId } from '../../utils/displayId'
 import {
-  createBkashPaymentSession,
   fetchBkashStatus,
   isPaymentGatewayConfigured,
+  openBkashCheckoutWindow,
   type BkashGatewayStatus,
 } from '../../lib/paymentGateway'
+import { useBkashPopupCheckout } from '../../hooks/useBkashPopupCheckout'
+import { BkashPopupCheckoutModal } from './BkashPopupCheckoutModal'
+import { BkashSandboxHelper } from './BkashSandboxHelper'
 import { formatTime12Hour } from '../../utils/scheduleUtils'
 
 interface BookingPaymentModalProps {
@@ -34,19 +40,31 @@ export const BookingPaymentModal: React.FC<BookingPaymentModalProps> = ({
   onSuccess,
 }) => {
   const { language } = useLanguage()
-  const { bookAppointment, currentPatient } = useApp()
+  const { bookAppointment, currentPatient, refreshAllData } = useApp()
 
   const [reason, setReason] = useState('')
   const [selectedSymptoms, setSelectedSymptoms] = useState<string[]>([])
   const [paymentMethod, setPaymentMethod] = useState<'bKash' | 'Nagad' | 'Visa/Mastercard'>('bKash')
-  const [phoneNumber, setPhoneNumber] = useState(currentPatient?.phone || '')
+  const [phoneNumber, setPhoneNumber] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
+  const [handoffState, setHandoffState] = useState<'idle' | 'reserving' | 'redirecting'>('idle')
+  const [bookedRef, setBookedRef] = useState<string | null>(null)
   const [bkashStatus, setBkashStatus] = useState<BkashGatewayStatus>({
     provider: 'bKash',
     configured: false,
     settlementConfigured: false,
     mode: 'sandbox',
+  })
+
+  const {
+    popupSession,
+    startPopupCheckout,
+    focusOrReopenPopup,
+    retryNewCheckout,
+    dismissPopupSession,
+  } = useBkashPopupCheckout({
+    refreshAllData,
   })
 
   useEffect(() => {
@@ -81,7 +99,13 @@ export const BookingPaymentModal: React.FC<BookingPaymentModalProps> = ({
   const handleConfirmBooking = async (e: React.FormEvent) => {
     e.preventDefault()
     setIsSubmitting(true)
+    setHandoffState('reserving')
     setError(null)
+
+    const shouldTryBkashPopup = paymentMethod === 'bKash'
+    const preopened = shouldTryBkashPopup
+      ? openBkashCheckoutWindow(`bKash Checkout — ${doctor.name}`)
+      : null
 
     const res = await bookAppointment({
       doctorId: doctor.id,
@@ -93,296 +117,508 @@ export const BookingPaymentModal: React.FC<BookingPaymentModalProps> = ({
       customerPhone: phoneNumber.trim() || undefined,
     })
 
-    setIsSubmitting(false)
-
     if (res.success && (res.customId || res.appointmentId)) {
-      if (isBkashReady && res.appointmentId) {
-        try {
-          setIsSubmitting(true)
-          const checkout = await createBkashPaymentSession({
-            appointmentId: res.appointmentId,
-            customId: res.customId,
-            amount: doctor.consultationFee,
-            payerReference: phoneNumber.trim() || currentPatient?.phone || undefined,
-            callbackOrigin: window.location.origin,
-          })
-          window.location.assign(checkout.bkashURL)
-          return
-        } catch (bkashErr) {
-          setIsSubmitting(false)
+      const refLabel = formatDisplayId(res.customId, res.appointmentId, 'Confirmed Booking')
+      setBookedRef(refLabel)
+
+      if (shouldTryBkashPopup && res.appointmentId) {
+        const launch = await startPopupCheckout({
+          appointmentId: res.appointmentId,
+          customId: res.customId,
+          doctorName: doctor.name,
+          amount: doctor.consultationFee,
+          paymentPurpose: 'ALL',
+          payerReference: phoneNumber.trim() || currentPatient?.phone || undefined,
+          preopenedWindow: preopened,
+        })
+
+        setIsSubmitting(false)
+        setHandoffState('idle')
+
+        if (!launch.launched) {
           setError(
-            `${bkashErr instanceof Error ? bkashErr.message : 'Unable to launch bKash checkout.'} ` +
-              `Your slot (${res.customId || res.appointmentId}) is reserved with payment status PENDING.`
+            `${launch.error || 'Unable to launch bKash popup.'} ` +
+              `Your appointment (${refLabel}) is held for 30 minutes in Patient Overview & My Appointments so you can complete payment anytime.`
           )
-          return
         }
+        return
       }
-      onSuccess(res.customId || res.appointmentId || '', res.paymentNotice)
+
+      if (preopened && !preopened.closed) preopened.close()
+      setIsSubmitting(false)
+      setHandoffState('idle')
+      onSuccess(refLabel, res.paymentNotice)
     } else {
+      if (preopened && !preopened.closed) preopened.close()
+      setIsSubmitting(false)
+      setHandoffState('idle')
       setError(res.error || 'Failed to complete booking.')
     }
   }
 
   const doctorName = language === 'bn' ? doctor.nameBn : doctor.name
   const doctorSpecialty = language === 'bn' ? doctor.specialtyBn : doctor.specialty
+  const doctorInitial = doctor.name.replace(/^Dr\.\s*/i, '').charAt(0).toUpperCase() || 'D'
+  const formattedFee = doctor.consultationFee.toLocaleString('en-BD')
 
   return (
-    <div className="modal-overlay" role="dialog" aria-modal="true" onClick={onClose}>
+    <div
+      className="modal-overlay"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="checkout-modal-title"
+      onClick={() => {
+        if (handoffState !== 'redirecting') onClose()
+      }}
+    >
       <div
-        className="modal-dialog"
+        className="modal-dialog modal-dialog-checkout"
         onClick={(e) => e.stopPropagation()}
-        style={{ maxWidth: '580px' }}
       >
+        {/* Pinned Header */}
         <div className="modal-header">
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
             <div
               style={{
-                width: '36px',
-                height: '36px',
-                borderRadius: '8px',
+                width: '38px',
+                height: '38px',
+                borderRadius: '11px',
                 background: 'var(--color-primary-light)',
+                border: '1px solid var(--color-primary-border)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
                 color: 'var(--color-primary)',
+                flexShrink: 0,
               }}
             >
-              <VideoIcon size={20} />
+              <VideoIcon size={19} />
             </div>
             <div>
-              <h3 className="modal-title">
+              <h3 id="checkout-modal-title" className="modal-title">
                 {language === 'bn'
                   ? 'অ্যাপয়েন্টমেন্ট ও পেমেন্ট নিশ্চিতকরণ'
                   : 'Confirm Appointment & Checkout'}
               </h3>
               <span style={{ fontSize: '0.78rem', color: 'var(--color-text-muted)' }}>
                 {language === 'bn'
-                  ? 'অনলাইন এইচডি ভিডিও কনসালটেশন (২০ মিনিট)'
-                  : 'Online Telehealth Consultation (20 mins)'}
+                  ? 'অনলাইন ভিডিও কনসালটেশন • ২০ মিনিট'
+                  : '20 min • HD Video Consultation'}
               </span>
             </div>
           </div>
-          <button type="button" className="btn btn-ghost" style={{ padding: '6px' }} onClick={onClose}>
-            <CloseIcon size={20} />
-          </button>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+            <div className="checkout-header-steps" aria-hidden="true">
+              <span className="is-current">1. Details</span>
+              <span>→</span>
+              <span>2. Pay</span>
+              <span>→</span>
+              <span>3. Confirmed</span>
+            </div>
+            {handoffState !== 'redirecting' && (
+              <button
+                type="button"
+                className="btn btn-ghost"
+                style={{ padding: '8px', minWidth: '38px', minHeight: '38px' }}
+                onClick={onClose}
+                aria-label="Close checkout dialog"
+              >
+                <CloseIcon size={20} />
+              </button>
+            )}
+          </div>
         </div>
 
-        <form onSubmit={(e) => void handleConfirmBooking(e)}>
-          <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-            {/* Summary strip */}
-            <div
-              style={{
-                padding: '12px 14px',
-                borderRadius: '10px',
-                backgroundColor: 'var(--color-bg-card-alt)',
-                border: '1px solid var(--color-border)',
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                flexWrap: 'wrap',
-                gap: '8px',
-              }}
-            >
-              <div>
-                <strong style={{ fontSize: '0.95rem', color: 'var(--color-text-title)' }}>
-                  {doctorName}
-                </strong>
-                <div style={{ fontSize: '0.8rem', color: 'var(--color-text-muted)' }}>
-                  {doctorSpecialty}
-                </div>
+        {handoffState === 'redirecting' ? (
+          <div className="bkash-handoff-stage">
+            <div className="bkash-bridge-visual" aria-hidden="true">
+              <div className="bkash-bridge-node">
+                <img
+                  src="/meetdoc-mark.png"
+                  alt="MeetDoc"
+                  style={{ width: '34px', height: '34px', objectFit: 'contain' }}
+                />
+              </div>
+              <div className="bkash-bridge-track">
+                <div className="bkash-bridge-pulse" />
+              </div>
+              <div className="bkash-bridge-node is-bkash">
+                <img
+                  src="/bkash-logo.png"
+                  alt="bKash"
+                  style={{ width: '56px', height: '56px', objectFit: 'cover' }}
+                />
+              </div>
+            </div>
+            <div>
+              <h4 style={{ fontSize: '1.15rem', fontWeight: 800, color: 'var(--color-text-title)', margin: 0 }}>
+                {language === 'bn'
+                  ? 'নিরাপদ বিকাশ গেটওয়েতে নিয়ে যাওয়া হচ্ছে...'
+                  : 'Connecting to bKash Secure Gateway...'}
+              </h4>
+              <p style={{ fontSize: '0.86rem', color: 'var(--color-text-muted)', marginTop: '6px', maxWidth: '400px' }}>
+                {language === 'bn'
+                  ? `আপনার স্লট সংরক্ষিত হয়েছে। ৳${formattedFee} অনুমোদনের জন্য অফিসিয়াল বিকাশ পেজে রিডাইরেক্ট করা হচ্ছে।`
+                  : `Your slot with ${doctorName} is reserved. Authorizing ৳${formattedFee} BDT via bKash Tokenized Checkout.`}
+              </p>
+            </div>
+            <span className="bkash-mode-pill">
+              <ShieldCheckIcon size={13} />
+              <span>256-bit Encrypted Handoff</span>
+            </span>
+          </div>
+        ) : (
+          <form onSubmit={(e) => void handleConfirmBooking(e)}>
+            {/* Scrollable Body (Fits in one glance on Desktop; only scrolls cleanly on tiny viewports) */}
+            <div className="modal-body">
+              {error && (
                 <div
+                  role="alert"
                   style={{
-                    fontSize: '0.82rem',
-                    color: 'var(--color-primary)',
-                    fontWeight: 600,
-                    marginTop: '4px',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '4px',
+                    padding: '10px 14px',
+                    borderRadius: '12px',
+                    backgroundColor: '#fee2e2',
+                    border: '1px solid #fca5a5',
+                    color: '#991b1b',
+                    fontSize: '0.83rem',
+                    lineHeight: 1.45,
+                    marginBottom: '1rem',
                   }}
                 >
-                  <ClockIcon size={14} />
-                  <span>
-                    {date} • {formatTime12Hour(time)} (20 min)
-                  </span>
+                  {error}
                 </div>
-              </div>
-              <div style={{ textAlign: 'right' }}>
-                <div style={{ fontSize: '0.72rem', color: 'var(--color-text-muted)' }}>
-                  Consultation Fee
+              )}
+
+              <div className="checkout-split-body">
+                {/* LEFT PANE: Visit Details, Symptoms & Wallet Number */}
+                <div className="checkout-left-pane">
+                  <div>
+                    <label
+                      htmlFor="checkout-visit-reason"
+                      className="form-label"
+                      style={{ fontWeight: 700, fontSize: '0.84rem' }}
+                    >
+                      {language === 'bn' ? 'পরামর্শের কারণ' : 'Reason for Visit'}
+                    </label>
+                    <textarea
+                      id="checkout-visit-reason"
+                      rows={2}
+                      required
+                      className="form-input"
+                      placeholder={
+                        language === 'bn'
+                          ? 'সংক্ষেপে আপনার লক্ষণ লিখুন...'
+                          : 'Briefly describe your symptoms...'
+                      }
+                      value={reason}
+                      onChange={(e) => setReason(e.target.value)}
+                    />
+                  </div>
+
+                  <div>
+                    <span
+                      className="form-label"
+                      style={{ fontWeight: 700, fontSize: '0.84rem', display: 'block', marginBottom: '6px' }}
+                    >
+                      {language === 'bn' ? 'লক্ষণ (ঐচ্ছিক)' : 'Symptoms (Optional)'}
+                    </span>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                      {commonSymptoms.map((sym) => {
+                        const active = selectedSymptoms.includes(sym)
+                        return (
+                          <button
+                            key={sym}
+                            type="button"
+                            onClick={() => toggleSymptom(sym)}
+                            className={`filter-btn-pill ${active ? 'active' : ''}`}
+                            style={{ fontSize: '0.78rem', padding: '5px 11px', cursor: 'pointer' }}
+                          >
+                            {sym}
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="checkout-wallet-phone"
+                      className="form-label"
+                      style={{ fontWeight: 700, fontSize: '0.84rem' }}
+                    >
+                      {paymentMethod === 'bKash'
+                        ? language === 'bn'
+                          ? 'বিকাশ ওয়ালেট নম্বর'
+                          : 'bKash Wallet Number'
+                        : language === 'bn'
+                        ? 'যোগাযোগের মোবাইল নম্বর'
+                        : 'Contact Phone Number'}
+                    </label>
+                    <input
+                      id="checkout-wallet-phone"
+                      type="tel"
+                      className="form-input"
+                      placeholder={paymentMethod === 'bKash' ? 'Enter bKash number (01XXXXXXXXX)' : '01XXXXXXXXX'}
+                      value={phoneNumber}
+                      onChange={(e) => setPhoneNumber(e.target.value)}
+                    />
+                    {isBkashReady && bkashStatus.mode === 'sandbox' && (
+                      <BkashSandboxHelper language={language} />
+                    )}
+                  </div>
                 </div>
-                <strong style={{ fontSize: '1.25rem', color: 'var(--color-primary)' }}>
-                  {doctor.currency}
-                  {doctor.consultationFee}
-                </strong>
+
+                {/* RIGHT PANE: Order Summary & Payment Method Card */}
+                <div className="checkout-right-pane">
+                  {/* Doctor & Slot Summary */}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                    <div className="checkout-pass-avatar" aria-hidden="true">
+                      {doctorInitial}
+                    </div>
+                    <div style={{ minWidth: 0 }}>
+                      <strong
+                        style={{
+                          fontSize: '0.95rem',
+                          color: 'var(--color-text-title)',
+                          display: 'block',
+                          whiteSpace: 'nowrap',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                        }}
+                      >
+                        {doctorName}
+                      </strong>
+                      <div style={{ fontSize: '0.78rem', color: 'var(--color-text-muted)' }}>
+                        {doctorSpecialty}
+                      </div>
+                      <div
+                        style={{
+                          fontSize: '0.78rem',
+                          color: 'var(--color-primary)',
+                          fontWeight: 700,
+                          marginTop: '3px',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '4px',
+                        }}
+                      >
+                        <ClockIcon size={13} />
+                        <span>
+                          {date} • {formatTime12Hour(time)}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Fee Breakdown */}
+                  <div className="checkout-order-rows">
+                    <div className="checkout-order-row">
+                      <span>{language === 'bn' ? 'কনসালটেশন ফি (২০ মি.)' : 'Consultation Fee (20 min)'}</span>
+                      <strong style={{ color: 'var(--color-text-title)', fontVariantNumeric: 'tabular-nums' }}>
+                        {doctor.currency}
+                        {formattedFee}
+                      </strong>
+                    </div>
+                    <div className="checkout-order-row">
+                      <span>{language === 'bn' ? 'স্লট সুরক্ষা ও রসিদ' : 'Slot Lock & Digital Receipt'}</span>
+                      <span style={{ color: 'var(--color-primary)', fontWeight: 700 }}>
+                        {language === 'bn' ? 'বিনামূল্যে' : 'Included'}
+                      </span>
+                    </div>
+                    <div className="checkout-order-row is-total">
+                      <span>{language === 'bn' ? 'মোট প্রদেয়' : 'Total Due'}</span>
+                      <span style={{ fontSize: '1.18rem', fontVariantNumeric: 'tabular-nums' }}>
+                        {doctor.currency}
+                        {formattedFee}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Payment Method Selector */}
+                  <div>
+                    <span
+                      className="form-label"
+                      style={{
+                        fontWeight: 700,
+                        fontSize: '0.8rem',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                        marginBottom: '6px',
+                      }}
+                    >
+                      <CreditCardIcon size={14} />
+                      <span>{language === 'bn' ? 'পেমেন্ট মাধ্যম' : 'Payment Method'}</span>
+                    </span>
+                    <div className="bkash-method-grid">
+                      <button
+                        type="button"
+                        onClick={() => setPaymentMethod('bKash')}
+                        className={`payment-method-card is-bkash ${paymentMethod === 'bKash' ? 'active' : ''}`}
+                      >
+                        <BkashLogo size="sm" language={language} />
+                        <span className="payment-method-sub">
+                          {bkashStatus.configured && <span className="payment-method-live-dot" />}
+                          <span>
+                            {bkashStatus.configured
+                              ? language === 'bn'
+                                ? 'তাৎক্ষণিক'
+                                : 'Instant'
+                              : 'Reserve'}
+                          </span>
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setPaymentMethod('Nagad')}
+                        className={`payment-method-card ${paymentMethod === 'Nagad' ? 'active' : ''}`}
+                      >
+                        <span style={{ fontWeight: 700, fontSize: '0.84rem' }}>
+                          {language === 'bn' ? 'নগদ' : 'Nagad'}
+                        </span>
+                        <span className="payment-method-sub">
+                          {language === 'bn' ? 'রিজার্ভ' : 'Reserve'}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setPaymentMethod('Visa/Mastercard')}
+                        className={`payment-method-card ${paymentMethod === 'Visa/Mastercard' ? 'active' : ''}`}
+                      >
+                        <span style={{ fontWeight: 700, fontSize: '0.82rem' }}>Card</span>
+                        <span className="payment-method-sub">
+                          {language === 'bn' ? 'রিজার্ভ' : 'Reserve'}
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Compact Gateway Status Pill */}
+                  {isBkashReady ? (
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: '8px',
+                        padding: '8px 11px',
+                        borderRadius: '10px',
+                        background: 'rgba(226, 19, 110, 0.06)',
+                        border: '1px solid rgba(226, 19, 110, 0.22)',
+                        fontSize: '0.74rem',
+                        fontWeight: 600,
+                        color: 'var(--color-text-body)',
+                      }}
+                    >
+                      <span>{language === 'bn' ? 'তাৎক্ষণিক ভেরিফিকেশন' : 'Instant verification'}</span>
+                      <span className="bkash-mode-pill" style={{ padding: '2px 8px', fontSize: '0.67rem' }}>
+                        {bkashStatus.mode === 'live' ? 'Live' : 'Sandbox'}
+                      </span>
+                    </div>
+                  ) : (
+                    !isPaymentGatewayConfigured && (
+                      <div
+                        style={{
+                          padding: '8px 11px',
+                          borderRadius: '10px',
+                          background: 'var(--color-bg-card)',
+                          border: '1px solid var(--color-border)',
+                          fontSize: '0.74rem',
+                          color: 'var(--color-text-muted)',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '7px',
+                        }}
+                      >
+                        <AlertCircleIcon
+                          size={14}
+                          style={{ flexShrink: 0, color: 'var(--color-amber)' }}
+                        />
+                        <span>
+                          {paymentMethod === 'bKash'
+                            ? 'Gateway offline — slot held 30m.'
+                            : 'Reserves slot as PENDING.'}
+                        </span>
+                      </div>
+                    )
+                  )}
+                </div>
               </div>
             </div>
 
-            {/* Payment gateway status notice */}
-            {isBkashReady ? (
-              <div
-                style={{
-                  padding: '10px 12px',
-                  borderRadius: '8px',
-                  backgroundColor: '#fdf2f8',
-                  border: '1px solid #f472b6',
-                  color: '#9d174d',
-                  fontSize: '0.8rem',
-                  display: 'flex',
-                  gap: '8px',
-                  alignItems: 'flex-start',
-                }}
-              >
-                <ShieldCheckIcon size={16} style={{ flexShrink: 0, marginTop: '2px' }} />
+            {/* Always-Visible Pinned Footer */}
+            <div className="modal-footer checkout-footer-bar">
+              <div className="checkout-footer-trust">
+                <ShieldCheckIcon size={15} className="text-teal" />
                 <span>
-                  <strong>
-                    bKash Tokenized Checkout ({bkashStatus.mode === 'live' ? 'Live' : 'Sandbox'}):
-                  </strong>{' '}
-                  Confirming reserves your slot and redirects you to bKash to authorize ৳{doctor.consultationFee}. Your booking is marked <code>PAID</code> automatically upon verification.
+                  {language === 'bn' ? '৩০ মিনিট স্লট সুরক্ষা' : '30-min slot hold'}
                 </span>
               </div>
-            ) : (
-              !isPaymentGatewayConfigured && (
-                <div
-                  style={{
-                    padding: '10px 12px',
-                    borderRadius: '8px',
-                    backgroundColor: '#fef3c7',
-                    border: '1px solid #f59e0b',
-                    color: '#92400e',
-                    fontSize: '0.8rem',
-                    display: 'flex',
-                    gap: '8px',
-                    alignItems: 'flex-start',
-                  }}
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={onClose}
+                  disabled={isSubmitting}
+                  style={{ minHeight: '44px' }}
                 >
-                  <AlertCircleIcon size={16} style={{ flexShrink: 0, marginTop: '2px' }} />
+                  {language === 'bn' ? 'বাতিল' : 'Cancel'}
+                </button>
+                <button
+                  type="submit"
+                  className={paymentMethod === 'bKash' ? 'btn btn-bkash' : 'btn btn-primary'}
+                  disabled={isSubmitting}
+                  style={{ minHeight: '44px', paddingInline: '20px' }}
+                >
+                  {paymentMethod === 'bKash' && <BkashBirdMark size={20} tone="white" />}
                   <span>
-                    <strong>Payment Gateway Not Connected:</strong> Confirming will reserve this slot in Supabase with <code>payment_status = PENDING</code>. Add your bKash credentials in Vercel Environment Variables to enable live/sandbox bKash checkout.
+                    {isSubmitting
+                      ? language === 'bn'
+                        ? 'স্লট সংরক্ষণ হচ্ছে...'
+                        : 'Reserving Slot...'
+                      : paymentMethod === 'bKash'
+                      ? language === 'bn'
+                        ? `বিকাশে ৳${formattedFee} পেমেন্ট`
+                        : `Pay ${doctor.currency}${formattedFee} with bKash`
+                      : isPaymentGatewayConfigured
+                      ? `Pay & Book (${doctor.currency}${formattedFee})`
+                      : `Reserve Slot (Pending)`}
                   </span>
-                </div>
-              )
-            )}
-
-            {error && (
-              <div
-                role="alert"
-                style={{
-                  padding: '10px 12px',
-                  borderRadius: '8px',
-                  backgroundColor: '#fee2e2',
-                  border: '1px solid #fca5a5',
-                  color: '#991b1b',
-                  fontSize: '0.84rem',
-                }}
-              >
-                {error}
-              </div>
-            )}
-
-            <div>
-              <label className="form-label" style={{ fontWeight: 600 }}>
-                Reason for Visit
-              </label>
-              <textarea
-                rows={2}
-                required
-                className="form-input"
-                placeholder="Describe your main symptoms or health concern..."
-                value={reason}
-                onChange={(e) => setReason(e.target.value)}
-              />
-            </div>
-
-            <div>
-              <label className="form-label" style={{ fontWeight: 600 }}>
-                Common Symptoms (Optional)
-              </label>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
-                {commonSymptoms.map((sym) => {
-                  const active = selectedSymptoms.includes(sym)
-                  return (
-                    <button
-                      key={sym}
-                      type="button"
-                      onClick={() => toggleSymptom(sym)}
-                      className={`filter-btn-pill ${active ? 'active' : ''}`}
-                      style={{ fontSize: '0.78rem', padding: '4px 10px' }}
-                    >
-                      {sym}
-                    </button>
-                  )
-                })}
+                  {paymentMethod === 'bKash' && !isSubmitting && <ArrowRightIcon size={15} />}
+                </button>
               </div>
             </div>
-
-            <div>
-              <label className="form-label" style={{ fontWeight: 600 }}>
-                <CreditCardIcon size={14} style={{ marginRight: '6px' }} />
-                Preferred Payment Method
-              </label>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '8px' }}>
-                {(['bKash', 'Nagad', 'Visa/Mastercard'] as const).map((method) => (
-                  <button
-                    key={method}
-                    type="button"
-                    onClick={() => setPaymentMethod(method)}
-                    className={`filter-btn-pill ${paymentMethod === method ? 'active' : ''}`}
-                    style={{ padding: '8px', fontSize: '0.82rem', justifyContent: 'center' }}
-                  >
-                    {method}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div>
-              <label className="form-label" style={{ fontWeight: 600 }}>
-                Contact / Wallet Phone Number
-              </label>
-              <input
-                type="tel"
-                className="form-input"
-                placeholder="+880 17XX-XXXXXX"
-                value={phoneNumber}
-                onChange={(e) => setPhoneNumber(e.target.value)}
-              />
-            </div>
-
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '8px',
-                fontSize: '0.78rem',
-                color: 'var(--color-text-muted)',
-              }}
-            >
-              <ShieldCheckIcon size={16} className="text-teal" />
-              <span>
-                Slot concurrency and double-booking prevention are enforced atomically in PostgreSQL.
-              </span>
-            </div>
-          </div>
-
-          <div className="modal-footer">
-            <button type="button" className="btn btn-secondary" onClick={onClose} disabled={isSubmitting}>
-              Cancel
-            </button>
-            <button type="submit" className="btn btn-primary" disabled={isSubmitting}>
-              {isSubmitting
-                ? isBkashReady
-                  ? 'Redirecting to bKash...'
-                  : 'Booking in Supabase...'
-                : isBkashReady
-                ? `Pay with bKash (${doctor.currency}${doctor.consultationFee})`
-                : isPaymentGatewayConfigured
-                ? `Pay & Book (${doctor.currency}${doctor.consultationFee})`
-                : `Reserve Slot (Pending Payment)`}
-            </button>
-          </div>
-        </form>
+          </form>
+        )}
       </div>
+
+      {popupSession && (
+        <BkashPopupCheckoutModal
+          session={popupSession}
+          language={language}
+          onRetryOpen={focusOrReopenPopup}
+          onRetryNewCheckout={retryNewCheckout}
+          onCheckStatus={refreshAllData}
+          onClose={() => {
+            const wasSuccess = popupSession.phase === 'success'
+            const settledRef = formatDisplayId(
+              popupSession.customId || bookedRef,
+              popupSession.appointmentId,
+              'Confirmed Booking'
+            )
+            dismissPopupSession()
+            if (wasSuccess && settledRef) {
+              onSuccess(settledRef, 'Payment verified with bKash.')
+            } else {
+              onClose()
+            }
+          }}
+        />
+      )}
     </div>
   )
 }

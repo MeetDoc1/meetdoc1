@@ -5,6 +5,7 @@ import {
   CloseIcon,
 } from '../../components/Icons'
 import { useApp } from '../../context/AppContext'
+import { formatDisplayId } from '../../utils/displayId'
 import type { PatientProfile } from '../../types/models'
 
 export const AdminPatients = () => {
@@ -20,7 +21,9 @@ export const AdminPatients = () => {
       if (searchTerm.trim()) {
         const q = searchTerm.toLowerCase()
         const matchesName = pat.name.toLowerCase().includes(q) || pat.nameBn.includes(q)
-        const matchesId = pat.id.toLowerCase().includes(q)
+        const matchesId =
+          pat.id.toLowerCase().includes(q) ||
+          (pat.customId || '').toLowerCase().includes(q)
         const matchesPhone = pat.phone.includes(q)
         const matchesEmail = pat.email.toLowerCase().includes(q)
         if (!matchesName && !matchesId && !matchesPhone && !matchesEmail) return false
@@ -124,12 +127,12 @@ export const AdminPatients = () => {
 
                 return (
                   <tr key={pat.id}>
-                    <td><strong>{pat.id}</strong></td>
+                    <td><strong>{formatDisplayId(pat.customId, pat.id, 'Patient')}</strong></td>
                     <td>
                       <div>
                         <strong>{pat.name}</strong>
                         <div style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)' }}>
-                          {pat.nameBn}
+                          {pat.nameBn} • Age: {pat.age > 0 ? `${pat.age} yrs` : '—'}
                         </div>
                       </div>
                     </td>
@@ -197,19 +200,17 @@ export const AdminPatients = () => {
 
             <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
               <div
+                className="responsive-modal-grid"
                 style={{
                   backgroundColor: 'var(--color-bg-card-alt)',
                   padding: '12px 16px',
                   borderRadius: '8px',
-                  display: 'grid',
-                  gridTemplateColumns: '1fr 1fr',
-                  gap: '10px',
                   fontSize: '0.85rem',
                 }}
               >
                 <div>
                   <span style={{ color: 'var(--color-text-muted)', fontSize: '0.75rem' }}>Patient ID:</span>
-                  <div><strong>{viewingPatient.id}</strong></div>
+                  <div><strong>{formatDisplayId(viewingPatient.customId, viewingPatient.id, 'Patient')}</strong></div>
                 </div>
                 <div>
                   <span style={{ color: 'var(--color-text-muted)', fontSize: '0.75rem' }}>Registration Date:</span>
@@ -224,12 +225,20 @@ export const AdminPatients = () => {
                   <div>{viewingPatient.email}</div>
                 </div>
                 <div>
+                  <span style={{ color: 'var(--color-text-muted)', fontSize: '0.75rem' }}>Age:</span>
+                  <div><strong>{viewingPatient.age > 0 ? `${viewingPatient.age} yrs` : '—'}</strong></div>
+                </div>
+                <div>
+                  <span style={{ color: 'var(--color-text-muted)', fontSize: '0.75rem' }}>Gender:</span>
+                  <div style={{ textTransform: 'capitalize' }}>{viewingPatient.gender || '—'}</div>
+                </div>
+                <div>
                   <span style={{ color: 'var(--color-text-muted)', fontSize: '0.75rem' }}>Blood Group:</span>
-                  <div>{viewingPatient.bloodGroup}</div>
+                  <div>{viewingPatient.bloodGroup || '—'}</div>
                 </div>
                 <div>
                   <span style={{ color: 'var(--color-text-muted)', fontSize: '0.75rem' }}>Address:</span>
-                  <div>{viewingPatient.address}</div>
+                  <div>{viewingPatient.address || '—'}</div>
                 </div>
               </div>
 

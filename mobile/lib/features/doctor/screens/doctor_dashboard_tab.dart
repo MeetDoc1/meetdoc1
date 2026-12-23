@@ -4,8 +4,10 @@ import '../../../state/app_state.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/localization/app_translations.dart';
 import '../../../shared/widgets/doctor_consultation_launcher.dart';
+import '../../../shared/widgets/patient_records_sheet.dart';
 import '../../../shared/widgets/status_badge.dart';
 import '../../../utils/appointment_filters.dart';
+import '../../../utils/display_id.dart';
 
 class DoctorDashboardTab extends StatelessWidget {
   final AppState state;
@@ -22,15 +24,17 @@ class DoctorDashboardTab extends StatelessWidget {
     final lang = state.language;
     final doctor = state.currentDoctor;
 
+    final clinicNow = state.clinicNow;
     final docAppointments = state.appointments
         .where((a) => a.doctorId == doctor.id)
         .toList();
     final upcoming = filterDoctorUpcomingAppointments(
       docAppointments,
       doctor.id,
+      clinicNowUtc: clinicNow,
     );
     final completed = docAppointments
-        .where((a) => a.status == 'COMPLETED')
+        .where((a) => effectiveAppointmentStatus(a, clinicNow) == 'COMPLETED')
         .toList();
 
     int totalEarnings = 0;
@@ -183,14 +187,20 @@ class DoctorDashboardTab extends StatelessWidget {
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       Text(
-                        nextPatient.id,
+                        formatDisplayId(nextPatient.customId, rawId: nextPatient.id),
                         style: const TextStyle(
                           fontWeight: FontWeight.bold,
                           color: AppColors.primary,
                           fontSize: 13,
                         ),
                       ),
-                      StatusBadge(status: nextPatient.status, language: lang),
+                      StatusBadge(
+                        status: effectiveAppointmentStatus(
+                          nextPatient,
+                          clinicNow,
+                        ),
+                        language: lang,
+                      ),
                     ],
                   ),
                   const SizedBox(height: 10),
@@ -247,24 +257,55 @@ class DoctorDashboardTab extends StatelessWidget {
                     child: Builder(
                       builder: (context) {
                         final canStart = state.canDoctorJoinCall(nextPatient);
-                        return FilledButton.icon(
-                          icon: const Icon(Icons.video_call_rounded),
-                          label: Text(
-                            canStart
-                                ? (lang == 'bn'
-                                      ? 'পরামর্শ শুরু করুন'
-                                      : 'Open Consultation Room')
-                                : (lang == 'bn'
-                                      ? 'নির্ধারিত সময়ের ১০ মি. পূর্বে সক্রিয় হবে'
-                                      : 'Available 10m Prior to Slot'),
-                          ),
-                          onPressed: canStart
-                              ? () => launchDoctorConsultation(
+                        return Column(
+                          children: [
+                            SizedBox(
+                              width: double.infinity,
+                              child: FilledButton.icon(
+                                icon: const Icon(Icons.video_call_rounded),
+                                label: Text(
+                                  nextPatient.callClosed
+                                      ? (lang == 'bn'
+                                            ? 'কল শেষ হয়েছে'
+                                            : 'Call Ended')
+                                      : canStart
+                                      ? (lang == 'bn'
+                                            ? 'পরামর্শ শুরু করুন'
+                                            : 'Open Consultation Room')
+                                      : (lang == 'bn'
+                                            ? 'শুরু হবে ${nextPatient.time}'
+                                            : 'Starts at ${nextPatient.time}'),
+                                ),
+                                onPressed: canStart
+                                    ? () => launchDoctorConsultation(
+                                        context,
+                                        state,
+                                        nextPatient,
+                                      )
+                                    : null,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            SizedBox(
+                              width: double.infinity,
+                              child: OutlinedButton.icon(
+                                icon: const Icon(Icons.folder_shared_outlined, size: 18),
+                                label: Text(
+                                  lang == 'bn'
+                                      ? 'পূর্বের মেডিক্যাল রেকর্ড (${state.medicalRecords.where((r) => r.patientId == nextPatient.patientId).length})'
+                                      : 'View Past Records (${state.medicalRecords.where((r) => r.patientId == nextPatient.patientId).length})',
+                                ),
+                                onPressed: () => showPatientRecordsSheet(
                                   context,
                                   state,
-                                  nextPatient,
-                                )
-                              : null,
+                                  patientId: nextPatient.patientId,
+                                  patientName: lang == 'bn'
+                                      ? nextPatient.patientNameBn
+                                      : nextPatient.patientName,
+                                ),
+                              ),
+                            ),
+                          ],
                         );
                       },
                     ),

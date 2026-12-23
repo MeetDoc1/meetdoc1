@@ -2,12 +2,14 @@ import 'package:flutter/material.dart';
 
 import '../../../models/models.dart';
 import '../../../state/app_state.dart';
+import '../../../core/constants/specialties.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/localization/app_translations.dart';
 import '../../../shared/widgets/status_badge.dart';
 import '../../../shared/widgets/consultation_room_view.dart';
 import '../../../shared/widgets/slot_picker_sheet.dart';
 import '../../../utils/appointment_filters.dart';
+import '../../../utils/display_id.dart';
 
 class PatientAppointmentsTab extends StatefulWidget {
   final AppState state;
@@ -21,6 +23,9 @@ class PatientAppointmentsTab extends StatefulWidget {
 class _PatientAppointmentsTabState extends State<PatientAppointmentsTab>
     with SingleTickerProviderStateMixin {
   late TabController _tabController;
+  final _searchController = TextEditingController();
+  String _searchQuery = '';
+  String _selectedSpecialty = 'all';
 
   @override
   void initState() {
@@ -30,6 +35,7 @@ class _PatientAppointmentsTabState extends State<PatientAppointmentsTab>
 
   @override
   void dispose() {
+    _searchController.dispose();
     _tabController.dispose();
     super.dispose();
   }
@@ -184,9 +190,10 @@ class _PatientAppointmentsTabState extends State<PatientAppointmentsTab>
             SnackBar(
               content: Text(
                 res.success
-                    ? (lang == 'bn'
-                          ? 'অ্যাপয়েন্টমেন্ট পুনর্নির্ধারিত হয়েছে ($newDate, $newTime)'
-                          : 'Rescheduled in Supabase to $newDate at $newTime (৳300 fee pending).')
+                    ? (res.message ??
+                          (lang == 'bn'
+                              ? 'অ্যাপয়েন্টমেন্ট পুনর্নির্ধারিত হয়েছে ($newDate, $newTime)'
+                              : 'Rescheduled in Supabase to $newDate at $newTime (৳300 fee pending).'))
                     : (res.error ?? 'Reschedule failed.'),
               ),
               backgroundColor: res.success
@@ -203,26 +210,120 @@ class _PatientAppointmentsTabState extends State<PatientAppointmentsTab>
   Widget build(BuildContext context) {
     final lang = widget.state.language;
     final patientId = widget.state.currentPatient.id;
+    final specOptions = resolveSpecialtyOptions(widget.state.specialties);
 
-    final upcomingList = filterPatientUpcomingAppointments(
-      widget.state.appointments,
-      patientId,
+    final clinicNow = widget.state.clinicNow;
+    final upcomingList = filterAppointmentsBySearchAndSpecialty(
+      filterPatientUpcomingAppointments(
+        widget.state.appointments,
+        patientId,
+        clinicNowUtc: clinicNow,
+      ),
+      specialtyFilter: _selectedSpecialty,
+      query: _searchQuery,
     );
 
-    final completedList = widget.state.appointments
-        .where((a) => a.patientId == patientId && a.status == 'COMPLETED')
-        .toList();
+    final completedList = filterAppointmentsBySearchAndSpecialty(
+      widget.state.appointments.where(
+        (a) =>
+            a.patientId == patientId &&
+            effectiveAppointmentStatus(a, clinicNow) == 'COMPLETED',
+      ),
+      specialtyFilter: _selectedSpecialty,
+      query: _searchQuery,
+    );
 
-    final cancelledList = widget.state.appointments
-        .where((a) => a.patientId == patientId && a.status == 'CANCELLED')
-        .toList();
+    final cancelledList = filterAppointmentsBySearchAndSpecialty(
+      widget.state.appointments.where(
+        (a) =>
+            a.patientId == patientId &&
+            effectiveAppointmentStatus(a, clinicNow) == 'CANCELLED',
+      ),
+      specialtyFilter: _selectedSpecialty,
+      query: _searchQuery,
+    );
 
-    final noShowList = widget.state.appointments
-        .where((a) => a.patientId == patientId && a.status == 'NO_SHOW')
-        .toList();
+    final noShowList = filterAppointmentsBySearchAndSpecialty(
+      widget.state.appointments.where(
+        (a) =>
+            a.patientId == patientId &&
+            effectiveAppointmentStatus(a, clinicNow) == 'NO_SHOW',
+      ),
+      specialtyFilter: _selectedSpecialty,
+      query: _searchQuery,
+    );
 
     return Column(
       children: [
+        // Search & Specialty Filter (sourced from Supabase)
+        Container(
+          padding: const EdgeInsets.fromLTRB(14, 10, 14, 8),
+          color: Theme.of(context).cardTheme.color,
+          child: Row(
+            children: [
+              Expanded(
+                flex: 3,
+                child: TextField(
+                  controller: _searchController,
+                  onChanged: (val) => setState(() => _searchQuery = val),
+                  decoration: InputDecoration(
+                    hintText: lang == 'bn'
+                        ? 'ডাক্তার, বিভাগ বা আইডি...'
+                        : 'Search doctor, specialty, ID...',
+                    prefixIcon: const Icon(Icons.search_rounded, size: 18),
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(vertical: 8),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                flex: 2,
+                child: DropdownButtonFormField<String>(
+                  initialValue: _selectedSpecialty,
+                  isExpanded: true,
+                  isDense: true,
+                  decoration: const InputDecoration(
+                    isDense: true,
+                    contentPadding: EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 8,
+                    ),
+                  ),
+                  items: [
+                    DropdownMenuItem(
+                      value: 'all',
+                      child: Text(
+                        AppTranslations.get('all', lang),
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                    ),
+                    ...specOptions.map((s) {
+                      final name = s['name']?.toString() ?? '';
+                      final label = lang == 'bn'
+                          ? (s['name_bn']?.toString() ?? name)
+                          : name;
+                      return DropdownMenuItem(
+                        value: name,
+                        child: Text(
+                          label,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                      );
+                    }),
+                  ],
+                  onChanged: (val) {
+                    if (val != null) {
+                      setState(() => _selectedSpecialty = val);
+                    }
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
         // Tab Bar
         Container(
           color: Theme.of(context).cardTheme.color,
@@ -304,13 +405,24 @@ class _PatientAppointmentsTabState extends State<PatientAppointmentsTab>
       separatorBuilder: (_, _) => const SizedBox(height: 12),
       itemBuilder: (context, idx) {
         final apt = list[idx];
+        final displayStatus = effectiveAppointmentStatus(
+          apt,
+          widget.state.clinicNow,
+        );
+        final isPaid = apt.paymentStatus != 'PENDING';
         final canJoin = widget.state.canJoinCall(apt);
         final isExpired = !canJoin && widget.state.isJoinWindowExpired(apt);
-        final joinLabel = canJoin
-            ? AppTranslations.get('joinCall', lang)
-            : isExpired
-            ? (lang == 'bn' ? 'সময় শেষ' : 'Window Closed')
-            : (lang == 'bn' ? '১০ মি. পূর্বে সক্রিয়' : '10m Prior');
+        final joinLabel = apt.callClosed
+            ? (lang == 'bn' ? 'কল শেষ হয়েছে' : 'Call Ended')
+            : !isPaid
+            ? (lang == 'bn' ? 'পেমেন্ট বাকি' : 'Payment Due')
+            : canJoin
+            ? (apt.status == 'IN_PROGRESS'
+                  ? (lang == 'bn' ? 'ডাক্তার লাইভ • যোগ দিন' : 'Join Live Call')
+                  : AppTranslations.get('joinCall', lang))
+            : isExpired && apt.status != 'IN_PROGRESS'
+            ? (lang == 'bn' ? 'ডাক্তার যোগ দেননি' : 'Doctor Not Joined')
+            : (lang == 'bn' ? 'শুরু ${apt.time}' : 'Starts at ${apt.time}');
 
         return Container(
           padding: const EdgeInsets.all(16),
@@ -333,14 +445,14 @@ class _PatientAppointmentsTabState extends State<PatientAppointmentsTab>
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Text(
-                    apt.id,
+                    formatDisplayId(apt.customId, rawId: apt.id),
                     style: const TextStyle(
                       fontWeight: FontWeight.bold,
                       color: AppColors.primary,
                       fontSize: 13,
                     ),
                   ),
-                  StatusBadge(status: apt.status, language: lang),
+                  StatusBadge(status: displayStatus, language: lang),
                 ],
               ),
               const SizedBox(height: 8),
@@ -489,6 +601,11 @@ class _PatientAppointmentsTabState extends State<PatientAppointmentsTab>
                                     builder: (_) => ConsultationRoomView(
                                       appointment: apt,
                                       role: 'patient',
+                                      state: widget.state,
+                                      localDisplayName:
+                                          widget.state.currentPatient.name,
+                                      localEmail:
+                                          widget.state.currentPatient.email,
                                     ),
                                   ),
                                 );

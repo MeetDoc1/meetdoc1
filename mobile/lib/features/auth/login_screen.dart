@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 
+import '../../core/constants/specialties.dart';
 import '../../core/theme/app_theme.dart';
 import '../../state/app_state.dart';
 import '../../state/app_state_provider.dart';
 import '../../shared/widgets/brand_logo.dart';
+import '../../utils/email_validation.dart';
 import '../patient/patient_shell.dart';
 import '../doctor/doctor_shell.dart';
 import '../admin/admin_shell.dart';
@@ -36,7 +38,7 @@ class _LoginScreenState extends State<LoginScreen> {
   final _degreesController = TextEditingController();
   final _affiliationController = TextEditingController();
   final _responseController = TextEditingController();
-  String _selectedSpecialty = 'Family Medicine & Primary Care';
+  String _selectedSpecialty = 'General Medicine';
   String _selectedGender = 'male';
   bool _isInfoRequestMode = false;
 
@@ -99,7 +101,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
   Future<void> _handleSubmit() async {
     final state = AppStateProvider.of(context);
-    final email = _emailController.text.trim();
+    final email = normalizeEmail(_emailController.text);
     final password = _passwordController.text;
 
     setState(() {
@@ -107,8 +109,14 @@ class _LoginScreenState extends State<LoginScreen> {
       _statusText = null;
     });
 
-    if (email.isEmpty || password.isEmpty) {
-      setState(() => _errorText = 'Please enter both email and password.');
+    final emailIssue = validateEmailAddress(email, language: state.language);
+    if (emailIssue != null) {
+      setState(() => _errorText = emailIssue);
+      return;
+    }
+
+    if (password.isEmpty) {
+      setState(() => _errorText = 'Please enter your password.');
       return;
     }
 
@@ -171,8 +179,9 @@ class _LoginScreenState extends State<LoginScreen> {
         _degreesController.clear();
         _affiliationController.clear();
         setState(() {
-          _statusText =
-              'Doctor registration request submitted! An administrator will verify your BMDC credentials and approve your account before login.';
+          _statusText = res.message == 'onboarding_docs_required'
+              ? 'Doctor account created! Please verify your email (if required) and sign in on MeetDoc Web (/doctor-onboarding) to upload your BMDC, Medical Degree, and NID documents for Admin approval.'
+              : 'Doctor registration request submitted! An administrator will verify your BMDC credentials and approve your account before login.';
           _isRegisterMode = false;
         });
         return;
@@ -313,11 +322,15 @@ class _LoginScreenState extends State<LoginScreen> {
     return InputDecoration(
       hintText: hint,
       hintStyle: TextStyle(color: hintColor, fontSize: 14),
-      prefixIcon: Icon(icon, size: 19, color: hintColor),
+      prefixIcon: Padding(
+        padding: const EdgeInsetsDirectional.only(start: 16, end: 10),
+        child: Icon(icon, size: 19, color: hintColor),
+      ),
+      prefixIconConstraints: const BoxConstraints(minWidth: 45, minHeight: 44),
       suffixIcon: suffix,
       filled: true,
       fillColor: fillColor,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+      contentPadding: const EdgeInsetsDirectional.fromSTEB(4, 14, 18, 14),
       border: baseBorder,
       enabledBorder: baseBorder,
       focusedBorder: OutlineInputBorder(
@@ -825,45 +838,65 @@ class _LoginScreenState extends State<LoginScreen> {
                               ),
                             ),
                             const SizedBox(height: 10),
-                            DropdownButtonFormField<String>(
-                              initialValue: _selectedSpecialty,
-                              isExpanded: true,
-                              style: TextStyle(color: titleColor, fontSize: 14),
-                              decoration: _pillDecoration(
-                                hint: 'Specialty',
-                                icon: Icons.local_hospital_outlined,
-                                isDark: isDark,
-                              ),
-                              items: (state.specialties.isNotEmpty
-                                      ? state.specialties
-                                          .map((s) => s['name']?.toString() ?? '')
-                                          .where((s) => s.isNotEmpty)
-                                          .toSet()
-                                          .toList()
-                                      : const [
-                                          'Family Medicine & Primary Care',
-                                          'Pediatrics (Child Health)',
-                                          'Dermatology & Skin Care',
-                                          'Mental Health & Therapy',
-                                          'Cardiology & Heart Health',
-                                          'Women’s Health & OB-GYN',
-                                          'Urgent Care & Infections',
-                                          'Neurology',
-                                        ])
-                                  .map(
-                                    (spec) => DropdownMenuItem(
-                                      value: spec,
-                                      child: Text(
-                                        spec,
-                                        overflow: TextOverflow.ellipsis,
+                            Builder(
+                              builder: (context) {
+                                final specOptions =
+                                    ensureAllCanonicalSpecialties(
+                                  state.specialties,
+                                );
+                                final specNames = specOptions
+                                    .map((s) => s['name']?.toString() ?? '')
+                                    .where((s) => s.isNotEmpty)
+                                    .toList();
+                                final effectiveValue =
+                                    specNames.contains(_selectedSpecialty)
+                                    ? _selectedSpecialty
+                                    : (specNames.contains('General Medicine')
+                                          ? 'General Medicine'
+                                          : specNames.first);
+                                final selectedRow = specOptions.firstWhere(
+                                  (s) =>
+                                      s['name']?.toString() == effectiveValue,
+                                  orElse: () => specOptions.first,
+                                );
+                                final displayLabel = lang == 'bn'
+                                    ? (selectedRow['name_bn']?.toString() ??
+                                          effectiveValue)
+                                    : effectiveValue;
+                                return InkWell(
+                                  key: const Key('doctor_specialty_picker'),
+                                  borderRadius: BorderRadius.circular(18),
+                                  onTap: () => _openSpecialtyPickerSheet(
+                                    options: specOptions,
+                                    selectedValue: effectiveValue,
+                                    lang: lang,
+                                    isDark: isDark,
+                                    titleColor: titleColor,
+                                    mutedColor: mutedColor,
+                                    primaryColor: primaryColor,
+                                    borderColor: borderColor,
+                                  ),
+                                  child: InputDecorator(
+                                    decoration: _pillDecoration(
+                                      hint: 'Specialty',
+                                      icon: Icons.local_hospital_outlined,
+                                      isDark: isDark,
+                                      suffix: Icon(
+                                        Icons.keyboard_arrow_down_rounded,
+                                        color: mutedColor,
                                       ),
                                     ),
-                                  )
-                                  .toList(),
-                              onChanged: (val) {
-                                if (val != null) {
-                                  setState(() => _selectedSpecialty = val);
-                                }
+                                    child: Text(
+                                      displayLabel,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        color: titleColor,
+                                        fontSize: 14,
+                                      ),
+                                    ),
+                                  ),
+                                );
                               },
                             ),
                             const SizedBox(height: 10),
@@ -1015,70 +1048,72 @@ class _LoginScreenState extends State<LoginScreen> {
                         ),
                         const SizedBox(height: 12),
 
-                        if (!_isRegisterMode || _registerRole == 'patient') ...[
-                          Row(
-                            children: [
-                              Expanded(child: Divider(color: borderColor)),
-                              Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                ),
-                                child: Text(
-                                  lang == 'bn' ? 'অথবা' : 'OR',
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w600,
-                                    letterSpacing: 0.8,
-                                    color: mutedColor,
-                                  ),
-                                ),
+                        Row(
+                          children: [
+                            Expanded(child: Divider(color: borderColor)),
+                            Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
                               ),
-                              Expanded(child: Divider(color: borderColor)),
-                            ],
-                          ),
-                          const SizedBox(height: 12),
-
-                          // Clean Neutral Pill Google OAuth Button
-                          SizedBox(
-                            width: double.infinity,
-                            height: 48,
-                            child: OutlinedButton.icon(
-                              onPressed: primaryDisabled
-                                  ? null
-                                  : _handleGoogleSignIn,
-                              icon: _isGoogleLoading
-                                  ? SizedBox(
-                                      width: 18,
-                                      height: 18,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2,
-                                        color: primaryColor,
-                                      ),
-                                    )
-                                  : const _GoogleLogoMark(size: 18),
-                              label: Text(
-                                lang == 'bn'
-                                    ? 'গুগল দিয়ে চালিয়ে যান'
-                                    : 'Continue with Google',
+                              child: Text(
+                                lang == 'bn' ? 'অথবা' : 'OR',
                                 style: TextStyle(
-                                  fontSize: 14,
+                                  fontSize: 11,
                                   fontWeight: FontWeight.w600,
-                                  color: titleColor,
-                                ),
-                              ),
-                              style: OutlinedButton.styleFrom(
-                                backgroundColor: isDark
-                                    ? AppColors.darkCardAlt
-                                    : Colors.white,
-                                side: BorderSide(color: borderColor, width: 1.2),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(999),
+                                  letterSpacing: 0.8,
+                                  color: mutedColor,
                                 ),
                               ),
                             ),
+                            Expanded(child: Divider(color: borderColor)),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+
+                        // Clean Neutral Pill Google OAuth Button
+                        SizedBox(
+                          width: double.infinity,
+                          height: 48,
+                          child: OutlinedButton.icon(
+                            onPressed: primaryDisabled
+                                ? null
+                                : _handleGoogleSignIn,
+                            icon: _isGoogleLoading
+                                ? SizedBox(
+                                    width: 18,
+                                    height: 18,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: primaryColor,
+                                    ),
+                                  )
+                                : const _GoogleLogoMark(size: 18),
+                            label: Text(
+                              _isRegisterMode && _registerRole == 'doctor'
+                                  ? (lang == 'bn'
+                                        ? 'ডাক্তার হিসেবে গুগলে চালিয়ে যান'
+                                        : 'Continue with Google as Doctor')
+                                  : (lang == 'bn'
+                                        ? 'গুগল দিয়ে চালিয়ে যান'
+                                        : 'Continue with Google'),
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                                color: titleColor,
+                              ),
+                            ),
+                            style: OutlinedButton.styleFrom(
+                              backgroundColor: isDark
+                                  ? AppColors.darkCardAlt
+                                  : Colors.white,
+                              side: BorderSide(color: borderColor, width: 1.2),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                            ),
                           ),
-                          const SizedBox(height: 12),
-                        ],
+                        ),
+                        const SizedBox(height: 12),
 
                         Center(
                           child: TextButton(
@@ -1110,6 +1145,224 @@ class _LoginScreenState extends State<LoginScreen> {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Future<void> _openSpecialtyPickerSheet({
+    required List<Map<String, dynamic>> options,
+    required String selectedValue,
+    required String lang,
+    required bool isDark,
+    required Color titleColor,
+    required Color mutedColor,
+    required Color primaryColor,
+    required Color borderColor,
+  }) async {
+    final chosen = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: isDark ? AppColors.darkCard : Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (sheetCtx) {
+        return _SpecialtyPickerSheet(
+          options: options,
+          selectedValue: selectedValue,
+          lang: lang,
+          isDark: isDark,
+          titleColor: titleColor,
+          mutedColor: mutedColor,
+          primaryColor: primaryColor,
+          borderColor: borderColor,
+          decorationBuilder: (hint, icon) => _pillDecoration(
+            hint: hint,
+            icon: icon,
+            isDark: isDark,
+          ),
+        );
+      },
+    );
+
+    if (chosen != null && mounted) {
+      setState(() => _selectedSpecialty = chosen);
+    }
+  }
+}
+
+class _SpecialtyPickerSheet extends StatefulWidget {
+  final List<Map<String, dynamic>> options;
+  final String selectedValue;
+  final String lang;
+  final bool isDark;
+  final Color titleColor;
+  final Color mutedColor;
+  final Color primaryColor;
+  final Color borderColor;
+  final InputDecoration Function(String hint, IconData icon) decorationBuilder;
+
+  const _SpecialtyPickerSheet({
+    required this.options,
+    required this.selectedValue,
+    required this.lang,
+    required this.isDark,
+    required this.titleColor,
+    required this.mutedColor,
+    required this.primaryColor,
+    required this.borderColor,
+    required this.decorationBuilder,
+  });
+
+  @override
+  State<_SpecialtyPickerSheet> createState() => _SpecialtyPickerSheetState();
+}
+
+class _SpecialtyPickerSheetState extends State<_SpecialtyPickerSheet> {
+  final ScrollController _scrollController = ScrollController();
+  String _searchQuery = '';
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final q = _searchQuery.trim().toLowerCase();
+    final filtered = q.isEmpty
+        ? widget.options
+        : widget.options.where((spec) {
+            final en = (spec['name']?.toString() ?? '').toLowerCase();
+            final bn = (spec['name_bn']?.toString() ?? '').toLowerCase();
+            return en.contains(q) || bn.contains(q);
+          }).toList();
+
+    return SafeArea(
+      child: SizedBox(
+        height: MediaQuery.of(context).size.height * 0.75,
+        child: Column(
+          children: [
+            const SizedBox(height: 10),
+            Container(
+              width: 40,
+              height: 4,
+              decoration: BoxDecoration(
+                color: widget.borderColor,
+                borderRadius: BorderRadius.circular(999),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 12, 10, 8),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      widget.lang == 'bn'
+                          ? 'চিকিৎসা বিশেষত্ব নির্বাচন করুন (${widget.options.length})'
+                          : 'Select Medical Specialty (${widget.options.length})',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                        color: widget.titleColor,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                    icon: Icon(Icons.close, color: widget.mutedColor),
+                  ),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: TextField(
+                style: TextStyle(color: widget.titleColor, fontSize: 14),
+                decoration: widget.decorationBuilder(
+                  widget.lang == 'bn'
+                      ? 'বিশেষত্ব খুঁজুন...'
+                      : 'Search ${widget.options.length} specialties...',
+                  Icons.search,
+                ),
+                onChanged: (val) => setState(() => _searchQuery = val),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 8, 18, 4),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  widget.lang == 'bn'
+                      ? 'মোট ${filtered.length}টি বিশেষত্ব — নিচে স্ক্রল করুন'
+                      : 'Showing ${filtered.length} of ${widget.options.length} specialties (scroll to view all)',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: widget.mutedColor,
+                  ),
+                ),
+              ),
+            ),
+            Divider(height: 1, color: widget.borderColor),
+            Expanded(
+              child: filtered.isEmpty
+                  ? Center(
+                      child: Text(
+                        widget.lang == 'bn'
+                            ? 'কোনো বিশেষত্ব পাওয়া যায়নি'
+                            : 'No matching specialty found',
+                        style: TextStyle(color: widget.mutedColor),
+                      ),
+                    )
+                  : Scrollbar(
+                      controller: _scrollController,
+                      thumbVisibility: true,
+                      child: ListView.separated(
+                        controller: _scrollController,
+                        padding: const EdgeInsets.symmetric(vertical: 6),
+                        itemCount: filtered.length,
+                        separatorBuilder: (_, _) => Divider(
+                          height: 1,
+                          color: widget.borderColor.withValues(alpha: 0.45),
+                        ),
+                        itemBuilder: (_, index) {
+                          final spec = filtered[index];
+                          final name = spec['name']?.toString() ?? '';
+                          final label = widget.lang == 'bn'
+                              ? (spec['name_bn']?.toString() ?? name)
+                              : name;
+                          final isSelected = name == widget.selectedValue;
+                          return ListTile(
+                            dense: false,
+                            title: Text(
+                              label,
+                              style: TextStyle(
+                                fontSize: 14.5,
+                                fontWeight: isSelected
+                                    ? FontWeight.w700
+                                    : FontWeight.w500,
+                                color: isSelected
+                                    ? widget.primaryColor
+                                    : widget.titleColor,
+                              ),
+                            ),
+                            trailing: isSelected
+                                ? Icon(
+                                    Icons.check_circle,
+                                    color: widget.primaryColor,
+                                    size: 20,
+                                  )
+                                : null,
+                            onTap: () => Navigator.of(context).pop(name),
+                          );
+                        },
+                      ),
+                    ),
+            ),
+          ],
+        ),
       ),
     );
   }

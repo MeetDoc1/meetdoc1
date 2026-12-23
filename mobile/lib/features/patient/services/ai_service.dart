@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 
+import '../../../core/voice/voice_command_models.dart';
+
 class CuraAiResponse {
   final String sessionId;
   final String status;
@@ -14,6 +16,10 @@ class CuraAiResponse {
   final String? confidence;
   final String? citation;
   final bool isEmergency;
+  final String? specialistReason;
+  final String? knowledgeSource;
+  final List<String> presentSymptoms;
+  final List<String> ruledOutSymptoms;
 
   CuraAiResponse({
     required this.sessionId,
@@ -21,14 +27,31 @@ class CuraAiResponse {
     required this.reply,
     this.followupQuestion,
     this.followupCount = 0,
-    this.maxFollowups = 5,
+    this.maxFollowups = 4,
     this.disease,
     required this.recommendedSpecialty,
     this.recommendedSpecialist,
     this.confidence,
     this.citation,
     this.isEmergency = false,
+    this.specialistReason,
+    this.knowledgeSource,
+    this.presentSymptoms = const [],
+    this.ruledOutSymptoms = const [],
   });
+
+  static List<String> _parseStringList(dynamic raw) {
+    if (raw is! List) return const [];
+    final seen = <String>{};
+    final result = <String>[];
+    for (final item in raw) {
+      final text = item?.toString().trim() ?? '';
+      if (text.isNotEmpty && seen.add(text.toLowerCase())) {
+        result.add(text);
+      }
+    }
+    return result;
+  }
 
   factory CuraAiResponse.fromJson(Map<String, dynamic> json) {
     return CuraAiResponse(
@@ -37,14 +60,18 @@ class CuraAiResponse {
       reply: json['reply'] as String? ?? '',
       followupQuestion: json['followup_question'] as String?,
       followupCount: json['followup_count'] as int? ?? 0,
-      maxFollowups: json['max_followups'] as int? ?? 5,
+      maxFollowups: json['max_followups'] as int? ?? 4,
       disease: json['disease'] as String?,
       recommendedSpecialty:
-          json['recommended_specialty'] as String? ?? 'Family Medicine & Primary Care',
+          json['recommended_specialty'] as String? ?? 'General Medicine',
       recommendedSpecialist: json['recommended_specialist'] as String?,
       confidence: json['confidence'] as String?,
       citation: json['citation'] as String?,
       isEmergency: json['is_emergency'] as bool? ?? false,
+      specialistReason: json['specialist_reason'] as String?,
+      knowledgeSource: json['knowledge_source'] as String?,
+      presentSymptoms: _parseStringList(json['present_symptoms']),
+      ruledOutSymptoms: _parseStringList(json['ruled_out_symptoms']),
     );
   }
 }
@@ -140,6 +167,70 @@ class AiService {
       return response.statusCode == 200;
     } catch (_) {
       return false;
+    } finally {
+      client.close();
+    }
+  }
+
+  /// Sends a base64 audio clip to FastAPI POST /transcribe (Groq Whisper)
+  Future<String> transcribeAudio({
+    required String audioBase64,
+    String mimeType = 'audio/m4a',
+    String language = 'en',
+    String mode = 'command',
+    Duration timeout = const Duration(seconds: 25),
+  }) async {
+    final client = HttpClient();
+    client.connectionTimeout = timeout;
+    try {
+      final uri = Uri.parse('$baseUrl/transcribe');
+      final request = await client.postUrl(uri).timeout(timeout);
+      request.headers.contentType = ContentType.json;
+      request.write(jsonEncode({
+        'audio_base64': audioBase64,
+        'mime_type': mimeType,
+        'language': language,
+        'mode': mode,
+      }));
+      final response = await request.close().timeout(timeout);
+      final responseBody = await response.transform(utf8.decoder).join();
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        final data = jsonDecode(responseBody) as Map<String, dynamic>;
+        return (data['transcript'] ?? '').toString().trim();
+      }
+      throw HttpException('Transcribe failed (${response.statusCode}): $responseBody', uri: uri);
+    } finally {
+      client.close();
+    }
+  }
+
+  /// Sends a free-form spoken transcript to FastAPI POST /voice-command for role-aware AI intent routing
+  Future<VoiceCommandResult> parseVoiceCommand({
+    required String transcript,
+    required String role,
+    required String language,
+    String? currentRoute,
+    Duration timeout = const Duration(seconds: 15),
+  }) async {
+    final client = HttpClient();
+    client.connectionTimeout = timeout;
+    try {
+      final uri = Uri.parse('$baseUrl/voice-command');
+      final request = await client.postUrl(uri).timeout(timeout);
+      request.headers.contentType = ContentType.json;
+      request.write(jsonEncode({
+        'transcript': transcript,
+        'role': role,
+        'language': language,
+        'current_route': currentRoute,
+      }));
+      final response = await request.close().timeout(timeout);
+      final responseBody = await response.transform(utf8.decoder).join();
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        final data = jsonDecode(responseBody) as Map<String, dynamic>;
+        return VoiceCommandResult.fromJson(data);
+      }
+      throw HttpException('Voice command failed (${response.statusCode}): $responseBody', uri: uri);
     } finally {
       client.close();
     }

@@ -1,18 +1,54 @@
-import { useState, useMemo } from 'react'
-import { Link } from 'react-router-dom'
+import { useState, useMemo, useEffect } from 'react'
+import { useNavigate } from 'react-router-dom'
 import {
   ClockIcon,
   SearchIcon,
   CloseIcon,
+  VideoIcon,
+  FileTextIcon,
 } from '../../components/Icons'
+import { PatientPastRecordsModal } from '../../components/doctor/PatientPastRecordsModal'
 import { StatusBadge } from '../../components/common/StatusBadge'
 import { useLanguage } from '../../context/useLanguage'
 import { useApp } from '../../context/AppContext'
+import { formatDisplayId } from '../../utils/displayId'
+import {
+  canDoctorEnterCall,
+  withEffectiveAppointmentStatus,
+} from '../../utils/callEligibility'
 import type { Appointment } from '../../types/models'
 
 export const DoctorAppointments = () => {
   const { language } = useLanguage()
-  const { currentDoctor, appointments, doctorDelayAppointments } = useApp()
+  const navigate = useNavigate()
+  const {
+    currentDoctor,
+    appointments,
+    patients = [],
+    medicalRecords = [],
+    doctorDelayAppointments,
+    updateAppointmentStatus,
+    enterConsultationCall,
+    getMedicalRecordDownloadUrl,
+    syncPatientsFromSupabase,
+  } = useApp()
+
+  useEffect(() => {
+    void syncPatientsFromSupabase?.()
+  }, [syncPatientsFromSupabase])
+
+  const [nowMs, setNowMs] = useState<number>(() => Date.now())
+  useEffect(() => {
+    const id = window.setInterval(() => setNowMs(Date.now()), 1000)
+    return () => window.clearInterval(id)
+  }, [])
+
+  const [startingAptId, setStartingAptId] = useState<string | null>(null)
+  const [consultError, setConsultError] = useState<string | null>(null)
+  const [recordsModalTarget, setRecordsModalTarget] = useState<{
+    patientId: string
+    patientName: string
+  } | null>(null)
 
   const [activeTab, setActiveTab] = useState<'upcoming' | 'completed' | 'cancelled' | 'all'>('upcoming')
   const [searchTerm, setSearchTerm] = useState('')
@@ -24,31 +60,36 @@ export const DoctorAppointments = () => {
   const [delayReason, setDelayReason] = useState('Emergency clinical rounds at medical college')
   const [delayResultMsg, setDelayResultMsg] = useState<string | null>(null)
 
-  // Doctor appointments
+  // Doctor appointments (with client-side past-due status consistency)
   const docAppointments = useMemo(() => {
     if (!currentDoctor) return []
-    return appointments.filter((a) => a.doctorId === currentDoctor.id)
-  }, [appointments, currentDoctor])
+    return appointments
+      .filter((a) => a.doctorId === currentDoctor.id)
+      .map((a) => withEffectiveAppointmentStatus(a, nowMs))
+  }, [appointments, currentDoctor, nowMs])
 
   // Filtered by tab and search
   const filtered = useMemo(() => {
     return docAppointments.filter((a) => {
-      if (activeTab === 'upcoming' && a.status !== 'UPCOMING' && a.status !== 'RESCHEDULED') return false
+      if (activeTab === 'upcoming' && a.status !== 'UPCOMING' && a.status !== 'RESCHEDULED' && a.status !== 'IN_PROGRESS') return false
       if (activeTab === 'completed' && a.status !== 'COMPLETED') return false
       if (activeTab === 'cancelled' && a.status !== 'CANCELLED' && a.status !== 'NO_SHOW') return false
 
       if (searchTerm.trim()) {
         const query = searchTerm.toLowerCase()
         const matchesPat = a.patientName.toLowerCase().includes(query) || a.patientNameBn.includes(query)
-        const matchesId = a.id.toLowerCase().includes(query)
+        const matchesId =
+          a.id.toLowerCase().includes(query) ||
+          (a.customId || '').toLowerCase().includes(query)
         const matchesReason = a.reasonForVisit.toLowerCase().includes(query)
-        if (!matchesPat && !matchesId && !matchesReason) return false
+        const matchesSpec = a.doctorSpecialty.toLowerCase().includes(query) || a.doctorSpecialtyBn.includes(query)
+        if (!matchesPat && !matchesId && !matchesReason && !matchesSpec) return false
       }
       return true
     })
   }, [docAppointments, activeTab, searchTerm])
 
-  const upcomingCount = docAppointments.filter((a) => a.status === 'UPCOMING' || a.status === 'RESCHEDULED').length
+  const upcomingCount = docAppointments.filter((a) => a.status === 'UPCOMING' || a.status === 'RESCHEDULED' || a.status === 'IN_PROGRESS').length
   const completedCount = docAppointments.filter((a) => a.status === 'COMPLETED').length
   const cancelledCount = docAppointments.filter((a) => a.status === 'CANCELLED' || a.status === 'NO_SHOW').length
 
@@ -110,8 +151,51 @@ export const DoctorAppointments = () => {
     }
   }
 
+  const handleConsultNow = async (apt: Appointment) => {
+    setConsultError(null)
+    if (!canDoctorEnterCall(apt, nowMs)) {
+      setConsultError(
+        apt.callClosed
+          ? 'Video consultation has ended after both participants exited.'
+          : `Consultation call can only be started once the appointment time (${apt.time}) arrives.`
+      )
+      return
+    }
+    setStartingAptId(apt.id)
+    try {
+      const res = enterConsultationCall
+        ? await enterConsultationCall(apt.id, 'doctor')
+        : apt.status === 'UPCOMING' || apt.status === 'RESCHEDULED'
+          ? await updateAppointmentStatus(apt.id, 'IN_PROGRESS')
+          : { success: true }
+      if (!res.success) {
+        setConsultError(res.error || 'Unable to start consultation.')
+        return
+      }
+      navigate(`/doctor/consultations?appointmentId=${apt.id}&autostart=1`)
+    } finally {
+      setStartingAptId(null)
+    }
+  }
+
   return (
     <div>
+      {consultError && (
+        <div
+          role="alert"
+          style={{
+            padding: '10px 14px',
+            marginBottom: '1rem',
+            borderRadius: '10px',
+            backgroundColor: '#fee2e2',
+            border: '1px solid #fca5a5',
+            color: '#991b1b',
+            fontSize: '0.85rem',
+          }}
+        >
+          {consultError}
+        </div>
+      )}
       {/* Title & Bulk Action Button */}
       <div
         style={{
@@ -248,7 +332,7 @@ export const DoctorAppointments = () => {
                           onChange={() => handleToggleSelectOne(apt.id)}
                         />
                       </td>
-                      <td><strong>{apt.id}</strong></td>
+                      <td><strong>{formatDisplayId(apt.customId, apt.id, 'Appointment')}</strong></td>
                       <td>
                         <div>
                           <strong>{language === 'bn' ? apt.patientNameBn : apt.patientName}</strong>
@@ -283,26 +367,70 @@ export const DoctorAppointments = () => {
                       </td>
                       <td style={{ textAlign: 'right' }}>
                         <div style={{ display: 'inline-flex', gap: '6px' }}>
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            onClick={() =>
+                              setRecordsModalTarget({
+                                patientId: apt.patientId,
+                                patientName: language === 'bn' ? apt.patientNameBn : apt.patientName,
+                              })
+                            }
+                          >
+                            <FileTextIcon size={13} />
+                            <span>
+                              Records ({medicalRecords.filter((r) => r.patientId === apt.patientId).length})
+                            </span>
+                          </button>
                           {isSelectable && (
                             <button
                               type="button"
-                              className="btn btn-secondary"
+                              className="btn btn-secondary btn-sm"
                               onClick={() => {
                                 setSelectedIds([apt.id])
                                 setShowDelayModal(true)
                               }}
-                              style={{ padding: '4px 8px', fontSize: '0.75rem' }}
                             >
                               Push Delay
                             </button>
                           )}
-                          <Link
-                            to="/doctor/consultations"
-                            className="btn btn-primary"
-                            style={{ padding: '4px 8px', fontSize: '0.75rem' }}
-                          >
-                            Consult
-                          </Link>
+                          {(apt.status === 'UPCOMING' ||
+                            apt.status === 'RESCHEDULED' ||
+                            apt.status === 'IN_PROGRESS') && (() => {
+                            const canStartApt = canDoctorEnterCall(apt, nowMs)
+                            return (
+                              <button
+                                type="button"
+                                className={`btn ${canStartApt ? 'btn-primary' : 'btn-secondary'} btn-sm`}
+                                disabled={!canStartApt || startingAptId === apt.id}
+                                onClick={() => void handleConsultNow(apt)}
+                                title={
+                                  canStartApt
+                                    ? 'Enter video consultation room'
+                                    : apt.callClosed
+                                      ? 'Call ended after both participants exited'
+                                      : `Available once appointment time (${apt.time}) arrives`
+                                }
+                              >
+                                <VideoIcon size={13} />
+                                <span>
+                                  {startingAptId === apt.id
+                                    ? 'Starting...'
+                                    : apt.callClosed
+                                      ? 'Call Ended'
+                                      : !canStartApt
+                                        ? `Starts at ${apt.time}`
+                                        : apt.status === 'IN_PROGRESS'
+                                          ? language === 'bn'
+                                            ? 'রুম চালু'
+                                            : 'Resume'
+                                          : language === 'bn'
+                                            ? 'কল শুরু করুন'
+                                            : 'Start Call'}
+                                </span>
+                              </button>
+                            )
+                          })()}
                         </div>
                       </td>
                     </tr>
@@ -341,10 +469,8 @@ export const DoctorAppointments = () => {
             <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
               {/* Configuration Row */}
               <div
+                className="responsive-modal-grid"
                 style={{
-                  display: 'grid',
-                  gridTemplateColumns: '1fr 2fr',
-                  gap: '1rem',
                   backgroundColor: 'var(--color-bg-card-alt)',
                   padding: '12px 16px',
                   borderRadius: '10px',
@@ -412,7 +538,7 @@ export const DoctorAppointments = () => {
                     <tbody>
                       {delayPreviewList.map((item) => (
                         <tr key={item.apt.id}>
-                          <td><strong>{item.apt.id}</strong></td>
+                          <td><strong>{formatDisplayId(item.apt.customId, item.apt.id, 'Appointment')}</strong></td>
                           <td>{item.apt.patientName}</td>
                           <td><span style={{ textDecoration: 'line-through', color: 'var(--color-text-muted)' }}>{item.originalTime}</span></td>
                           <td><strong style={{ color: item.pastBufferConflict ? '#ef4444' : 'var(--color-primary)' }}>{item.proposedTime}</strong></td>
@@ -471,6 +597,18 @@ export const DoctorAppointments = () => {
             </div>
           </div>
         </div>
+      )}
+
+      {recordsModalTarget && (
+        <PatientPastRecordsModal
+          patientId={recordsModalTarget.patientId}
+          patientName={recordsModalTarget.patientName}
+          patientProfile={patients.find((p) => p.id === recordsModalTarget.patientId)}
+          records={medicalRecords}
+          pastConsultations={docAppointments}
+          getMedicalRecordDownloadUrl={getMedicalRecordDownloadUrl}
+          onClose={() => setRecordsModalTarget(null)}
+        />
       )}
     </div>
   )

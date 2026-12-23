@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import {
   BotIcon,
   SendIcon,
@@ -9,9 +9,16 @@ import {
   SparklesIcon,
   ArrowRightIcon,
   UserIcon,
+  MicIcon,
+  MicOffIcon,
+  VolumeIcon,
+  VolumeOffIcon,
 } from '../../components/Icons'
 import { useLanguage } from '../../context/useLanguage'
 import { useApp } from '../../context/AppContext'
+import { useVoiceRecognition, speakText, stopSpeaking } from '../../hooks/useVoiceRecognition'
+import { getApiBaseUrl } from '../../lib/apiConfig'
+import { askMedicalTriageWithAi, resetTriageSessionWithAi } from '../../lib/aiClient'
 import type { Doctor } from '../../types/doctor'
 
 interface ChatMessage {
@@ -22,6 +29,8 @@ interface ChatMessage {
   isEmergency?: boolean
   recommendedSpecialty?: string
   recommendedSpecialist?: string
+  specialistReason?: string
+  knowledgeSource?: string
   matchingDoctors?: Doctor[]
   alternativeDoctors?: Doctor[]
   confidence?: string
@@ -30,23 +39,39 @@ interface ChatMessage {
   status?: string
 }
 
-// Maps specialist clinical designations to registered MeetDoc doctor specialties
+// Maps specialist clinical designations to canonical MeetDoc doctor specialties
 const SPECIALIST_MAPPINGS: Record<string, string[]> = {
-  'cardiologist': ['cardiology & heart health'],
-  'dermatologist': ['dermatology & skin care'],
+  'cardiologist': ['cardiology'],
+  'dermatologist': ['dermatology'],
+  'urologist': ['urology', 'general medicine'],
   'neurologist': ['neurology'],
-  'psychiatrist': ['mental health & therapy'],
-  'clinical psychologist': ['mental health & therapy'],
-  'educational psychologist': ['mental health & therapy'],
-  'pediatrician': ['pediatrics (child health)'],
-  'gynecologist': ['women’s health & ob-gyn', "women's health & ob-gyn"],
-  'obstetrician': ['women’s health & ob-gyn', "women's health & ob-gyn"],
-  'infectious disease specialist': ['urgent care & infections'],
-  'urgent care physician': ['urgent care & infections'],
-  'emergency care physician': ['urgent care & infections'],
-  'emergency care surgeon': ['urgent care & infections'],
-  'general physician': ['family medicine & primary care'],
-  'primary care physician': ['family medicine & primary care'],
+  'orthopedic specialist': ['orthopedics', 'general medicine'],
+  'gynecologist': ['gynecology & obstetrics'],
+  'obstetrician': ['gynecology & obstetrics'],
+  'pediatrician': ['pediatrics'],
+  'ophthalmologist': ['ophthalmology', 'general medicine'],
+  'ent specialist': ['ent (otolaryngology)', 'general medicine'],
+  'gastroenterologist': ['gastroenterology', 'general medicine'],
+  'endocrinologist': ['endocrinology', 'general medicine'],
+  'nephrologist': ['nephrology', 'general medicine'],
+  'pulmonologist': ['pulmonology', 'general medicine'],
+  'psychiatrist': ['psychiatry'],
+  'clinical psychologist': ['psychiatry'],
+  'educational psychologist': ['psychiatry'],
+  'oncologist': ['oncology', 'general medicine'],
+  'dentist': ['dentistry', 'general medicine'],
+  'general physician': ['general medicine'],
+  'internal medicine specialist': ['general medicine'],
+  'internal medicine / general physician': ['general medicine'],
+  'primary care physician': ['general medicine'],
+  'infectious disease specialist': ['general medicine'],
+  'urgent care physician': ['general medicine'],
+  'emergency care physician': ['general medicine'],
+  'general surgeon': ['general surgery', 'general medicine'],
+  'emergency care surgeon': ['general surgery', 'general medicine'],
+  'rheumatologist': ['rheumatology', 'general medicine'],
+  'radiologist': ['radiology', 'general medicine'],
+  'hematologist': ['general medicine'],
 }
 
 const findMatchingDoctors = (
@@ -71,13 +96,13 @@ const findMatchingDoctors = (
     return false
   })
 
-  // 2. If no matching specialist is available, offer general physicians as an accurately labeled alternative
+  // 2. If no matching specialist is available, offer General Medicine physicians as an alternative
   let alternatives: Doctor[] = []
   if (matching.length === 0) {
     alternatives = allDoctors.filter((doc) => {
       if (doc.status === 'inactive') return false
       const docSpecLower = doc.specialty.toLowerCase()
-      return docSpecLower.includes('family medicine') || docSpecLower.includes('primary care')
+      return docSpecLower.includes('general medicine')
     })
   }
 
@@ -109,9 +134,6 @@ interface SuggestedPrompt {
   symptoms: string[]
 }
 
-const API_BASE_URL =
-  (import.meta.env.VITE_API_URL as string | undefined)?.trim().replace(/\/+$/, '') || '/api'
-
 let nextMsgId = 100
 const getNextMsgId = () => `msg-${++nextMsgId}`
 
@@ -141,9 +163,12 @@ const SUGGESTED_PROMPTS: SuggestedPrompt[] = [
 export const PatientAiAssistant = () => {
   const { language } = useLanguage()
   const { doctors } = useApp()
+  const [searchParams, setSearchParams] = useSearchParams()
 
   const [sessionId, setSessionId] = useState<string>(() => `session-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`)
   const [inputMessage, setInputMessage] = useState('')
+  const [autoSpeak, setAutoSpeak] = useState(false)
+  const consumedPromptRef = useRef<string | null>(null)
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
       id: 'msg-init',
@@ -174,15 +199,7 @@ export const PatientAiAssistant = () => {
   }, [messages, isTyping])
 
   const handleResetSession = async () => {
-    try {
-      await fetch(`${API_BASE_URL}/reset-session`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ session_id: sessionId }),
-      }).catch(() => null)
-    } catch {
-      // Ignore network errors on reset
-    }
+    await resetTriageSessionWithAi(sessionId)
 
     const newSessionId = `session-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`
     setSessionId(newSessionId)
@@ -211,37 +228,30 @@ export const PatientAiAssistant = () => {
     const isFirst = messages.filter((m) => m.sender === 'user').length === 0
 
     try {
-      const response = await fetch(`${API_BASE_URL}/ask`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          session_id: sessionId,
-          message: userText,
-          is_first_message: isFirst,
-        }),
+      const data = await askMedicalTriageWithAi({
+        session_id: sessionId,
+        message: userText,
+        is_first_message: isFirst,
       })
 
-      if (!response.ok) {
-        throw new Error(`Server returned HTTP ${response.status}`)
-      }
-
-      const data = await response.json()
-
       const isEmergency = Boolean(data.is_emergency)
+      const isLowConfFollowup =
+        data.status === 'FOLLOWUP_REQUIRED' &&
+        (!data.confidence || data.confidence === 'LOW' || !data.recommended_specialist) &&
+        !isEmergency
       const rawOverview = data.reply || data.final_answer || 'No response returned from medical engine.'
-      const diseaseName = data.disease
-      const recommendedSpecialist = data.recommended_specialist
-      const recommendedSpecialty = data.recommended_specialty
+      const diseaseName = isLowConfFollowup ? undefined : data.disease || undefined
+      const resolvedSpecialist = isLowConfFollowup ? undefined : data.recommended_specialist || undefined
+      const resolvedSpecialty = isLowConfFollowup ? undefined : data.recommended_specialty || undefined
+      const resolvedReason = isLowConfFollowup ? undefined : data.specialist_reason || undefined
 
       let finalText = rawOverview
       let matching: Doctor[] = []
       let alternatives: Doctor[] = []
 
-      // When condition overview is finalized, assemble the response layout
-      if (data.status === 'FINAL' && !isEmergency) {
-        const docResult = findMatchingDoctors(doctors, recommendedSpecialist, recommendedSpecialty)
+      // When condition overview or out-of-KB specialist fallback is finalized, assemble doctor matches
+      if ((data.status === 'FINAL' || data.status === 'FALLBACK') && !isEmergency) {
+        const docResult = findMatchingDoctors(doctors, resolvedSpecialist, resolvedSpecialty)
         matching = docResult.matching
         alternatives = docResult.alternatives
 
@@ -251,8 +261,8 @@ export const PatientAiAssistant = () => {
         }
         formatted += `${rawOverview}\n\n`
 
-        if (recommendedSpecialist) {
-          formatted += `**Recommended specialist:** ${recommendedSpecialist}\n\n`
+        if (resolvedSpecialist) {
+          formatted += `**Recommended specialist:** ${resolvedSpecialist}\n\n`
         }
 
         formatted += `**MeetDoc doctors:**\n`
@@ -262,7 +272,7 @@ export const PatientAiAssistant = () => {
             formatted += `• ${doc.name} (${doc.degrees}) – ${doc.specialty} (Fee: ${feeStr})\n`
           })
         } else {
-          const specName = recommendedSpecialist || 'specialist'
+          const specName = resolvedSpecialist || 'specialist'
           const plural = specName.toLowerCase().endsWith('s') ? specName : `${specName}s`
           formatted += `No ${plural} are currently available on MeetDoc.\n`
 
@@ -283,28 +293,46 @@ export const PatientAiAssistant = () => {
         text: finalText,
         time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
         isEmergency: isEmergency,
-        recommendedSpecialty: recommendedSpecialty,
-        recommendedSpecialist: recommendedSpecialist,
+        recommendedSpecialty: resolvedSpecialty,
+        recommendedSpecialist: resolvedSpecialist,
+        specialistReason: resolvedReason,
+        knowledgeSource: data.knowledge_source || undefined,
         matchingDoctors: matching,
         alternativeDoctors: alternatives,
-        confidence: data.confidence,
-        citation: data.citation,
+        confidence: data.confidence || undefined,
+        citation: data.citation || undefined,
         disease: diseaseName,
         status: data.status,
       }
 
       setMessages((prev) => [...prev, aiMsg])
-
-      if (data.recommended_specialist) {
-        setRecommendedSpecialist(data.recommended_specialist)
+      if (autoSpeak && aiMsg.text) {
+        speakText(aiMsg.text.replace(/\*/g, ''), language)
       }
 
-      if (data.recommended_specialty) {
-        setRecommendedSpecialty(data.recommended_specialty)
+      // Bind Symptom Summary chips exclusively to deduplicated backend present_symptoms
+      if (Array.isArray(data.present_symptoms)) {
+        const dedupedSymptoms = Array.from(
+          new Set<string>(
+            data.present_symptoms
+              .map((s: unknown) => String(s || '').trim())
+              .filter(Boolean)
+          )
+        )
+        setExtractedSymptoms(dedupedSymptoms)
       }
 
-      if (data.disease && !extractedSymptoms.includes(data.disease)) {
-        setExtractedSymptoms((prev) => Array.from(new Set([...prev, data.disease])))
+      // Never prematurely lock a specialist card during LOW-confidence follow-up
+      if (isLowConfFollowup) {
+        setRecommendedSpecialist(null)
+        setRecommendedSpecialty(null)
+      } else {
+        if (resolvedSpecialist) {
+          setRecommendedSpecialist(resolvedSpecialist)
+        }
+        if (resolvedSpecialty) {
+          setRecommendedSpecialty(resolvedSpecialty)
+        }
       }
 
       if (data.is_emergency) {
@@ -322,7 +350,7 @@ export const PatientAiAssistant = () => {
     } catch (err: unknown) {
       console.error('Cura AI API Error:', err)
       setBackendError(
-        `Unable to reach Cura AI backend at ${API_BASE_URL}. Please ensure the service is available.`
+        `Unable to reach Cura AI backend at ${getApiBaseUrl()}. Please ensure the service is available.`
       )
 
       const fallbackMsg: ChatMessage = {
@@ -331,7 +359,7 @@ export const PatientAiAssistant = () => {
         text:
           language === 'bn'
             ? 'সার্ভারের সাথে সংযোগ স্থাপন করা যাচ্ছে না। অনুগ্রহ করে ব্যাকএন্ড সক্রিয় রয়েছে কিনা পরীক্ষা করুন।'
-            : `Connection to Cura AI server failed. Please verify that the backend is reachable at ${API_BASE_URL}.`,
+            : `Connection to Cura AI server failed. Please verify that the backend is reachable at ${getApiBaseUrl()}.`,
         time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
         isEmergency: false,
       }
@@ -340,6 +368,36 @@ export const PatientAiAssistant = () => {
       setIsTyping(false)
     }
   }
+
+  const dictation = useVoiceRecognition({
+    language,
+    mode: 'dictation',
+    preferredEngine: 'whisper',
+    onTranscriptReady: (transcript) => {
+      setInputMessage((prev) => (prev.trim() ? `${prev.trim()} ${transcript}` : transcript))
+    },
+  })
+
+  // Auto-consume ?prompt= handoff from global Voice Command Widget
+  useEffect(() => {
+    const promptParam = searchParams.get('prompt')?.trim()
+    if (!promptParam || consumedPromptRef.current === promptParam || isTyping) return
+    consumedPromptRef.current = promptParam
+
+    const nextParams = new URLSearchParams(searchParams)
+    nextParams.delete('prompt')
+    setSearchParams(nextParams, { replace: true })
+
+    const userMsg: ChatMessage = {
+      id: getNextMsgId(),
+      sender: 'user',
+      text: promptParam,
+      time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+    }
+    setMessages((prev) => [...prev, userMsg])
+    void sendQueryToBackend(promptParam)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams])
 
   const handleSelectPrompt = (prompt: SuggestedPrompt) => {
     if (isTyping) return
@@ -352,7 +410,6 @@ export const PatientAiAssistant = () => {
     }
 
     setMessages((prev) => [...prev, userMsg])
-    setExtractedSymptoms((prev) => Array.from(new Set([...prev, ...prompt.symptoms])))
     sendQueryToBackend(prompt.label)
   }
 
@@ -371,41 +428,54 @@ export const PatientAiAssistant = () => {
     setMessages((prev) => [...prev, userMsg])
     setInputMessage('')
 
-    // Add snippet to symptoms display
-    const snippet = userText.length > 30 ? userText.slice(0, 30) + '...' : userText
-    setExtractedSymptoms((prev) => Array.from(new Set([...prev, snippet])))
-
     sendQueryToBackend(userText)
   }
 
   return (
     <div>
-      {/* Header & Disclaimer */}
-      <div style={{ marginBottom: '1.25rem' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
-          <span className="role-badge-pill role-badge-doctor">CuraAI Integrated RAG</span>
-          <span style={{ fontSize: '0.8rem', color: 'var(--color-text-muted)' }}>
-            Clinical Retrieval-Augmented Generation
-          </span>
-        </div>
-        <h2 style={{ fontSize: '1.4rem', fontWeight: 700, margin: '4px 0', color: 'var(--color-text-title)' }}>
-          {language === 'bn' ? 'কিউরাএআই স্বাস্থ্য ট্রায়াজ সহকারী' : 'CuraAI Medical Triage Assistant'}
+      {/* Header */}
+      <div className="portal-page-header">
+        <h2 className="portal-page-title">
+          {language === 'bn' ? 'কিউরাএআই স্বাস্থ্য সহকারী' : 'CuraAI Assistant'}
         </h2>
-        <div
-          style={{
-            padding: '8px 12px',
-            backgroundColor: 'var(--color-bg-card-alt)',
-            borderLeft: '4px solid var(--color-primary)',
-            borderRadius: '6px',
-            fontSize: '0.8rem',
-            color: 'var(--color-text-body)',
-            marginTop: '8px',
-          }}
-        >
-          <strong>{language === 'bn' ? 'চিকিৎসা দাবিত্যাগ (Disclaimer):' : 'Clinical Disclaimer:'}</strong>{' '}
-          {language === 'bn'
-            ? 'কিউরাএআই একটি কৃত্রিম বুদ্ধিমত্তা চালিত প্রাথমিক তথ্য নির্দেশক টুল, এটি কোনো চূড়ান্ত চিকিৎসা ডায়াগনোসিস নয়। জীবনঘাতী সংকটে অবিলম্বে নিকটস্থ জরুরি বিভাগে যোগাযোগ করুন।'
-            : 'CuraAI is an informational triage and routing tool, not a definitive diagnosis or physician substitute. In case of life-threatening symptoms, immediately call 999 or proceed to an emergency department.'}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            onClick={() => {
+              setAutoSpeak((prev) => {
+                if (prev) stopSpeaking()
+                return !prev
+              })
+            }}
+            aria-label={autoSpeak ? 'Disable read aloud' : 'Enable read aloud'}
+            title={
+              autoSpeak
+                ? language === 'bn'
+                  ? 'স্বয়ংক্রিয় ভয়েস পড়া বন্ধ করুন'
+                  : 'Auto-read AI replies: ON'
+                : language === 'bn'
+                ? 'স্বয়ংক্রিয় ভয়েস পড়া চালু করুন'
+                : 'Auto-read AI replies: OFF'
+            }
+            style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '0.76rem' }}
+          >
+            {autoSpeak ? <VolumeIcon size={15} /> : <VolumeOffIcon size={15} />}
+            <span>{autoSpeak ? (language === 'bn' ? 'ভয়েস চালু' : 'Voice ON') : (language === 'bn' ? 'ভয়েস বন্ধ' : 'Voice OFF')}</span>
+          </button>
+          <span
+            style={{
+              fontSize: '0.75rem',
+              fontWeight: 600,
+              color: '#9a3412',
+              backgroundColor: '#fff7ed',
+              border: '1px solid #fed7aa',
+              padding: '4px 10px',
+              borderRadius: '9999px',
+            }}
+          >
+            {language === 'bn' ? 'জরুরি অবস্থায় ৯৯৯ কল করুন' : 'Emergencies: Call 999'}
+          </span>
         </div>
       </div>
 
@@ -461,57 +531,56 @@ export const PatientAiAssistant = () => {
       {/* Main Two-Column Layout */}
       <div className="dash-split-sidebar-grid">
         {/* Left Column: Conversational Chat UI */}
-        <div className="dashboard-card" style={{ padding: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column', height: '620px' }}>
+        <div className="dashboard-card ai-chat-card" style={{ marginBottom: 0 }}>
           {/* Chat Header */}
           <div
             style={{
-              padding: '12px 18px',
+              padding: '10px 14px',
               borderBottom: '1px solid var(--color-border)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
+              flexWrap: 'wrap',
+              gap: '8px',
               backgroundColor: 'var(--color-bg-card-alt)',
             }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
               <div
                 style={{
-                  width: '34px',
-                  height: '34px',
+                  width: '30px',
+                  height: '30px',
                   borderRadius: '50%',
                   background: 'var(--gradient-brand)',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
                   color: '#fff',
+                  flexShrink: 0,
                 }}
               >
-                <BotIcon size={18} />
+                <BotIcon size={16} />
               </div>
-              <div>
-                <strong style={{ fontSize: '0.92rem', color: 'var(--color-text-title)' }}>CuraAI Clinical Agent</strong>
-                <div style={{ fontSize: '0.72rem', color: 'var(--color-secondary)' }}>● Connected to RAG Engine</div>
+              <div style={{ minWidth: 0 }}>
+                <strong style={{ fontSize: '0.88rem', color: 'var(--color-text-title)', display: 'block', lineHeight: 1.2 }}>
+                  CuraAI
+                </strong>
+                <div style={{ fontSize: '0.7rem', color: 'var(--color-secondary)' }}>● RAG Active</div>
               </div>
             </div>
 
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
               <button
                 type="button"
                 onClick={handleResetSession}
-                className="btn btn-secondary"
-                style={{ fontSize: '0.75rem', padding: '4px 8px' }}
+                className="btn btn-secondary btn-sm"
                 title="Start a new triage session"
               >
-                {language === 'bn' ? 'নতুন সেশন' : 'Reset Session'}
+                {language === 'bn' ? 'নতুন' : 'Reset'}
               </button>
 
-              {/* Direct Directory Bypass Button */}
-              <Link
-                to="/patient/find-doctors"
-                className="btn btn-secondary"
-                style={{ fontSize: '0.78rem', padding: '5px 10px' }}
-              >
-                <span>{language === 'bn' ? 'সরাসরি ডাক্তার খুঁজুন' : 'Directory'}</span>
+              <Link to="/patient/find-doctors" className="btn btn-secondary btn-sm">
+                <span>{language === 'bn' ? 'ডাক্তার' : 'Directory'}</span>
                 <ArrowRightIcon size={12} />
               </Link>
             </div>
@@ -616,6 +685,13 @@ export const PatientAiAssistant = () => {
 
                     <div style={{ lineHeight: 1.55 }}>{renderFormattedMessage(m.text)}</div>
 
+                    {isAi && m.specialistReason && !m.isEmergency && (
+                      <div style={{ marginTop: '8px', fontSize: '0.78rem', color: 'var(--color-text-muted)' }}>
+                        <strong>{language === 'bn' ? 'ডাক্তার নির্বাচনের কারণ:' : 'Why this specialist:'}</strong>{' '}
+                        {m.specialistReason}
+                      </div>
+                    )}
+
                     {/* Button navigating to Find Doctors page with recommended specialist filter */}
                     {isAi && (m.recommendedSpecialist || m.recommendedSpecialty) && !m.isEmergency && (
                       <div style={{ marginTop: '12px' }}>
@@ -658,7 +734,26 @@ export const PatientAiAssistant = () => {
                           color: 'var(--color-text-muted)',
                         }}
                       >
-                        <strong>Source:</strong> {m.citation}
+                        <strong>{m.knowledgeSource ? `Source (${m.knowledgeSource}):` : 'Source:'}</strong>{' '}
+                        {(() => {
+                          const urlMatch = m.citation.match(/https?:\/\/[^\s)]+/i)
+                          if (!urlMatch) return m.citation
+                          const url = urlMatch[0]
+                          const label = m.citation.replace(`(${url})`, '').trim() || url
+                          return (
+                            <>
+                              {label}{' '}
+                              <a
+                                href={url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                style={{ color: 'var(--color-primary)', textDecoration: 'underline', overflowWrap: 'anywhere', wordBreak: 'break-word' }}
+                              >
+                                {url}
+                              </a>
+                            </>
+                          )
+                        })()}
                       </div>
                     )}
 
@@ -666,11 +761,36 @@ export const PatientAiAssistant = () => {
                       style={{
                         fontSize: '0.68rem',
                         marginTop: '4px',
-                        textAlign: 'right',
-                        opacity: 0.7,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: isAi ? 'space-between' : 'flex-end',
+                        gap: '8px',
+                        opacity: 0.78,
                       }}
                     >
-                      {m.time}
+                      {isAi && (
+                        <button
+                          type="button"
+                          onClick={() => speakText(m.text.replace(/\*/g, ''), language)}
+                          aria-label={language === 'bn' ? 'উত্তর শুনুন' : 'Read reply aloud'}
+                          title={language === 'bn' ? 'উত্তর শুনুন' : 'Read reply aloud'}
+                          style={{
+                            border: 'none',
+                            background: 'transparent',
+                            color: 'inherit',
+                            cursor: 'pointer',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '4px',
+                            padding: '2px 4px',
+                            fontSize: '0.7rem',
+                          }}
+                        >
+                          <VolumeIcon size={12} />
+                          <span>{language === 'bn' ? 'শুনুন' : 'Listen'}</span>
+                        </button>
+                      )}
+                      <span>{m.time}</span>
                     </div>
                   </div>
 
@@ -705,39 +825,23 @@ export const PatientAiAssistant = () => {
           </div>
 
           {/* Quick Suggested Symptom Prompts */}
-          <div
-            style={{
-              padding: '8px 12px',
-              borderTop: '1px solid var(--color-border)',
-              backgroundColor: 'var(--color-bg-card-alt)',
-              display: 'flex',
-              gap: '6px',
-              overflowX: 'auto',
-            }}
-          >
+          <div className="ai-prompts-row">
             {SUGGESTED_PROMPTS.map((p) => (
               <button
                 key={p.label}
                 type="button"
+                className="ai-prompt-chip"
                 disabled={isTyping}
                 onClick={() => handleSelectPrompt(p)}
                 style={{
-                  padding: '5px 10px',
-                  borderRadius: '9999px',
-                  border: '1px solid var(--color-border)',
-                  backgroundColor: 'var(--color-bg-card)',
-                  color: 'var(--color-text-body)',
-                  fontSize: '0.75rem',
-                  whiteSpace: 'nowrap',
-                  cursor: isTyping ? 'not-allowed' : 'pointer',
-                  display: 'flex',
+                  display: 'inline-flex',
                   alignItems: 'center',
                   gap: '4px',
                   opacity: isTyping ? 0.6 : 1,
                 }}
               >
-                <SparklesIcon size={12} className="text-teal" />
-                <span>{p.label.length > 36 ? p.label.slice(0, 36) + '...' : p.label}</span>
+                <SparklesIcon size={11} className="text-teal" />
+                <span>{p.label.length > 32 ? p.label.slice(0, 32) + '...' : p.label}</span>
               </button>
             ))}
           </div>
@@ -757,46 +861,74 @@ export const PatientAiAssistant = () => {
               type="text"
               className="form-input"
               placeholder={
-                language === 'bn'
-                  ? 'আপনার কোনো লক্ষণ বা কষ্ট বিস্তারিত লিখুন...'
-                  : 'Describe how you feel (e.g., burning chest pain after meals)...'
+                dictation.isListening
+                  ? language === 'bn'
+                    ? 'শুনছি... কথা বলুন'
+                    : 'Listening... speak your symptoms'
+                  : dictation.isTranscribing
+                  ? language === 'bn'
+                    ? 'ভয়েস লেখা হচ্ছে...'
+                    : 'Transcribing with Whisper...'
+                  : language === 'bn'
+                  ? 'আপনার লক্ষণ লিখুন বা মাইকে বলুন...'
+                  : 'Describe how you feel or tap Mic to speak...'
               }
-              value={inputMessage}
-              disabled={isTyping}
+              value={dictation.interimTranscript ? `${inputMessage}${inputMessage ? ' ' : ''}${dictation.interimTranscript}` : inputMessage}
+              disabled={isTyping || dictation.isTranscribing}
               onChange={(e) => setInputMessage(e.target.value)}
-              style={{ flex: 1, fontSize: '0.88rem' }}
+              style={{ flex: 1, fontSize: '0.86rem', minWidth: 0 }}
             />
+            {dictation.isSupported && (
+              <button
+                type="button"
+                className={`btn btn-sm ${dictation.isListening ? 'btn-danger' : 'btn-secondary'}`}
+                disabled={isTyping || dictation.isTranscribing}
+                onClick={dictation.toggleListening}
+                aria-label={dictation.isListening ? 'Stop symptom dictation' : 'Dictate symptoms with microphone'}
+                title={
+                  dictation.isListening
+                    ? language === 'bn'
+                      ? 'রেকর্ডিং বন্ধ করুন'
+                      : 'Stop recording'
+                    : language === 'bn'
+                    ? 'ভয়েসে উপসর্গ বলুন'
+                    : 'Speak symptoms (Whisper / Voice)'
+                }
+                style={{ padding: '6px 10px', flexShrink: 0 }}
+              >
+                {dictation.isListening ? <MicOffIcon size={15} /> : <MicIcon size={15} />}
+              </button>
+            )}
             <button
               type="submit"
-              className="btn btn-primary"
+              className="btn btn-primary btn-sm"
               disabled={!inputMessage.trim() || isTyping}
-              style={{ padding: '8px 14px' }}
             >
-              <SendIcon size={16} />
+              <SendIcon size={15} />
               <span>{isTyping ? '...' : 'Send'}</span>
             </button>
           </form>
         </div>
 
         {/* Right Column: Symptom Summary & Recommended Specialist Panel */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
           {/* Triage Summary Card */}
-          <div className="dashboard-card">
-            <h3 className="dashboard-card-title" style={{ fontSize: '1rem', marginBottom: '0.75rem' }}>
-              {language === 'bn' ? 'লক্ষণ সারাংশ প্যানেল' : 'Symptom Summary Panel'}
+          <div className="dashboard-card" style={{ marginBottom: 0 }}>
+            <h3 className="dashboard-card-title" style={{ fontSize: '0.96rem', marginBottom: '0.65rem' }}>
+              {language === 'bn' ? 'লক্ষণ সারাংশ' : 'Symptom Summary'}
             </h3>
 
             {extractedSymptoms.length > 0 ? (
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginBottom: '1rem' }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginBottom: '0.85rem' }}>
                 {extractedSymptoms.map((s, idx) => (
                   <span
                     key={idx}
                     style={{
-                      padding: '4px 10px',
+                      padding: '3px 8px',
                       borderRadius: '8px',
                       backgroundColor: 'var(--color-sky-light)',
                       color: 'var(--color-primary)',
-                      fontSize: '0.78rem',
+                      fontSize: '0.76rem',
                       fontWeight: 600,
                       border: '1px solid var(--color-primary-border)',
                     }}
@@ -806,51 +938,45 @@ export const PatientAiAssistant = () => {
                 ))}
               </div>
             ) : (
-              <p style={{ fontSize: '0.82rem', color: 'var(--color-text-muted)' }}>
-                {language === 'bn'
-                  ? 'কোনো লক্ষণ এখনো শনাক্ত করা হয়নি। চ্যাট শুরু করুন বা নিচের প্রম্পট চাপুন।'
-                  : 'No symptoms logged yet. Chat with CuraAI or click a suggested prompt to begin.'}
+              <p style={{ fontSize: '0.8rem', color: 'var(--color-text-muted)', marginBottom: '0.5rem' }}>
+                {language === 'bn' ? 'এখনো কোনো লক্ষণ নেই।' : 'No symptoms logged yet.'}
               </p>
             )}
 
-            {/* Recommended Specialty Box */}
-            <div
-              style={{
-                marginTop: '1rem',
-                padding: '12px',
-                backgroundColor: 'var(--color-bg-card-alt)',
-                borderRadius: '8px',
-                border: '1px solid var(--color-border)',
-              }}
-            >
-              <span style={{ fontSize: '0.72rem', color: 'var(--color-text-muted)', textTransform: 'uppercase', fontWeight: 600 }}>
-                {language === 'bn' ? 'সুপারিশকৃত বিশেষজ্ঞ' : 'Recommended Specialist'}
-              </span>
-              <div style={{ fontSize: '0.95rem', fontWeight: 700, color: 'var(--color-primary)', marginTop: '2px' }}>
-                {recommendedSpecialist || recommendedSpecialty || 'Family Medicine & Primary Care'}
-              </div>
-
-              <Link
-                to={`/patient/find-doctors?specialty=${encodeURIComponent(
-                  recommendedSpecialist || recommendedSpecialty || 'Family Medicine & Primary Care'
-                )}`}
-                className="btn btn-primary"
+            {/* Recommended Specialist Box (shown only once triage clears LOW follow-up uncertainty) */}
+            {(recommendedSpecialist || recommendedSpecialty) && (
+              <div
                 style={{
-                  width: '100%',
-                  marginTop: '10px',
-                  justifyContent: 'center',
-                  fontSize: '0.82rem',
-                  padding: '8px',
+                  marginTop: '0.75rem',
+                  padding: '10px 12px',
+                  backgroundColor: 'var(--color-bg-card-alt)',
+                  borderRadius: '10px',
+                  border: '1px solid var(--color-border)',
                 }}
               >
-                <SearchIcon size={14} />
-                <span>
-                  {language === 'bn'
-                    ? `${recommendedSpecialist || 'ডাক্তার'} খুঁজুন`
-                    : `Find ${recommendedSpecialist || 'Doctors'}`}
+                <span style={{ fontSize: '0.7rem', color: 'var(--color-text-muted)', textTransform: 'uppercase', fontWeight: 600 }}>
+                  {language === 'bn' ? 'প্রস্তাবিত বিশেষজ্ঞ' : 'Recommended Specialist'}
                 </span>
-              </Link>
-            </div>
+                <div style={{ fontSize: '0.92rem', fontWeight: 700, color: 'var(--color-primary)', marginTop: '2px' }}>
+                  {recommendedSpecialist || recommendedSpecialty}
+                </div>
+
+                <Link
+                  to={`/patient/find-doctors?specialty=${encodeURIComponent(
+                    recommendedSpecialist || recommendedSpecialty || 'General Medicine'
+                  )}`}
+                  className="btn btn-primary btn-sm w-full"
+                  style={{ marginTop: '8px' }}
+                >
+                  <SearchIcon size={14} />
+                  <span>
+                    {language === 'bn'
+                      ? `${recommendedSpecialist || 'ডাক্তার'} খুঁজুন`
+                      : `Find ${recommendedSpecialist || 'Doctors'}`}
+                  </span>
+                </Link>
+              </div>
+            )}
           </div>
 
           {/* Emergency Safety Guidance Card */}
@@ -859,15 +985,16 @@ export const PatientAiAssistant = () => {
             style={{
               backgroundColor: '#fff7ed',
               borderColor: '#fed7aa',
-              padding: '1.25rem',
+              padding: '0.9rem 1rem',
+              marginBottom: 0,
             }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#c2410c', fontWeight: 700, marginBottom: '6px' }}>
-              <ShieldCheckIcon size={18} />
-              <span>{language === 'bn' ? 'জরুরি রেড-ফ্ল্যাগ গাইড' : 'When to Seek Immediate Care'}</span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: '#c2410c', fontWeight: 700, fontSize: '0.82rem', marginBottom: '3px' }}>
+              <ShieldCheckIcon size={16} />
+              <span>{language === 'bn' ? 'জরুরি সতর্কতা' : 'Emergency Care'}</span>
             </div>
-            <p style={{ fontSize: '0.78rem', color: '#9a3412', lineHeight: 1.5, margin: 0 }}>
-              If you experience crushing chest pain, difficulty speaking, sudden weakness on one side, or uncontrollable bleeding, do not wait for virtual consultation. Call <strong>999</strong> immediately.
+            <p style={{ fontSize: '0.76rem', color: '#9a3412', lineHeight: 1.45, margin: 0 }}>
+              Crushing chest pain, stroke signs, or severe bleeding? Call <strong>999</strong> immediately.
             </p>
           </div>
         </div>

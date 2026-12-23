@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../../models/models.dart';
 import '../../../state/app_state.dart';
+import '../../../core/constants/specialties.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/localization/app_translations.dart';
 import '../../../shared/widgets/slot_picker_sheet.dart';
@@ -9,13 +10,17 @@ import 'doctor_detail_screen.dart';
 class DoctorDirectoryTab extends StatefulWidget {
   final AppState state;
   final String? initialSpecialty;
+  final String? initialQuery;
   final VoidCallback? onSpecialtyCleared;
+  final VoidCallback? onQueryCleared;
 
   const DoctorDirectoryTab({
     super.key,
     required this.state,
     this.initialSpecialty,
+    this.initialQuery,
     this.onSpecialtyCleared,
+    this.onQueryCleared,
   });
 
   @override
@@ -32,6 +37,10 @@ class _DoctorDirectoryTabState extends State<DoctorDirectoryTab> {
   void initState() {
     super.initState();
     _selectedSpecialty = widget.initialSpecialty ?? 'All';
+    if (widget.initialQuery != null && widget.initialQuery!.isNotEmpty) {
+      _searchQuery = widget.initialQuery!;
+      _searchController.text = widget.initialQuery!;
+    }
     final tomorrow = DateTime.now().add(const Duration(days: 1));
     _selectedDateStr =
         '${tomorrow.year.toString().padLeft(4, '0')}-${tomorrow.month.toString().padLeft(2, '0')}-${tomorrow.day.toString().padLeft(2, '0')}';
@@ -46,50 +55,13 @@ class _DoctorDirectoryTabState extends State<DoctorDirectoryTab> {
         _selectedSpecialty = widget.initialSpecialty!;
       });
     }
-  }
-
-  bool _matchesDoctorSpecialty(String docSpecialty, String filterVal) {
-    if (filterVal.isEmpty || filterVal.toLowerCase() == 'all') return true;
-    final docLower = docSpecialty.toLowerCase().trim();
-    final filterLower = filterVal.toLowerCase().trim();
-
-    // Exact or substring match
-    if (docLower.contains(filterLower) || filterLower.contains(docLower)) {
-      return true;
+    if (widget.initialQuery != null &&
+        widget.initialQuery != oldWidget.initialQuery) {
+      setState(() {
+        _searchQuery = widget.initialQuery!;
+        _searchController.text = widget.initialQuery!;
+      });
     }
-
-    // Clinical root pairs
-    const rootPairs = [
-      ['cardiolog', 'cardiology'],
-      ['dermatolog', 'dermatology'],
-      ['neurolog', 'neurology'],
-      ['pediatric', 'pediatrics'],
-      ['psychiatr', 'mental health'],
-      ['psycholog', 'mental health'],
-      ['gynecolog', 'women'],
-      ['obstetric', 'women'],
-      ['urgent care', 'urgent care'],
-      ['infectious', 'infections'],
-      ['family medicine', 'family medicine'],
-      ['primary care', 'primary care'],
-      ['general physician', 'family medicine'],
-      ['gastroenterol', 'gastroenterology'],
-      ['pulmonolog', 'pulmonology'],
-      ['ophthalmolog', 'ophthalmology'],
-      ['endocrinolog', 'endocrinology'],
-      ['nephrolog', 'nephrology'],
-      ['urolog', 'urology'],
-    ];
-
-    for (final pair in rootPairs) {
-      final stem = pair[0];
-      final target = pair[1];
-      if (filterLower.contains(stem)) {
-        return docLower.contains(stem) || docLower.contains(target);
-      }
-    }
-
-    return false;
   }
 
   @override
@@ -101,21 +73,27 @@ class _DoctorDirectoryTabState extends State<DoctorDirectoryTab> {
   @override
   Widget build(BuildContext context) {
     final lang = widget.state.language;
-    final baseSpecialties = [
-      'All',
-      'Family Medicine & Primary Care',
-      'Pediatrics (Child Health)',
-      'Dermatology & Skin Care',
-      'Gynecology & Obstetrics',
-      'Cardiology & Heart Health',
-      'Mental Health & Therapy',
-      'Neurology',
-      'Urgent Care & Infections',
-    ];
+    final specOptions = resolveSpecialtyOptions(widget.state.specialties);
+    final labelMap = <String, String>{
+      'All': AppTranslations.get('all', lang),
+      for (final s in specOptions)
+        (s['name']?.toString() ?? ''): lang == 'bn'
+            ? (s['name_bn']?.toString() ?? s['name']?.toString() ?? '')
+            : (s['name']?.toString() ?? ''),
+    };
 
-    final specialties = List<String>.from(baseSpecialties);
-    if (_selectedSpecialty != 'All' && !specialties.contains(_selectedSpecialty)) {
-      specialties.insert(1, _selectedSpecialty);
+    final specialties = <String>[
+      'All',
+      ...specOptions
+          .map((s) => s['name']?.toString() ?? '')
+          .where((s) => s.isNotEmpty),
+    ];
+    final normalizedSelected = _selectedSpecialty == 'All'
+        ? 'All'
+        : normalizeSpecialtyName(_selectedSpecialty);
+    if (normalizedSelected != 'All' &&
+        !specialties.contains(normalizedSelected)) {
+      specialties.insert(1, normalizedSelected);
     }
 
     // Filter doctors
@@ -126,9 +104,13 @@ class _DoctorDirectoryTabState extends State<DoctorDirectoryTab> {
           doc.name.toLowerCase().contains(_searchQuery.toLowerCase()) ||
           doc.nameBn.contains(_searchQuery) ||
           doc.specialty.toLowerCase().contains(_searchQuery.toLowerCase()) ||
+          doc.specialtyBn.contains(_searchQuery) ||
           doc.degrees.toLowerCase().contains(_searchQuery.toLowerCase());
 
-      final matchesSpecialty = _matchesDoctorSpecialty(doc.specialty, _selectedSpecialty);
+      final matchesSpecialty = matchesDoctorSpecialty(
+        doc.specialty,
+        normalizedSelected,
+      );
 
       return matchesQuery && matchesSpecialty;
     }).toList();
@@ -219,10 +201,8 @@ class _DoctorDirectoryTabState extends State<DoctorDirectoryTab> {
                   separatorBuilder: (_, _) => const SizedBox(width: 8),
                   itemBuilder: (context, idx) {
                     final spec = specialties[idx];
-                    final isSelected = _selectedSpecialty == spec;
-                    final label = spec == 'All'
-                        ? AppTranslations.get('all', lang)
-                        : spec.split(' & ')[0];
+                    final isSelected = normalizedSelected == spec;
+                    final label = labelMap[spec] ?? spec;
 
                     return FilterChip(
                       selected: isSelected,

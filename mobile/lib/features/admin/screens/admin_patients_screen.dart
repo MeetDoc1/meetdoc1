@@ -116,7 +116,7 @@ class _AdminPatientsScreenState extends State<AdminPatientsScreen> {
                                 ),
                                 const SizedBox(height: 2),
                                 Text(
-                                  'Registered: ${p.joinedDate} • $aptCount Consultations',
+                                  'Age: ${p.age > 0 ? '${p.age} yrs' : '—'} • Registered: ${p.joinedDate} • $aptCount Consultations',
                                   style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.primary),
                                 ),
                               ],

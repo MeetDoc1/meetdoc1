@@ -11,6 +11,8 @@ import {
 import { StatusBadge } from '../../components/common/StatusBadge'
 import { useLanguage } from '../../context/useLanguage'
 import { useApp } from '../../context/AppContext'
+import { formatDisplayId } from '../../utils/displayId'
+import { withEffectiveAppointmentStatus } from '../../utils/callEligibility'
 import type { Appointment, DoctorScheduleDay, TimeInterval } from '../../types/models'
 import {
   formatInterval,
@@ -72,7 +74,9 @@ export const DoctorSchedule = () => {
   // Doctor's appointments
   const doctorApts = useMemo(() => {
     if (!currentDoctor) return []
-    return appointments.filter((a) => a.doctorId === currentDoctor.id)
+    return appointments
+      .filter((a) => a.doctorId === currentDoctor.id)
+      .map((a) => withEffectiveAppointmentStatus(a))
   }, [appointments, currentDoctor])
 
   // Active appointments for visible days
@@ -244,34 +248,9 @@ export const DoctorSchedule = () => {
           </h2>
           <span style={{ fontSize: '0.85rem', color: 'var(--color-text-muted)' }}>
             {language === 'bn'
-              ? 'সাপ্তাহিক রুটিন কর্মঘণ্টা নির্ধারণ, ছুটির দিন এবং রোগী সাক্ষাতকার পর্যবেক্ষণ করুন।'
-              : 'Configure recurring weekly working hours, blackout dates, and visualize patient bookings.'}
+              ? 'সাপ্তাহিক রুটিন কর্মঘণ্টা নির্ধারণ, ক্যালেন্ডার ও ছুটির দিন ব্যবস্থাপনা করুন।'
+              : 'Configure recurring weekly working hours, inspect your calendar, and manage blocked dates.'}
           </span>
-        </div>
-
-        {/* View Switchers */}
-        <div style={{ display: 'flex', gap: '8px' }}>
-          <button
-            type="button"
-            className={`filter-btn-pill ${calendarView === 'week' ? 'active' : ''}`}
-            onClick={() => setCalendarView('week')}
-          >
-            Week View
-          </button>
-          <button
-            type="button"
-            className={`filter-btn-pill ${calendarView === 'day' ? 'active' : ''}`}
-            onClick={() => setCalendarView('day')}
-          >
-            Day View
-          </button>
-          <button
-            type="button"
-            className={`filter-btn-pill ${calendarView === 'agenda' ? 'active' : ''}`}
-            onClick={() => setCalendarView('agenda')}
-          >
-            Agenda / List
-          </button>
         </div>
       </div>
 
@@ -294,8 +273,153 @@ export const DoctorSchedule = () => {
         </div>
       )}
 
-      {/* 1. INTERACTIVE CALENDAR SECTION */}
+      {/* 1. WEEKLY RECURRING AVAILABILITY MATRIX */}
       <div className="dashboard-card" style={{ marginBottom: '2rem' }}>
+        <div className="dashboard-card-header">
+          <div>
+            <h3 className="dashboard-card-title">
+              {language === 'bn' ? 'সাপ্তাহিক নিয়মিত কর্মঘণ্টা টেবিল' : 'Weekly Recurring Availability Matrix'}
+            </h3>
+            <span style={{ fontSize: '0.82rem', color: 'var(--color-text-muted)' }}>
+              Configure open slots from 07:00 AM to 10:00 PM (30 min duration). Changes update patient booking slots in real time.
+            </span>
+          </div>
+        </div>
+
+        <div className="responsive-table-wrap">
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>Day</th>
+                <th>Status</th>
+                <th>Availability Intervals</th>
+                <th>Generated Slots (30 min)</th>
+                <th style={{ textAlign: 'right' }}>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {schedule.map((dayItem) => {
+                const intervals =
+                  dayItem.intervals && dayItem.intervals.length > 0
+                    ? dayItem.intervals
+                    : dayItem.startTime && dayItem.endTime
+                      ? [{ startTime: dayItem.startTime, endTime: dayItem.endTime }]
+                      : []
+                const slots = dayItem.isAvailable ? generateSlotsForIntervals(intervals) : []
+
+                return (
+                  <tr key={dayItem.day}>
+                    <td><strong>{dayItem.day}</strong></td>
+                    <td>
+                      <button
+                        type="button"
+                        onClick={() => handleToggleDayAvailable(dayItem.day)}
+                        style={{
+                          padding: '4px 10px',
+                          borderRadius: '9999px',
+                          fontSize: '0.78rem',
+                          fontWeight: 600,
+                          border: 'none',
+                          cursor: 'pointer',
+                          backgroundColor: dayItem.isAvailable && intervals.length > 0 ? '#dcfce7' : '#fee2e2',
+                          color: dayItem.isAvailable && intervals.length > 0 ? '#166534' : '#991b1b',
+                        }}
+                      >
+                        {dayItem.isAvailable && intervals.length > 0
+                          ? `✓ Active (${intervals.length} interval${intervals.length > 1 ? 's' : ''})`
+                          : '✗ Off / Closed'}
+                      </button>
+                    </td>
+                    <td>
+                      {dayItem.isAvailable && intervals.length > 0 ? (
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                          {intervals.map((intv, idx) => (
+                            <span
+                              key={idx}
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                backgroundColor: 'var(--color-bg-card-alt)',
+                                border: '1px solid var(--color-border)',
+                                borderRadius: '6px',
+                                padding: '2px 8px',
+                                fontSize: '0.78rem',
+                                color: 'var(--color-text-title)',
+                                fontWeight: 600,
+                              }}
+                            >
+                              {formatInterval(intv)}
+                            </span>
+                          ))}
+                        </div>
+                      ) : (
+                        <span style={{ color: 'var(--color-text-muted)', fontSize: '0.82rem' }}>
+                          — Closed (No intervals)
+                        </span>
+                      )}
+                    </td>
+                    <td>
+                      {dayItem.isAvailable && slots.length > 0 ? (
+                        <span style={{ fontSize: '0.82rem', color: 'var(--color-primary)', fontWeight: 600 }}>
+                          {slots.length} appointments (30m each)
+                        </span>
+                      ) : (
+                        <span style={{ color: 'var(--color-text-muted)', fontSize: '0.82rem' }}>0 slots</span>
+                      )}
+                    </td>
+                    <td style={{ textAlign: 'right' }}>
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        onClick={() => handleOpenEditModal(dayItem)}
+                        style={{ padding: '4px 8px', fontSize: '0.78rem' }}
+                      >
+                        <EditIcon size={14} />
+                        <span>Edit Intervals</span>
+                      </button>
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* 2. INTERACTIVE CALENDAR SECTION */}
+      <div className="dashboard-card" style={{ marginBottom: '2rem' }}>
+        <div
+          className="dashboard-card-header"
+          style={{ flexWrap: 'wrap', gap: '10px', marginBottom: '1rem' }}
+        >
+          <h3 className="dashboard-card-title" style={{ margin: 0 }}>
+            {language === 'bn' ? 'অ্যাপয়েন্টমেন্ট ক্যালেন্ডার' : 'Consultation Calendar'}
+          </h3>
+          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className={`filter-btn-pill ${calendarView === 'week' ? 'active' : ''}`}
+              onClick={() => setCalendarView('week')}
+            >
+              Week View
+            </button>
+            <button
+              type="button"
+              className={`filter-btn-pill ${calendarView === 'day' ? 'active' : ''}`}
+              onClick={() => setCalendarView('day')}
+            >
+              Day View
+            </button>
+            <button
+              type="button"
+              className={`filter-btn-pill ${calendarView === 'agenda' ? 'active' : ''}`}
+              onClick={() => setCalendarView('agenda')}
+            >
+              Agenda / List
+            </button>
+          </div>
+        </div>
+
         {/* Navigation Toolbar */}
         <div
           style={{
@@ -514,7 +638,7 @@ export const DoctorSchedule = () => {
                     </div>
                     <div>
                       <strong style={{ fontSize: '0.95rem', color: 'var(--color-text-title)' }}>
-                        {apt.patientName} ({apt.id})
+                        {apt.patientName} ({formatDisplayId(apt.customId, apt.id, 'Appointment')})
                       </strong>
                       <div style={{ fontSize: '0.8rem', color: 'var(--color-text-muted)' }}>
                         {apt.reasonForVisit} • ৳{apt.consultationFee} (Share: ৳{apt.doctorShare})
@@ -531,119 +655,6 @@ export const DoctorSchedule = () => {
             )}
           </div>
         )}
-      </div>
-
-      {/* 2. WEEKLY RECURRING AVAILABILITY EDITOR TABLE */}
-      <div className="dashboard-card" style={{ marginBottom: '2rem' }}>
-        <div className="dashboard-card-header">
-          <div>
-            <h3 className="dashboard-card-title">
-              {language === 'bn' ? 'সাপ্তাহিক নিয়মিত কর্মঘণ্টা টেবিল' : 'Weekly Recurring Availability Matrix'}
-            </h3>
-            <span style={{ fontSize: '0.82rem', color: 'var(--color-text-muted)' }}>
-              Configure open slots from 07:00 AM to 10:00 PM (30 min duration). Changes update patient booking slots in real time.
-            </span>
-          </div>
-        </div>
-
-        <div className="responsive-table-wrap">
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>Day</th>
-                <th>Status</th>
-                <th>Availability Intervals</th>
-                <th>Generated Slots (30 min)</th>
-                <th style={{ textAlign: 'right' }}>Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {schedule.map((dayItem) => {
-                const intervals =
-                  dayItem.intervals && dayItem.intervals.length > 0
-                    ? dayItem.intervals
-                    : dayItem.startTime && dayItem.endTime
-                      ? [{ startTime: dayItem.startTime, endTime: dayItem.endTime }]
-                      : []
-                const slots = dayItem.isAvailable ? generateSlotsForIntervals(intervals) : []
-
-                return (
-                  <tr key={dayItem.day}>
-                    <td><strong>{dayItem.day}</strong></td>
-                    <td>
-                      <button
-                        type="button"
-                        onClick={() => handleToggleDayAvailable(dayItem.day)}
-                        style={{
-                          padding: '4px 10px',
-                          borderRadius: '9999px',
-                          fontSize: '0.78rem',
-                          fontWeight: 600,
-                          border: 'none',
-                          cursor: 'pointer',
-                          backgroundColor: dayItem.isAvailable && intervals.length > 0 ? '#dcfce7' : '#fee2e2',
-                          color: dayItem.isAvailable && intervals.length > 0 ? '#166534' : '#991b1b',
-                        }}
-                      >
-                        {dayItem.isAvailable && intervals.length > 0
-                          ? `✓ Active (${intervals.length} interval${intervals.length > 1 ? 's' : ''})`
-                          : '✗ Off / Closed'}
-                      </button>
-                    </td>
-                    <td>
-                      {dayItem.isAvailable && intervals.length > 0 ? (
-                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
-                          {intervals.map((intv, idx) => (
-                            <span
-                              key={idx}
-                              style={{
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                backgroundColor: 'var(--color-bg-card-alt)',
-                                border: '1px solid var(--color-border)',
-                                borderRadius: '6px',
-                                padding: '2px 8px',
-                                fontSize: '0.78rem',
-                                color: 'var(--color-text-title)',
-                                fontWeight: 600,
-                              }}
-                            >
-                              {formatInterval(intv)}
-                            </span>
-                          ))}
-                        </div>
-                      ) : (
-                        <span style={{ color: 'var(--color-text-muted)', fontSize: '0.82rem' }}>
-                          — Closed (No intervals)
-                        </span>
-                      )}
-                    </td>
-                    <td>
-                      {dayItem.isAvailable && slots.length > 0 ? (
-                        <span style={{ fontSize: '0.82rem', color: 'var(--color-primary)', fontWeight: 600 }}>
-                          {slots.length} appointments (30m each)
-                        </span>
-                      ) : (
-                        <span style={{ color: 'var(--color-text-muted)', fontSize: '0.82rem' }}>0 slots</span>
-                      )}
-                    </td>
-                    <td style={{ textAlign: 'right' }}>
-                      <button
-                        type="button"
-                        className="btn btn-secondary"
-                        onClick={() => handleOpenEditModal(dayItem)}
-                        style={{ padding: '4px 8px', fontSize: '0.78rem' }}
-                      >
-                        <EditIcon size={14} />
-                        <span>Edit Intervals</span>
-                      </button>
-                    </td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
-        </div>
       </div>
 
       {/* 3. DATE-SPECIFIC BLACKOUT / LEAVE MANAGER */}
@@ -937,7 +948,9 @@ export const DoctorSchedule = () => {
         <div className="modal-overlay" onClick={() => setSelectedAppointment(null)}>
           <div className="modal-dialog" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
-              <h3 className="modal-title">Appointment — {selectedAppointment.id}</h3>
+              <h3 className="modal-title">
+                Appointment — {formatDisplayId(selectedAppointment.customId, selectedAppointment.id, 'Appointment')}
+              </h3>
               <button type="button" className="btn btn-ghost" onClick={() => setSelectedAppointment(null)}>
                 <CloseIcon size={20} />
               </button>

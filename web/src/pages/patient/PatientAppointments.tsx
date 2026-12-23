@@ -6,88 +6,148 @@ import {
   VideoIcon,
   CloseIcon,
   AlertCircleIcon,
-  MicIcon,
-  MicOffIcon,
-  CameraOffIcon,
-  PhoneOffIcon,
 } from '../../components/Icons'
 import { StatusBadge } from '../../components/common/StatusBadge'
 import { SlotPicker7Day } from '../../components/common/SlotPicker7Day'
+import { BkashBirdMark, BkashLogo } from '../../components/common/BkashLogo'
+import { BkashPopupCheckoutModal } from '../../components/common/BkashPopupCheckoutModal'
+import { ConsultationVideoRoom } from '../../components/common/ConsultationVideoRoom'
 import { useLanguage } from '../../context/useLanguage'
 import { useApp } from '../../context/AppContext'
-import { createBkashPaymentSession, fetchBkashStatus } from '../../lib/paymentGateway'
+import { formatDisplayId } from '../../utils/displayId'
+import { matchDoctorSpecialty, resolveSpecialtyOptions } from '../../constants/specialties'
+import { openBkashCheckoutWindow, type BkashPaymentPurpose } from '../../lib/paymentGateway'
+import { useBkashPopupCheckout } from '../../hooks/useBkashPopupCheckout'
+import {
+  formatHoldCountdown,
+  getAppointmentPaymentDue,
+  isAppointmentVisibleToPatient,
+} from '../../utils/paymentHold'
+import {
+  canPatientEnterCall,
+  getAppointmentEndMs,
+  withEffectiveAppointmentStatus,
+} from '../../utils/callEligibility'
 import type { Appointment } from '../../types/models'
 
 export const PatientAppointments = () => {
   const { language } = useLanguage()
-  const { currentPatient, appointments, rescheduleAppointment, cancelAppointment } = useApp()
+  const {
+    currentPatient,
+    appointments,
+    specialties,
+    transactions,
+    rescheduleAppointment,
+    cancelAppointment,
+    refreshAllData,
+    enterConsultationCall,
+    heartbeatConsultationCall,
+    leaveConsultationCall,
+    uploadCallScreenshot,
+  } = useApp()
+  const specialtyOptions = useMemo(() => resolveSpecialtyOptions(specialties), [specialties])
 
   const [activeTab, setActiveTab] = useState<'upcoming' | 'completed' | 'cancelled' | 'all'>('upcoming')
   const [searchTerm, setSearchTerm] = useState('')
+  const [selectedSpecialty, setSelectedSpecialty] = useState('all')
   const [selectedAppointment, setSelectedAppointment] = useState<Appointment | null>(null)
 
   // Reschedule state
   const [reschedulingApt, setReschedulingApt] = useState<Appointment | null>(null)
   const [newRescheduleSlot, setNewRescheduleSlot] = useState<{ date: string; time: string } | null>(null)
   const [rescheduleError, setRescheduleError] = useState<string | null>(null)
+  const [isRescheduling, setIsRescheduling] = useState(false)
 
   // Cancellation state
   const [cancellingApt, setCancellingApt] = useState<Appointment | null>(null)
   const [cancellationReason, setCancellationReason] = useState('Change of personal schedule')
   const [cancelResult, setCancelResult] = useState<{ success: boolean; refundType?: string } | null>(null)
 
-  // Simulated Active Call state
+  // Active Video Consultation Modal state
   const [activeCallingApt, setActiveCallingApt] = useState<Appointment | null>(null)
-  const [callMicMuted, setCallMicMuted] = useState(false)
-  const [callCamOff, setCallCamOff] = useState(false)
-
-  // Demo Clock Simulator: Allows evaluating the 10-minute "Join Call" active window anytime
-  const [demoForceActiveCallWindow, setDemoForceActiveCallWindow] = useState(false)
-  const [bkashReady, setBkashReady] = useState(false)
   const [payingAptId, setPayingAptId] = useState<string | null>(null)
   const [paymentActionError, setPaymentActionError] = useState<string | null>(null)
+  const [paymentActionNotice, setPaymentActionNotice] = useState<string | null>(null)
+  const [nowMs, setNowMs] = useState<number>(() => Date.now())
 
   useEffect(() => {
-    let active = true
-    void fetchBkashStatus().then((s) => {
-      if (active) setBkashReady(s.configured)
-    })
-    return () => {
-      active = false
-    }
+    const id = window.setInterval(() => setNowMs(Date.now()), 1000)
+    return () => window.clearInterval(id)
   }, [])
 
-  const handlePayWithBkash = async (apt: Appointment) => {
-    setPaymentActionError(null)
-    setPayingAptId(apt.id)
-    try {
-      const checkout = await createBkashPaymentSession({
-        appointmentId: apt.id,
-        customId: apt.customId,
-        amount: apt.consultationFee,
-        payerReference: currentPatient?.phone || undefined,
-        callbackOrigin: window.location.origin,
-      })
-      window.location.assign(checkout.bkashURL)
-    } catch (err) {
+  const {
+    popupSession,
+    startPopupCheckout,
+    focusOrReopenPopup,
+    retryNewCheckout,
+    dismissPopupSession,
+  } = useBkashPopupCheckout({
+    refreshAllData,
+    onSettled: (_aptId, purpose) => {
       setPayingAptId(null)
+      setPaymentActionError(null)
+      setPaymentActionNotice(
+        purpose === 'RESCHEDULING_FEE'
+          ? 'Rescheduling fee (৳300) verified via bKash.'
+          : 'Consultation payment verified via bKash.'
+      )
+    },
+    onCancelledOrError: (_kind, _aptId, msg) => {
+      setPayingAptId(null)
+      setPaymentActionNotice(null)
+      setPaymentActionError(msg)
+    },
+  })
+
+  const handlePayWithBkash = async (
+    apt: Appointment,
+    options?: { amountOverride?: number; paymentPurpose?: BkashPaymentPurpose }
+  ) => {
+    setPaymentActionError(null)
+    setPaymentActionNotice(null)
+    setPayingAptId(apt.id)
+
+    const due = getAppointmentPaymentDue(apt, transactions, nowMs)
+    const chargeAmount =
+      options?.amountOverride ?? (due.totalDue > 0 ? due.totalDue : apt.consultationFee)
+    const purpose = options?.paymentPurpose ?? due.purpose
+
+    const preopened = openBkashCheckoutWindow(`bKash Checkout — ${apt.doctorName}`)
+    const launch = await startPopupCheckout({
+      appointmentId: apt.id,
+      customId: apt.customId,
+      doctorName: apt.doctorName,
+      amount: chargeAmount,
+      paymentPurpose: purpose,
+      payerReference: currentPatient?.phone || undefined,
+      preopenedWindow: preopened,
+    })
+
+    setPayingAptId(null)
+    if (!launch.launched) {
       setPaymentActionError(
-        err instanceof Error ? err.message : 'Unable to launch bKash checkout right now.'
+        `${launch.error || 'Unable to open bKash checkout right now.'} Your slot stays held in Overview & My Appointments for 30 minutes.`
       )
     }
   }
 
-  // Patient's appointments
+  // Patient's appointments (preserving any unpaid bookings & reschedule holds during their 30-min window)
   const myAppointments = useMemo(() => {
     if (!currentPatient) return []
-    return appointments.filter((a) => a.patientId === currentPatient.id)
-  }, [appointments, currentPatient])
+    return appointments
+      .filter(
+        (a) =>
+          a.patientId === currentPatient.id &&
+          isAppointmentVisibleToPatient(a, transactions, nowMs)
+      )
+      .map((a) => withEffectiveAppointmentStatus(a, nowMs))
+  }, [appointments, currentPatient, transactions, nowMs])
 
   // Filtered by tab and search
   const filteredAppointments = useMemo(() => {
     return myAppointments.filter((apt) => {
       // Tab filter
-      if (activeTab === 'upcoming' && apt.status !== 'UPCOMING' && apt.status !== 'RESCHEDULED') {
+      if (activeTab === 'upcoming' && apt.status !== 'UPCOMING' && apt.status !== 'RESCHEDULED' && apt.status !== 'IN_PROGRESS') {
         return false
       }
       if (activeTab === 'completed' && apt.status !== 'COMPLETED') {
@@ -97,40 +157,47 @@ export const PatientAppointments = () => {
         return false
       }
 
+      if (selectedSpecialty !== 'all' && !matchDoctorSpecialty(apt.doctorSpecialty, selectedSpecialty)) {
+        return false
+      }
+
       // Search
       if (searchTerm.trim()) {
         const query = searchTerm.toLowerCase()
         const matchesDoc = apt.doctorName.toLowerCase().includes(query) || apt.doctorNameBn.includes(query)
         const matchesSpec = apt.doctorSpecialty.toLowerCase().includes(query) || apt.doctorSpecialtyBn.includes(query)
-        const matchesId = apt.id.toLowerCase().includes(query)
+        const matchesId =
+          apt.id.toLowerCase().includes(query) ||
+          (apt.customId || '').toLowerCase().includes(query)
         if (!matchesDoc && !matchesSpec && !matchesId) return false
       }
 
       return true
     })
-  }, [myAppointments, activeTab, searchTerm])
+  }, [myAppointments, activeTab, selectedSpecialty, searchTerm])
 
   // Counts
   const upcomingCount = myAppointments.filter(
-    (a) => a.status === 'UPCOMING' || a.status === 'RESCHEDULED'
+    (a) => a.status === 'UPCOMING' || a.status === 'RESCHEDULED' || a.status === 'IN_PROGRESS'
   ).length
   const completedCount = myAppointments.filter((a) => a.status === 'COMPLETED').length
   const cancelledCount = myAppointments.filter(
     (a) => a.status === 'CANCELLED' || a.status === 'NO_SHOW'
   ).length
 
-  // Check if Join Call is permitted:
-  // Rule: Available at scheduled start time and remains available for 10 minutes.
-  // We also provide the Demo Clock toggle so evaluator can test it instantly!
-  const isJoinCallActive = (apt: Appointment) => {
-    if (apt.status !== 'UPCOMING' && apt.status !== 'RESCHEDULED') return false
-    if (demoForceActiveCallWindow) return true
+  // Check if Join Call is permitted using canonical Asia/Dhaka call rules.
+  const isJoinCallActive = (apt: Appointment) => canPatientEnterCall(apt, nowMs)
 
-    const now = new Date()
-    const aptTime = new Date(`${apt.date}T${apt.time}:00`)
-    const diffMs = now.getTime() - aptTime.getTime()
-    const diffMinutes = diffMs / (1000 * 60)
-    return diffMinutes >= 0 && diffMinutes <= 10
+  const handleJoinPatientCall = async (apt: Appointment) => {
+    setPaymentActionError(null)
+    if (enterConsultationCall) {
+      const res = await enterConsultationCall(apt.id, 'patient')
+      if (!res.success) {
+        setPaymentActionError(res.error || 'Unable to enter video consultation.')
+        return
+      }
+    }
+    setActiveCallingApt(apt)
   }
 
   // Check if Rescheduling is permitted:
@@ -145,17 +212,46 @@ export const PatientAppointments = () => {
     return diffDays >= 1
   }
 
-  // Handle Reschedule submit
+  // Handle Reschedule submit (reserves rescheduled slot with 30-min hold, then immediately pops up bKash for ৳300 charge)
   const handleConfirmReschedule = async () => {
     if (!reschedulingApt || !newRescheduleSlot) return
     setRescheduleError(null)
-    const res = await rescheduleAppointment(reschedulingApt.id, newRescheduleSlot.date, newRescheduleSlot.time)
-    if (res.success) {
-      setReschedulingApt(null)
-      setNewRescheduleSlot(null)
-      setRescheduleError(null)
-    } else {
+    setPaymentActionError(null)
+    setPaymentActionNotice(null)
+    setIsRescheduling(true)
+
+    const targetApt = reschedulingApt
+    const preopened = openBkashCheckoutWindow(`bKash Reschedule Charge (৳300) — ${targetApt.doctorName}`)
+
+    const res = await rescheduleAppointment(targetApt.id, newRescheduleSlot.date, newRescheduleSlot.time)
+    if (!res.success) {
+      if (preopened && !preopened.closed) preopened.close()
+      setIsRescheduling(false)
       setRescheduleError(res.error || 'Failed to reschedule.')
+      return
+    }
+
+    const launch = await startPopupCheckout({
+      appointmentId: targetApt.id,
+      customId: targetApt.customId,
+      doctorName: targetApt.doctorName,
+      amount: 300,
+      paymentPurpose: 'RESCHEDULING_FEE',
+      payerReference: currentPatient?.phone || undefined,
+      preopenedWindow: preopened,
+    })
+
+    setIsRescheduling(false)
+    setReschedulingApt(null)
+    setNewRescheduleSlot(null)
+    setRescheduleError(null)
+
+    if (!launch.launched) {
+      setPaymentActionError(
+        `Slot rescheduled and held for 30 minutes, but bKash popup could not start (${
+          launch.error || 'gateway error'
+        }). Pay the ৳300 rescheduling charge from the button below within 30 minutes.`
+      )
     }
   }
 
@@ -174,53 +270,11 @@ export const PatientAppointments = () => {
 
   return (
     <div>
-      {/* Page Title & Demo Clock Bar */}
-      <div
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          flexWrap: 'wrap',
-          gap: '12px',
-          marginBottom: '1.5rem',
-        }}
-      >
-        <div>
-          <h2 style={{ fontSize: '1.4rem', fontWeight: 700, margin: 0, color: 'var(--color-text-title)' }}>
-            {language === 'bn' ? 'আমার অ্যাপয়েন্টমেন্ট তালিকা' : 'My Appointments'}
-          </h2>
-          <span style={{ fontSize: '0.85rem', color: 'var(--color-text-muted)' }}>
-            {language === 'bn'
-              ? 'আসন্ন, সম্পন্ন ও বাতিলকৃত সকল ভিডিও পরামর্শ নিয়ন্ত্রণ করুন।'
-              : 'Manage scheduled telehealth visits, join HD calls, and track clinical status.'}
-          </span>
-        </div>
-
-        {/* Demo Clock Simulator Control for Evaluator */}
-        <div
-          style={{
-            padding: '6px 12px',
-            backgroundColor: demoForceActiveCallWindow ? '#dcfce7' : 'var(--color-bg-card-alt)',
-            border: demoForceActiveCallWindow ? '1px solid #86efac' : '1px solid var(--color-border)',
-            borderRadius: '10px',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '10px',
-            fontSize: '0.82rem',
-          }}
-        >
-          <span>
-            {language === 'bn' ? 'পরীক্ষামূলক কল অ্যাক্টিভেশন:' : 'Demo Call Window:'}
-          </span>
-          <button
-            type="button"
-            className={`filter-btn-pill ${demoForceActiveCallWindow ? 'active' : ''}`}
-            onClick={() => setDemoForceActiveCallWindow(!demoForceActiveCallWindow)}
-            style={{ fontSize: '0.78rem', padding: '4px 10px' }}
-          >
-            {demoForceActiveCallWindow ? '✓ Call Active (Testing)' : 'Simulate Start Time (10m)'}
-          </button>
-        </div>
+      {/* Page Title */}
+      <div className="portal-page-header">
+        <h2 className="portal-page-title">
+          {language === 'bn' ? 'আমার অ্যাপয়েন্টমেন্ট' : 'My Appointments'}
+        </h2>
       </div>
 
       {/* Tabs & Search Toolbar */}
@@ -270,23 +324,56 @@ export const PatientAppointments = () => {
             </button>
           </div>
 
-          {/* Search box */}
-          <div className="input-with-icon" style={{ minWidth: '240px' }}>
-            <SearchIcon size={16} className="input-icon" />
-            <input
-              type="text"
-              className="search-input"
-              placeholder={language === 'bn' ? 'ডাক্তার বা আইডি দিয়ে খুঁজুন...' : 'Search doctor, specialty, ID...'}
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              style={{ fontSize: '0.85rem', padding: '8px 10px 8px 36px' }}
-            />
+          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+            <select
+              className="form-input"
+              value={selectedSpecialty}
+              onChange={(e) => setSelectedSpecialty(e.target.value)}
+              aria-label={language === 'bn' ? 'বিভাগ অনুযায়ী ফিল্টার' : 'Filter appointments by specialty'}
+              style={{ fontSize: '0.84rem', padding: '7px 10px', width: 'auto', minWidth: '180px' }}
+            >
+              <option value="all">{language === 'bn' ? 'সকল বিভাগ' : 'All Specialties'}</option>
+              {specialtyOptions.map((s) => (
+                <option key={s.id} value={s.name}>
+                  {language === 'bn' ? s.nameBn : s.name}
+                </option>
+              ))}
+            </select>
+
+            {/* Search box */}
+            <div className="input-with-icon" style={{ minWidth: '220px' }}>
+              <SearchIcon size={16} className="input-icon" />
+              <input
+                type="text"
+                className="search-input"
+                placeholder={language === 'bn' ? 'ডাক্তার, বিভাগ বা আইডি দিয়ে খুঁজুন...' : 'Search doctor, specialty, ID...'}
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                style={{ fontSize: '0.85rem', padding: '8px 10px 8px 36px' }}
+              />
+            </div>
           </div>
         </div>
       </div>
 
       {/* Appointments List / Table */}
       <div className="dashboard-card">
+        {paymentActionNotice && (
+          <div
+            role="status"
+            style={{
+              padding: '10px 12px',
+              borderRadius: '8px',
+              backgroundColor: '#dcfce7',
+              border: '1px solid #86efac',
+              color: '#166534',
+              fontSize: '0.84rem',
+              marginBottom: '12px',
+            }}
+          >
+            {paymentActionNotice}
+          </div>
+        )}
         {paymentActionError && (
           <div
             role="alert"
@@ -320,16 +407,19 @@ export const PatientAppointments = () => {
                 {filteredAppointments.map((apt) => {
                   const joinActive = isJoinCallActive(apt)
                   const allowResched = canReschedule(apt)
+                  const paymentDue = getAppointmentPaymentDue(apt, transactions, nowMs)
 
                   return (
                     <tr key={apt.id}>
                       <td>
-                        <span style={{ fontWeight: 700, color: 'var(--color-primary)' }}>{apt.id}</span>
-                        {apt.reschedulingFee && (
+                        <span style={{ fontWeight: 700, color: 'var(--color-primary)' }}>
+                          {formatDisplayId(apt.customId, apt.id, 'Appointment')}
+                        </span>
+                        {apt.reschedulingFee ? (
                           <div style={{ fontSize: '0.7rem', color: '#b45309', fontWeight: 600 }}>
                             +৳{apt.reschedulingFee} Resched Fee
                           </div>
-                        )}
+                        ) : null}
                       </td>
                       <td>
                         <div>
@@ -353,7 +443,22 @@ export const PatientAppointments = () => {
                         )}
                       </td>
                       <td>
-                        <strong>৳{apt.consultationFee}</strong>
+                        <strong>
+                          ৳{apt.consultationFee}
+                          {apt.reschedulingFee ? ` + ৳${apt.reschedulingFee}` : ''}
+                        </strong>
+                        {paymentDue.totalDue > 0 && (
+                          <div style={{ fontSize: '0.72rem', color: '#be185d', fontWeight: 600 }}>
+                            {paymentDue.consultationDue > 0 && paymentDue.pendingRescheduleFee > 0
+                              ? `Total due: ৳${paymentDue.totalDue}`
+                              : paymentDue.pendingRescheduleFee > 0
+                              ? `৳${paymentDue.pendingRescheduleFee} resched fee due`
+                              : `৳${paymentDue.consultationDue} due`}
+                            {paymentDue.remainingMs !== null && (
+                              <span> · {formatHoldCountdown(paymentDue.remainingMs)} hold</span>
+                            )}
+                          </div>
+                        )}
                         <div style={{ marginTop: '2px' }}>
                           <StatusBadge status={apt.paymentStatus} />
                         </div>
@@ -363,46 +468,82 @@ export const PatientAppointments = () => {
                       </td>
                       <td style={{ textAlign: 'right' }}>
                         <div style={{ display: 'inline-flex', gap: '6px', alignItems: 'center', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-                          {bkashReady &&
-                            apt.paymentStatus === 'PENDING' &&
+                          {paymentDue.totalDue > 0 &&
                             (apt.status === 'UPCOMING' || apt.status === 'RESCHEDULED') && (
                               <button
                                 type="button"
-                                className="btn btn-primary"
+                                className="btn btn-bkash"
                                 disabled={payingAptId === apt.id}
                                 onClick={() => void handlePayWithBkash(apt)}
                                 style={{
-                                  padding: '6px 10px',
+                                  padding: '6px 11px',
                                   fontSize: '0.78rem',
-                                  background: '#e2136e',
-                                  boxShadow: 'none',
+                                  gap: '6px',
                                 }}
                               >
-                                {payingAptId === apt.id
-                                  ? 'Redirecting...'
-                                  : language === 'bn'
-                                  ? 'বিকাশে পেমেন্ট'
-                                  : 'Pay with bKash'}
+                                <BkashBirdMark size={15} tone="white" />
+                                <span>
+                                  {payingAptId === apt.id
+                                    ? language === 'bn'
+                                      ? 'বিকাশ খুলছে...'
+                                      : 'Opening bKash...'
+                                    : paymentDue.purpose === 'RESCHEDULING_FEE'
+                                    ? language === 'bn'
+                                      ? `বিকাশে ৳${paymentDue.totalDue} ফি`
+                                      : `Pay ৳${paymentDue.totalDue} Resched`
+                                    : language === 'bn'
+                                    ? `বিকাশে ৳${paymentDue.totalDue}`
+                                    : `Pay ৳${paymentDue.totalDue} with bKash`}
+                                </span>
                               </button>
                             )}
-                          {/* Join Call button: active if start time within 10 min window */}
-                          {(apt.status === 'UPCOMING' || apt.status === 'RESCHEDULED') && (
-                            <button
-                              type="button"
-                              className={`btn ${joinActive ? 'btn-primary' : 'btn-secondary'}`}
-                              disabled={!joinActive}
-                              onClick={() => setActiveCallingApt(apt)}
-                              style={{ padding: '6px 10px', fontSize: '0.78rem', gap: '4px' }}
-                              title={
-                                joinActive
-                                  ? 'Click to enter HD virtual consultation'
-                                  : 'Call link activates at scheduled start time (10 min window)'
-                              }
-                            >
-                              <VideoIcon size={14} />
-                              <span>{joinActive ? (language === 'bn' ? 'কল যুক্ত হোন' : 'Join Call') : 'Starts at ' + apt.time}</span>
-                            </button>
-                          )}
+                          {/* Join Call button: active only once scheduled time arrives, until doctor misses window or both exit */}
+                          {(apt.status === 'UPCOMING' || apt.status === 'RESCHEDULED' || apt.status === 'IN_PROGRESS') && (() => {
+                            const endMs = getAppointmentEndMs(apt)
+                            const windowPassedWithoutDoctor =
+                              apt.status !== 'IN_PROGRESS' && endMs !== null && nowMs > endMs
+                            return (
+                              <button
+                                type="button"
+                                className={`btn ${joinActive ? 'btn-primary' : 'btn-secondary'}`}
+                                disabled={!joinActive}
+                                onClick={() => void handleJoinPatientCall(apt)}
+                                style={{ padding: '6px 10px', fontSize: '0.78rem', gap: '4px' }}
+                                title={
+                                  joinActive
+                                    ? 'Click to enter HD virtual consultation'
+                                    : apt.callClosed
+                                    ? 'Call ended after both participants exited; re-entry is disabled'
+                                    : apt.paymentStatus === 'PENDING'
+                                    ? 'Complete payment first to unlock video consultation'
+                                    : windowPassedWithoutDoctor
+                                    ? 'Slot time passed and the doctor has not entered'
+                                    : 'Call button unlocks at scheduled appointment start time'
+                                }
+                              >
+                                <VideoIcon size={14} />
+                                <span>
+                                  {joinActive
+                                    ? apt.status === 'IN_PROGRESS'
+                                      ? language === 'bn'
+                                        ? 'ডাক্তার লাইভ • যুক্ত হোন'
+                                        : 'Doctor Live • Join Call'
+                                      : language === 'bn'
+                                      ? 'কল যুক্ত হোন'
+                                      : 'Join Call'
+                                    : apt.callClosed
+                                    ? language === 'bn'
+                                      ? 'কল শেষ হয়েছে'
+                                      : 'Call Ended'
+                                    : windowPassedWithoutDoctor
+                                    ? language === 'bn'
+                                      ? 'ডাক্তার যোগ দেননি'
+                                      : 'Doctor Not Joined'
+                                    : 'Starts at ' + apt.time}
+                                </span>
+                              </button>
+                            )
+                          })()}
 
                           {/* View details */}
                           <button
@@ -475,7 +616,7 @@ export const PatientAppointments = () => {
           <div className="modal-dialog" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
               <h3 className="modal-title">
-                {language === 'bn' ? 'অ্যাপয়েন্টমেন্ট বিবরণ' : 'Appointment Details'} — {selectedAppointment.id}
+                {language === 'bn' ? 'অ্যাপয়েন্টমেন্ট বিবরণ' : 'Appointment Details'} — {formatDisplayId(selectedAppointment.customId, selectedAppointment.id, 'Appointment')}
               </h3>
               <button
                 type="button"
@@ -500,14 +641,12 @@ export const PatientAppointments = () => {
               </div>
 
               <div
+                className="responsive-modal-grid"
                 style={{
                   backgroundColor: 'var(--color-bg-card-alt)',
-                  padding: '12px 16px',
+                  padding: '12px 14px',
                   borderRadius: '8px',
-                  fontSize: '0.88rem',
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(2, 1fr)',
-                  gap: '8px',
+                  fontSize: '0.86rem',
                 }}
               >
                 <div>
@@ -516,7 +655,15 @@ export const PatientAppointments = () => {
                 </div>
                 <div>
                   <span style={{ color: 'var(--color-text-muted)', fontSize: '0.78rem' }}>Total Fee:</span>
-                  <div><strong>৳{selectedAppointment.consultationFee}</strong> ({selectedAppointment.paymentStatus})</div>
+                  <div>
+                    <strong>
+                      ৳{selectedAppointment.consultationFee}
+                      {selectedAppointment.reschedulingFee
+                        ? ` + ৳${selectedAppointment.reschedulingFee} Resched`
+                        : ''}
+                    </strong>{' '}
+                    ({selectedAppointment.paymentStatus})
+                  </div>
                 </div>
                 <div>
                   <span style={{ color: 'var(--color-text-muted)', fontSize: '0.78rem' }}>Meeting Room:</span>
@@ -558,6 +705,35 @@ export const PatientAppointments = () => {
               )}
             </div>
             <div className="modal-footer">
+              {(() => {
+                const detailDue = getAppointmentPaymentDue(selectedAppointment, transactions, nowMs)
+                if (
+                  detailDue.totalDue <= 0 ||
+                  (selectedAppointment.status !== 'UPCOMING' &&
+                    selectedAppointment.status !== 'RESCHEDULED')
+                ) {
+                  return null
+                }
+                return (
+                  <button
+                    type="button"
+                    className="btn btn-bkash"
+                    disabled={payingAptId === selectedAppointment.id}
+                    onClick={() => void handlePayWithBkash(selectedAppointment)}
+                  >
+                    <BkashBirdMark size={17} tone="white" />
+                    <span>
+                      {payingAptId === selectedAppointment.id
+                        ? language === 'bn'
+                          ? 'বিকাশ খুলছে...'
+                          : 'Opening bKash...'
+                        : language === 'bn'
+                        ? `বিকাশে পেমেন্ট (৳${detailDue.totalDue})`
+                        : `Pay with bKash (৳${detailDue.totalDue})`}
+                    </span>
+                  </button>
+                )
+              })()}
               <button type="button" className="btn btn-secondary" onClick={() => setSelectedAppointment(null)}>
                 {language === 'bn' ? 'বন্ধ করুন' : 'Close'}
               </button>
@@ -572,7 +748,7 @@ export const PatientAppointments = () => {
           <div className="modal-dialog modal-dialog-lg" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
               <h3 className="modal-title">
-                {language === 'bn' ? 'অ্যাপয়েন্টমেন্ট পুনর্নির্ধারণ' : 'Reschedule Appointment'} — {reschedulingApt.id}
+                {language === 'bn' ? 'অ্যাপয়েন্টমেন্ট পুনর্নির্ধারণ' : 'Reschedule Appointment'} — {formatDisplayId(reschedulingApt.customId, reschedulingApt.id, 'Appointment')}
               </h3>
               <button type="button" className="btn btn-ghost" onClick={() => setReschedulingApt(null)}>
                 <CloseIcon size={20} />
@@ -580,12 +756,32 @@ export const PatientAppointments = () => {
             </div>
 
             <div className="modal-body">
+              {/* Reschedule bKash fee summary */}
+              <div className="reschedule-bkash-box">
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                  <BkashLogo size="sm" language={language} />
+                  <div>
+                    <div style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--color-text-title)' }}>
+                      {language === 'bn' ? 'বিকাশ রিস্কেডিউল ফি (আবশ্যক)' : 'bKash Reschedule Charge Required'}
+                    </div>
+                    <div style={{ fontSize: '0.73rem', color: 'var(--color-text-muted)' }}>
+                      {language === 'bn'
+                        ? 'নতুন স্লট নির্বাচন করলে ৳৩০০ পরিশোধের জন্য বিকাশ পপ-আপ খুলবে (বাতিল হলে ৩০ মিনিট সংরক্ষিত থাকবে)'
+                        : 'Opens bKash popup immediately to pay the ৳300 charge (held 30 mins if cancelled/error)'}
+                    </div>
+                  </div>
+                </div>
+                <strong style={{ fontSize: '1.1rem', color: '#e2136e', fontVariantNumeric: 'tabular-nums' }}>
+                  ৳300
+                </strong>
+              </div>
+
               {/* Policy alert */}
               <div
                 style={{
                   backgroundColor: '#fef3c7',
                   border: '1px solid #fde68a',
-                  borderRadius: '8px',
+                  borderRadius: '10px',
                   padding: '10px 14px',
                   marginBottom: '1rem',
                   fontSize: '0.82rem',
@@ -598,8 +794,8 @@ export const PatientAppointments = () => {
                 <AlertCircleIcon size={18} />
                 <span>
                   {language === 'bn'
-                    ? 'পুনর্নির্ধারণের নিয়ম: সাক্ষাতকারের অন্তত ১ দিন আগে পরিবর্তন সম্ভব। প্রতিবার পুনর্নির্ধারণে ৳৩০০ সার্ভিস ফি প্রযোজ্য। নতুন স্লট নিশ্চিত না হওয়া পর্যন্ত মূল স্লটটি সংরক্ষিত থাকবে।'
-                    : 'Rescheduling Rule: Must be initiated at least 1 calendar day before the appointment. Fixed ৳300 rescheduling fee applies. The original slot stays reserved until the replacement is confirmed.'}
+                    ? 'সাক্ষাতকারের অন্তত ১ দিন আগে পরিবর্তন সম্ভব · ৳৩০০ রিস্কেডিউল ফি প্রযোজ্য।'
+                    : 'Must reschedule 1+ day ahead · ৳300 rescheduling fee applies.'}
                 </span>
               </div>
 
@@ -622,20 +818,32 @@ export const PatientAppointments = () => {
             </div>
 
             <div className="modal-footer">
-              <button type="button" className="btn btn-ghost" onClick={() => setReschedulingApt(null)}>
+              <button
+                type="button"
+                className="btn btn-ghost"
+                disabled={isRescheduling}
+                onClick={() => setReschedulingApt(null)}
+              >
                 {language === 'bn' ? 'বাতিল' : 'Cancel'}
               </button>
               <button
                 type="button"
-                className="btn btn-primary"
-                disabled={!newRescheduleSlot}
-                onClick={handleConfirmReschedule}
+                className="btn btn-bkash"
+                disabled={!newRescheduleSlot || isRescheduling}
+                onClick={() => void handleConfirmReschedule()}
               >
+                <BkashBirdMark size={17} tone="white" />
                 <span>
-                  {newRescheduleSlot
+                  {isRescheduling
                     ? language === 'bn'
-                      ? `নতুন স্লট নিশ্চিত করুন (৳৩০০ ফি)`
-                      : `Confirm Reschedule (৳300 Fee)`
+                      ? 'বিকাশ পপ-আপ খুলছে...'
+                      : 'Opening bKash Popup...'
+                    : newRescheduleSlot
+                    ? language === 'bn'
+                      ? 'নতুন স্লট ও বিকাশে ৳৩০০ পেমেন্ট'
+                      : 'Confirm & Pay ৳300 with bKash'
+                    : language === 'bn'
+                    ? 'একটি নতুন স্লট নির্বাচন করুন'
                     : 'Select a New Slot'}
                 </span>
               </button>
@@ -731,217 +939,65 @@ export const PatientAppointments = () => {
         </div>
       )}
 
-      {/* MODAL 4: Simulated Active Video Consultation Room */}
+      {/* MODAL 4: Live WebRTC / Jitsi Video Consultation Room */}
       {activeCallingApt && (
-        <div className="modal-overlay" style={{ zIndex: 120 }}>
-          <div
-            className="modal-dialog modal-dialog-lg"
-            style={{
-              backgroundColor: '#0f172a',
-              color: '#f8fafc',
-              maxWidth: '900px',
-              border: '1px solid #1e293b',
-            }}
-          >
-            {/* Call Header */}
-            <div
-              style={{
-                padding: '12px 18px',
-                borderBottom: '1px solid #1e293b',
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <span
-                  style={{
-                    width: '10px',
-                    height: '10px',
-                    borderRadius: '50%',
-                    backgroundColor: '#10b981',
-                    animation: 'pulse 1.5s infinite',
-                  }}
-                />
-                <span style={{ fontWeight: 700, fontSize: '0.95rem' }}>
-                  HD Teleconsultation — {activeCallingApt.doctorName}
-                </span>
-                <span style={{ fontSize: '0.75rem', color: '#94a3b8' }}>
-                  Room: {activeCallingApt.meetingRoomId} (Simulated WebRTC)
-                </span>
-              </div>
-              <span style={{ fontSize: '0.8rem', color: '#38bdf8', fontWeight: 600 }}>
-                Elapsed: 03:42
-              </span>
-            </div>
+        <ConsultationVideoRoom
+          variant="modal"
+          meetingRoomId={activeCallingApt.meetingRoomId}
+          appointmentRef={formatDisplayId(activeCallingApt.customId, activeCallingApt.id, 'Appointment')}
+          localUserId={currentPatient?.id || 'patient-guest'}
+          localName={currentPatient?.name || 'Patient'}
+          localRole="patient"
+          remoteDisplayName={activeCallingApt.doctorName}
+          remoteSubtitle={activeCallingApt.doctorSpecialty}
+          showChatDrawer={true}
+          doctorPresent={Boolean(activeCallingApt.doctorInCall)}
+          patientPresent={Boolean(activeCallingApt.patientInCall)}
+          callStartedAt={activeCallingApt.callStartedAt}
+          onCaptureScreenshot={
+            uploadCallScreenshot
+              ? async (payload) => {
+                  await uploadCallScreenshot({
+                    appointmentId: activeCallingApt.id,
+                    meetingRoomId: activeCallingApt.meetingRoomId,
+                    appointmentCustomId: activeCallingApt.customId,
+                    doctorName: activeCallingApt.doctorName,
+                    patientName: currentPatient?.name || activeCallingApt.patientName,
+                    capturedByRole: 'patient',
+                    doctorPresent: payload.doctorPresent,
+                    patientPresent: payload.patientPresent,
+                    elapsedSeconds: payload.elapsedSeconds,
+                    captureSource: payload.captureSource,
+                    blob: payload.blob,
+                  })
+                }
+              : undefined
+          }
+          onHeartbeatCall={
+            heartbeatConsultationCall
+              ? () => void heartbeatConsultationCall(activeCallingApt.id, 'patient')
+              : undefined
+          }
+          onUnexpectedLeave={() => {
+            void leaveConsultationCall?.(activeCallingApt.id, 'patient')
+          }}
+          onLeaveCall={() => {
+            const closingId = activeCallingApt.id
+            setActiveCallingApt(null)
+            void leaveConsultationCall?.(closingId, 'patient')
+          }}
+        />
+      )}
 
-            {/* Video Call Grid */}
-            <div className="dash-video-grid">
-              {/* Doctor Video Tile */}
-              <div
-                style={{
-                  backgroundColor: '#1e293b',
-                  borderRadius: '12px',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  position: 'relative',
-                  border: '1px solid #334155',
-                }}
-              >
-                <div
-                  style={{
-                    width: '84px',
-                    height: '84px',
-                    borderRadius: '50%',
-                    background: 'var(--gradient-brand)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    fontSize: '1.8rem',
-                    fontWeight: 700,
-                    marginBottom: '10px',
-                  }}
-                >
-                  {activeCallingApt.doctorName.replace('Dr. ', '').substring(0, 2)}
-                </div>
-                <strong>{activeCallingApt.doctorName}</strong>
-                <span style={{ fontSize: '0.78rem', color: '#94a3b8' }}>
-                  {activeCallingApt.doctorSpecialty}
-                </span>
-                <div
-                  style={{
-                    position: 'absolute',
-                    bottom: '10px',
-                    left: '10px',
-                    fontSize: '0.72rem',
-                    backgroundColor: 'rgba(0,0,0,0.6)',
-                    padding: '2px 8px',
-                    borderRadius: '4px',
-                  }}
-                >
-                  Mic: Active • 1080p HD
-                </div>
-              </div>
-
-              {/* Patient Video Tile */}
-              <div
-                style={{
-                  backgroundColor: callCamOff ? '#090d16' : '#1e293b',
-                  borderRadius: '12px',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  position: 'relative',
-                  border: '1px solid #334155',
-                }}
-              >
-                <div
-                  style={{
-                    width: '84px',
-                    height: '84px',
-                    borderRadius: '50%',
-                    backgroundColor: '#0284c7',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    fontSize: '1.8rem',
-                    fontWeight: 700,
-                    marginBottom: '10px',
-                  }}
-                >
-                  {(currentPatient?.name || 'PT').substring(0, 2).toUpperCase()}
-                </div>
-                <strong>{currentPatient?.name || 'Patient'} (You)</strong>
-                <span style={{ fontSize: '0.78rem', color: '#94a3b8' }}>Patient Stream</span>
-                <div
-                  style={{
-                    position: 'absolute',
-                    bottom: '10px',
-                    left: '10px',
-                    fontSize: '0.72rem',
-                    backgroundColor: 'rgba(0,0,0,0.6)',
-                    padding: '2px 8px',
-                    borderRadius: '4px',
-                  }}
-                >
-                  {callMicMuted ? 'Mic: Muted' : 'Mic: Active'} • {callCamOff ? 'Cam: Disabled' : 'Cam: Active'}
-                </div>
-              </div>
-            </div>
-
-            {/* In-Call Controls Bar */}
-            <div
-              style={{
-                padding: '1rem',
-                borderTop: '1px solid #1e293b',
-                display: 'flex',
-                justifyContent: 'center',
-                gap: '1rem',
-                backgroundColor: '#0b1120',
-              }}
-            >
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={() => setCallMicMuted(!callMicMuted)}
-                style={{
-                  borderRadius: '50%',
-                  width: '46px',
-                  height: '46px',
-                  padding: 0,
-                  justifyContent: 'center',
-                  backgroundColor: callMicMuted ? '#e11d48' : '#334155',
-                  color: '#ffffff',
-                  border: 'none',
-                }}
-                title={callMicMuted ? 'Unmute microphone' : 'Mute microphone'}
-              >
-                {callMicMuted ? <MicOffIcon size={20} /> : <MicIcon size={20} />}
-              </button>
-
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={() => setCallCamOff(!callCamOff)}
-                style={{
-                  borderRadius: '50%',
-                  width: '46px',
-                  height: '46px',
-                  padding: 0,
-                  justifyContent: 'center',
-                  backgroundColor: callCamOff ? '#e11d48' : '#334155',
-                  color: '#ffffff',
-                  border: 'none',
-                }}
-                title={callCamOff ? 'Enable camera' : 'Turn off camera'}
-              >
-                {callCamOff ? <CameraOffIcon size={20} /> : <VideoIcon size={20} />}
-              </button>
-
-              <button
-                type="button"
-                className="btn"
-                onClick={() => setActiveCallingApt(null)}
-                style={{
-                  borderRadius: '50%',
-                  width: '46px',
-                  height: '46px',
-                  padding: 0,
-                  justifyContent: 'center',
-                  backgroundColor: '#e11d48',
-                  color: '#ffffff',
-                  border: 'none',
-                }}
-                title="Leave Consultation"
-              >
-                <PhoneOffIcon size={20} />
-              </button>
-            </div>
-          </div>
-        </div>
+      {popupSession && (
+        <BkashPopupCheckoutModal
+          session={popupSession}
+          language={language}
+          onRetryOpen={focusOrReopenPopup}
+          onRetryNewCheckout={retryNewCheckout}
+          onCheckStatus={refreshAllData}
+          onClose={dismissPopupSession}
+        />
       )}
     </div>
   )

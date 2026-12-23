@@ -1,4 +1,5 @@
-import { Link } from 'react-router-dom'
+import { useState, useEffect } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
 import {
   CalendarIcon,
   ClockIcon,
@@ -6,14 +7,51 @@ import {
   DollarSignIcon,
   CheckCircleIcon,
   AlertCircleIcon,
+  FileTextIcon,
 } from '../../components/Icons'
+import { PatientPastRecordsModal } from '../../components/doctor/PatientPastRecordsModal'
 import { StatusBadge } from '../../components/common/StatusBadge'
 import { useLanguage } from '../../context/useLanguage'
 import { useApp } from '../../context/AppContext'
+import type { Appointment } from '../../types/models'
+import { formatDisplayId } from '../../utils/displayId'
+import {
+  canDoctorEnterCall,
+  withEffectiveAppointmentStatus,
+} from '../../utils/callEligibility'
 
 export const DoctorDashboard = () => {
   const { language } = useLanguage()
-  const { currentDoctor, appointments, transactions, blackoutDates, schedule, dataLoading } = useApp()
+  const navigate = useNavigate()
+  const {
+    currentDoctor,
+    appointments,
+    transactions,
+    blackoutDates,
+    schedule,
+    patients = [],
+    medicalRecords = [],
+    dataLoading,
+    updateAppointmentStatus,
+    enterConsultationCall,
+    getMedicalRecordDownloadUrl,
+    syncPatientsFromSupabase,
+  } = useApp()
+
+  useEffect(() => {
+    void syncPatientsFromSupabase?.()
+  }, [syncPatientsFromSupabase])
+  const [nowMs, setNowMs] = useState<number>(() => Date.now())
+  useEffect(() => {
+    const id = window.setInterval(() => setNowMs(Date.now()), 1000)
+    return () => window.clearInterval(id)
+  }, [])
+  const [startingAptId, setStartingAptId] = useState<string | null>(null)
+  const [consultError, setConsultError] = useState<string | null>(null)
+  const [recordsModalTarget, setRecordsModalTarget] = useState<{
+    patientId: string
+    patientName: string
+  } | null>(null)
 
   if (dataLoading && !currentDoctor) {
     return (
@@ -31,8 +69,10 @@ export const DoctorDashboard = () => {
     )
   }
 
-  // Doctor's appointments
-  const docApts = appointments.filter((a) => a.doctorId === currentDoctor.id)
+  // Doctor's appointments (with client-side past-due status consistency)
+  const docApts = appointments
+    .filter((a) => a.doctorId === currentDoctor.id)
+    .map((a) => withEffectiveAppointmentStatus(a, nowMs))
   const upcomingApts = docApts.filter(
     (a) => a.status === 'UPCOMING' || a.status === 'RESCHEDULED' || a.status === 'IN_PROGRESS'
   )
@@ -51,8 +91,51 @@ export const DoctorDashboard = () => {
   const doctorName = language === 'bn' ? currentDoctor.nameBn : currentDoctor.name
   const doctorSpecialty = language === 'bn' ? currentDoctor.specialtyBn : currentDoctor.specialty
 
+  const handleConsultNow = async (apt: Appointment) => {
+    setConsultError(null)
+    if (!canDoctorEnterCall(apt, nowMs)) {
+      setConsultError(
+        apt.callClosed
+          ? 'Video consultation has ended after both participants exited.'
+          : `Consultation call can only be started once the appointment time (${apt.time}) arrives.`
+      )
+      return
+    }
+    setStartingAptId(apt.id)
+    try {
+      const res = enterConsultationCall
+        ? await enterConsultationCall(apt.id, 'doctor')
+        : apt.status === 'UPCOMING' || apt.status === 'RESCHEDULED'
+          ? await updateAppointmentStatus(apt.id, 'IN_PROGRESS')
+          : { success: true }
+      if (!res.success) {
+        setConsultError(res.error || 'Unable to start consultation.')
+        return
+      }
+      navigate(`/doctor/consultations?appointmentId=${apt.id}&autostart=1`)
+    } finally {
+      setStartingAptId(null)
+    }
+  }
+
   return (
     <div>
+      {consultError && (
+        <div
+          role="alert"
+          style={{
+            padding: '10px 14px',
+            marginBottom: '1rem',
+            borderRadius: '10px',
+            backgroundColor: '#fee2e2',
+            border: '1px solid #fca5a5',
+            color: '#991b1b',
+            fontSize: '0.85rem',
+          }}
+        >
+          {consultError}
+        </div>
+      )}
       {/* Welcome Banner */}
       <div
         className="dashboard-card"
@@ -84,15 +167,49 @@ export const DoctorDashboard = () => {
         </div>
 
         {/* Quick Schedule Status */}
-        <div style={{ display: 'flex', gap: '10px' }}>
-          <Link to="/doctor/schedule" className="btn btn-secondary" style={{ gap: '6px' }}>
-            <CalendarIcon size={16} />
-            <span>{language === 'bn' ? 'শিডিউল নিয়ন্ত্রণ' : 'Manage Availability'}</span>
+        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+          <Link to="/doctor/schedule" className="btn btn-secondary btn-sm">
+            <CalendarIcon size={15} />
+            <span>{language === 'bn' ? 'শিডিউল' : 'Availability'}</span>
           </Link>
-          <Link to="/doctor/consultations" className="btn btn-primary" style={{ gap: '6px' }}>
-            <VideoIcon size={16} />
-            <span>{language === 'bn' ? 'কনসালটেশন রুম' : 'Enter Consultation Room'}</span>
-          </Link>
+          {nextApt ? (() => {
+            const canStartNext = canDoctorEnterCall(nextApt, nowMs)
+            return (
+              <button
+                type="button"
+                className={`btn ${canStartNext ? 'btn-primary' : 'btn-secondary'} btn-sm`}
+                disabled={!canStartNext || startingAptId === nextApt.id}
+                onClick={() => void handleConsultNow(nextApt)}
+                title={
+                  canStartNext
+                    ? 'Enter video consultation room'
+                    : nextApt.callClosed
+                      ? 'Call ended after both participants exited'
+                      : `Available once appointment time (${nextApt.time}) arrives`
+                }
+              >
+                <VideoIcon size={15} />
+                <span>
+                  {startingAptId === nextApt.id
+                    ? 'Starting...'
+                    : nextApt.callClosed
+                      ? 'Call Ended'
+                      : !canStartNext
+                        ? `Starts at ${nextApt.time}`
+                        : language === 'bn'
+                          ? 'কল শুরু করুন'
+                          : nextApt.status === 'IN_PROGRESS'
+                            ? 'Resume Call'
+                            : 'Start Video Call'}
+                </span>
+              </button>
+            )
+          })() : (
+            <Link to="/doctor/consultations" className="btn btn-primary btn-sm">
+              <VideoIcon size={15} />
+              <span>{language === 'bn' ? 'কনসালটেশন রুম' : 'Consultation Room'}</span>
+            </Link>
+          )}
         </div>
       </div>
 
@@ -210,19 +327,45 @@ export const DoctorDashboard = () => {
                 <strong>Chief Complaint:</strong> {nextApt.reasonForVisit}
               </p>
 
-              <div style={{ display: 'flex', gap: '8px' }}>
-                <Link
-                  to="/doctor/consultations"
-                  className="btn btn-primary"
-                  style={{ flex: 1, justifyContent: 'center', gap: '6px' }}
+              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  disabled={startingAptId === nextApt.id}
+                  onClick={() => void handleConsultNow(nextApt)}
+                  style={{ flex: 1, justifyContent: 'center' }}
+                  title="Start video consultation immediately without waiting for scheduled time"
                 >
-                  <VideoIcon size={16} />
-                  <span>{language === 'bn' ? 'সরাসরি কলে প্রবেশ করুন' : 'Enter Consultation'}</span>
-                </Link>
-                <Link
-                  to="/doctor/appointments"
-                  className="btn btn-secondary"
+                  <VideoIcon size={15} />
+                  <span>
+                    {startingAptId === nextApt.id
+                      ? 'Starting...'
+                      : nextApt.status === 'IN_PROGRESS'
+                        ? language === 'bn'
+                          ? 'সরাসরি কলে ফিরুন'
+                          : 'Resume Live Call'
+                        : language === 'bn'
+                          ? 'এখনই কনসাল্ট করুন'
+                          : 'Consult Now'}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() =>
+                    setRecordsModalTarget({
+                      patientId: nextApt.patientId,
+                      patientName: language === 'bn' ? nextApt.patientNameBn : nextApt.patientName,
+                    })
+                  }
                 >
+                  <FileTextIcon size={14} />
+                  <span>
+                    {language === 'bn' ? 'পূর্বের রেকর্ড' : 'Past Records'} (
+                    {medicalRecords.filter((r) => r.patientId === nextApt.patientId).length})
+                  </span>
+                </button>
+                <Link to="/doctor/appointments" className="btn btn-secondary btn-sm">
                   {language === 'bn' ? 'বিলম্ব করুন' : 'Push Schedule'}
                 </Link>
               </div>
@@ -326,20 +469,62 @@ export const DoctorDashboard = () => {
               <tbody>
                 {upcomingApts.map((apt) => (
                   <tr key={apt.id}>
-                    <td><strong>{apt.id}</strong></td>
+                    <td><strong>{formatDisplayId(apt.customId, apt.id, 'Appointment')}</strong></td>
                     <td>{language === 'bn' ? apt.patientNameBn : apt.patientName}</td>
                     <td>{apt.date} at {apt.time}</td>
                     <td>৳{apt.consultationFee}</td>
                     <td><strong style={{ color: 'var(--color-secondary)' }}>৳{apt.doctorShare}</strong></td>
                     <td><StatusBadge status={apt.status} /></td>
                     <td>
-                      <Link
-                        to="/doctor/consultations"
-                        className="btn btn-secondary"
-                        style={{ padding: '4px 10px', fontSize: '0.78rem' }}
-                      >
-                        Start Visit
-                      </Link>
+                      <div style={{ display: 'inline-flex', gap: '6px', flexWrap: 'wrap' }}>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={() =>
+                            setRecordsModalTarget({
+                              patientId: apt.patientId,
+                              patientName: language === 'bn' ? apt.patientNameBn : apt.patientName,
+                            })
+                          }
+                        >
+                          <FileTextIcon size={13} />
+                          <span>
+                            Records ({medicalRecords.filter((r) => r.patientId === apt.patientId).length})
+                          </span>
+                        </button>
+                        {(() => {
+                          const canStartApt = canDoctorEnterCall(apt, nowMs)
+                          return (
+                            <button
+                              type="button"
+                              className={`btn ${canStartApt ? 'btn-primary' : 'btn-secondary'} btn-sm`}
+                              disabled={!canStartApt || startingAptId === apt.id}
+                              onClick={() => void handleConsultNow(apt)}
+                              title={
+                                canStartApt
+                                  ? 'Enter video consultation room'
+                                  : apt.callClosed
+                                    ? 'Call ended after both participants exited'
+                                    : `Available once appointment time (${apt.time}) arrives`
+                              }
+                            >
+                              {startingAptId === apt.id
+                                ? 'Starting...'
+                                : apt.callClosed
+                                  ? 'Call Ended'
+                                  : !canStartApt
+                                    ? `Starts at ${apt.time}`
+                                    : apt.status === 'IN_PROGRESS'
+                                      ? language === 'bn'
+                                        ? 'রুম চালু'
+                                        : 'Resume'
+                                      : language === 'bn'
+                                        ? 'কল শুরু করুন'
+                                        : 'Start Call'}
+                            </button>
+                          )
+                        })()}
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -352,6 +537,18 @@ export const DoctorDashboard = () => {
           </div>
         )}
       </div>
+
+      {recordsModalTarget && (
+        <PatientPastRecordsModal
+          patientId={recordsModalTarget.patientId}
+          patientName={recordsModalTarget.patientName}
+          patientProfile={patients.find((p) => p.id === recordsModalTarget.patientId)}
+          records={medicalRecords}
+          pastConsultations={docApts}
+          getMedicalRecordDownloadUrl={getMedicalRecordDownloadUrl}
+          onClose={() => setRecordsModalTarget(null)}
+        />
+      )}
     </div>
   )
 }

@@ -29,7 +29,7 @@ class BkashPaymentService {
     if (uri != null && uri.hasScheme && uri.host.isNotEmpty) {
       return '${uri.scheme}://${uri.authority}';
     }
-    return 'https://meetdoc-live.vercel.app';
+    return 'https://meetdoc.websy.bd';
   }
 
   static Future<BkashCheckoutResult> startCheckout({
@@ -37,6 +37,7 @@ class BkashPaymentService {
     String? customId,
     required int amount,
     String? payerReference,
+    String paymentPurpose = 'ALL',
   }) async {
     if (!SupabaseConfig.isPaymentGatewayConfigured) {
       return const BkashCheckoutResult(
@@ -59,6 +60,7 @@ class BkashPaymentService {
           if (payerReference != null && payerReference.isNotEmpty)
             'payerReference': payerReference,
           'callbackOrigin': _callbackOrigin,
+          'paymentPurpose': paymentPurpose,
           'source': 'mobile',
         }),
       );
