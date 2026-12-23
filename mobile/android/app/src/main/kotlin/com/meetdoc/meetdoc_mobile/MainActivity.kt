@@ -4,8 +4,6 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.os.Build
-import androidx.core.app.ActivityCompat
-import androidx.core.content.ContextCompat
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
@@ -50,66 +48,50 @@ class MainActivity : FlutterActivity() {
           } catch (e: Exception) {
             result.error("SNAPSHOT_FAILED", e.message, null)
           }
-        } else {
+      } else {
           result.notImplemented()
         }
       }
 
-    MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "meetdoc/medicine_reminders")
+    MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "meetdoc/medication_reminders")
       .setMethodCallHandler { call, result ->
         when (call.method) {
-          "requestPermission" -> {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-              val granted = ContextCompat.checkSelfPermission(
-                this,
-                Manifest.permission.POST_NOTIFICATIONS,
-              ) == PackageManager.PERMISSION_GRANTED
-              if (!granted) {
-                ActivityCompat.requestPermissions(
-                  this,
-                  arrayOf(Manifest.permission.POST_NOTIFICATIONS),
-                  9105,
-                )
-              }
-              result.success(granted)
-            } else {
-              result.success(true)
-            }
+          "syncReminders" -> {
+            ensureNotificationPermission()
+            @Suppress("UNCHECKED_CAST")
+            val alarms = call.argument<List<Map<String, Any?>>>("alarms") ?: emptyList()
+            MedicationReminderScheduler.scheduleAlarms(applicationContext, alarms)
+            result.success(alarms.size)
           }
-          "syncDailyReminders" -> {
-            MedicineReminderReceiver.cancelAllAlarms(this)
-            val schedules = call.argument<List<Map<String, Any?>>>("schedules") ?: emptyList()
-            for (item in schedules) {
-              val code = (item["requestCode"] as? Number)?.toInt() ?: continue
-              val hour = (item["hour"] as? Number)?.toInt() ?: continue
-              val minute = (item["minute"] as? Number)?.toInt() ?: continue
-              val title = item["title"] as? String ?: "Medicine Reminder"
-              val body = item["body"] as? String ?: "Time to take your prescribed medicine."
-              MedicineReminderReceiver.scheduleDailyAlarm(
-                context = this,
-                requestCode = code,
-                hour = hour,
-                minute = minute,
-                title = title,
-                body = body,
-              )
-            }
-            result.success(null)
+          "cancelAll" -> {
+            MedicationReminderScheduler.cancelAll(applicationContext)
+            result.success(true)
           }
-          "showImmediateReminder" -> {
-            val id = (call.argument<Number>("id"))?.toInt() ?: 9110
-            val title = call.argument<String>("title") ?: "Medicine Reminder"
+          "triggerTestAlert" -> {
+            ensureNotificationPermission()
+            val title = call.argument<String>("title") ?: "MeetDoc Pill Reminder"
             val body = call.argument<String>("body") ?: "Time to take your prescribed medicine."
-            MedicineReminderReceiver.showNotification(this, id, title, body)
-            result.success(null)
-          }
-          "cancelAllReminders" -> {
-            MedicineReminderReceiver.cancelAllAlarms(this)
-            result.success(null)
+            MedicationReminderScheduler.showPillNotification(
+              applicationContext,
+              999001,
+              title,
+              body,
+            )
+            result.success(true)
           }
           else -> result.notImplemented()
         }
       }
+  }
+
+  private fun ensureNotificationPermission() {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+      val granted = checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
+        PackageManager.PERMISSION_GRANTED
+      if (!granted) {
+        requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 4012)
+      }
+    }
   }
 
   private fun renderSnapshotJpg(

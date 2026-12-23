@@ -231,7 +231,7 @@ class _PatientAppointmentsTabState extends State<PatientAppointmentsTab>
       ),
       specialtyFilter: _selectedSpecialty,
       query: _searchQuery,
-    );
+    )..sort(compareRecentAppointments);
 
     final cancelledList = filterAppointmentsBySearchAndSpecialty(
       widget.state.appointments.where(
@@ -241,7 +241,7 @@ class _PatientAppointmentsTabState extends State<PatientAppointmentsTab>
       ),
       specialtyFilter: _selectedSpecialty,
       query: _searchQuery,
-    );
+    )..sort(compareRecentAppointments);
 
     final noShowList = filterAppointmentsBySearchAndSpecialty(
       widget.state.appointments.where(
@@ -251,7 +251,7 @@ class _PatientAppointmentsTabState extends State<PatientAppointmentsTab>
       ),
       specialtyFilter: _selectedSpecialty,
       query: _searchQuery,
-    );
+    )..sort(compareRecentAppointments);
 
     return Column(
       children: [
@@ -411,7 +411,6 @@ class _PatientAppointmentsTabState extends State<PatientAppointmentsTab>
         );
         final isPaid = apt.paymentStatus != 'PENDING';
         final canJoin = widget.state.canJoinCall(apt);
-        final isExpired = !canJoin && widget.state.isJoinWindowExpired(apt);
         final joinLabel = apt.callClosed
             ? (lang == 'bn' ? 'কল শেষ হয়েছে' : 'Call Ended')
             : !isPaid
@@ -420,9 +419,7 @@ class _PatientAppointmentsTabState extends State<PatientAppointmentsTab>
             ? (apt.status == 'IN_PROGRESS'
                   ? (lang == 'bn' ? 'ডাক্তার লাইভ • যোগ দিন' : 'Join Live Call')
                   : AppTranslations.get('joinCall', lang))
-            : isExpired && apt.status != 'IN_PROGRESS'
-            ? (lang == 'bn' ? 'ডাক্তার যোগ দেননি' : 'Doctor Not Joined')
-            : (lang == 'bn' ? 'শুরু ${apt.time}' : 'Starts at ${apt.time}');
+            : (lang == 'bn' ? 'অনুপলব্ধ' : 'Unavailable');
 
         return Container(
           padding: const EdgeInsets.all(16),

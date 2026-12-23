@@ -121,6 +121,36 @@ export interface DbProfileRow {
   role: DbRole
   account_status: DbAccountStatus
   preferred_language: DbLanguage
+  medication_reminders_enabled?: boolean
+  reminder_morning_time?: string
+  reminder_noon_time?: string
+  reminder_night_time?: string
+  created_at: string
+  updated_at: string
+}
+
+export interface DbMedicationReminderRow {
+  id: string
+  appointment_id: string
+  patient_id: string
+  patient_user_id: string
+  doctor_id: string | null
+  doctor_name: string
+  medicine_name: string
+  dosage: string
+  frequency: string
+  instructions: string
+  instructions_bn: string | null
+  morning_dose: boolean
+  noon_dose: boolean
+  night_dose: boolean
+  morning_time: string
+  noon_time: string
+  night_time: string
+  start_date: string
+  duration_days: number
+  end_date: string
+  is_active: boolean
   created_at: string
   updated_at: string
 }

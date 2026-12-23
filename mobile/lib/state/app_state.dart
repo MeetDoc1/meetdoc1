@@ -9,9 +9,9 @@ import '../data/supabase_mappers.dart';
 import '../models/models.dart';
 import '../utils/appointment_filters.dart';
 import '../utils/email_validation.dart';
-import '../utils/medicine_reminders.dart';
+import '../utils/medication_schedule_parser.dart';
 import '../utils/schedule_utils.dart';
-import '../services/medicine_notification_service.dart';
+import '../services/medication_reminder_service.dart';
 import '../core/constants/specialties.dart';
 import '../core/payments/bkash_payment_service.dart';
 import '../core/supabase/supabase_config.dart';
@@ -47,6 +47,10 @@ class AppState extends ChangeNotifier {
   String? _authAvatarUrl;
   int? _authAge;
   String _authAccountStatus = 'active';
+  bool _medicationRemindersEnabled = true;
+  String _reminderMorningTime = '10:00';
+  String _reminderNoonTime = '14:00';
+  String _reminderNightTime = '20:00';
   bool _isLoading = false;
   String? _errorMessage;
 
@@ -77,6 +81,7 @@ class AppState extends ChangeNotifier {
   List<AuditSession> _auditSessions = [];
   List<AuditLogItem> _auditLogs = [];
   List<MedicalRecordItem> _medicalRecords = [];
+  List<MedicationReminder> _medicationReminders = [];
   List<CallScreenshotRecord> _callScreenshots = [];
 
   AppState({DateTime Function()? nowProvider})
@@ -186,6 +191,20 @@ class AppState extends ChangeNotifier {
       if (prefLang == 'en' || prefLang == 'bn') {
         _language = prefLang!;
       }
+      _medicationRemindersEnabled =
+          profile['medication_reminders_enabled'] != false;
+      _reminderMorningTime = normalizeReminderTime(
+        profile['reminder_morning_time']?.toString(),
+        '10:00',
+      );
+      _reminderNoonTime = normalizeReminderTime(
+        profile['reminder_noon_time']?.toString(),
+        '14:00',
+      );
+      _reminderNightTime = normalizeReminderTime(
+        profile['reminder_night_time']?.toString(),
+        '20:00',
+      );
       _errorMessage = null;
       return true;
     } catch (e) {
@@ -210,6 +229,9 @@ class AppState extends ChangeNotifier {
     _auditSessions = [];
     _auditLogs = [];
     _medicalRecords = [];
+    _medicationReminders = [];
+    _callScreenshots = [];
+    unawaited(MedicationReminderService.cancelAll());
   }
 
   void _unsubscribeRealtime() {
@@ -248,6 +270,12 @@ class AppState extends ChangeNotifier {
             event: PostgresChangeEvent.all,
             schema: 'public',
             table: 'medical_records',
+            callback: (_) => refreshAllData(),
+          )
+          .onPostgresChanges(
+            event: PostgresChangeEvent.all,
+            schema: 'public',
+            table: 'medication_reminders',
             callback: (_) => refreshAllData(),
           )
           .onPostgresChanges(
@@ -323,6 +351,11 @@ class AppState extends ChangeNotifier {
   String? get authAvatarUrl => _authAvatarUrl;
   int? get authAge => _authAge;
   String get authAccountStatus => _authAccountStatus;
+  bool get medicationRemindersEnabled => _medicationRemindersEnabled;
+  String get reminderMorningTime => _reminderMorningTime;
+  String get reminderNoonTime => _reminderNoonTime;
+  String get reminderNightTime => _reminderNightTime;
+  List<MedicationReminder> get medicationReminders => _medicationReminders;
 
   String get currentRole => _currentRole;
   String get language => _language;
@@ -1103,6 +1136,25 @@ class AppState extends ChangeNotifier {
         _medicalRecords = [];
       }
 
+      // 11b. Medication Pill Reminders & Profile Times Sync
+      try {
+        final remRows = await client
+            .from('medication_reminders')
+            .select('*')
+            .order('created_at', ascending: false);
+        _medicationReminders = (remRows as List)
+            .map(
+              (raw) => SupabaseMappers.mapMedicationReminder(
+                Map<String, dynamic>.from(raw as Map),
+              ),
+            )
+            .toList();
+      } catch (e) {
+        debugPrint('[Supabase Mobile] medication_reminders load notice: $e');
+        _medicationReminders = [];
+      }
+      await _syncDeviceMedicationAlarms();
+
       // 12. Audit Logs & Doctor Applications (Admin only)
       if (_currentRole == 'admin') {
         final logRows = await client
@@ -1460,8 +1512,8 @@ class AppState extends ChangeNotifier {
   }
 
   /// Transitions an active appointment to IN_PROGRESS on the server before entry.
-  /// Doctor can enter only once the scheduled appointment start time has arrived
-  /// and while the call has not been closed after both participants exited.
+  /// Doctor can enter at any time while the appointment is active and the call
+  /// has not been closed after both participants exited.
   Future<ActionResult> startConsultation(
     Appointment appointment, {
     bool forceImmediate = false,
@@ -1475,7 +1527,7 @@ class AppState extends ChangeNotifier {
     if (!canDoctorJoinCall(appointment)) {
       return ActionResult(
         success: false,
-        error: 'Consultation can only be started once the appointment time (${appointment.time}) arrives.',
+        error: 'Cannot start consultation for status ${appointment.status}.',
       );
     }
     if (appointment.status == 'IN_PROGRESS') {
@@ -2458,11 +2510,109 @@ class AppState extends ChangeNotifier {
       await SupabaseConfig.client.rpc(
         'process_upcoming_1h_meeting_reminders',
       );
-      await processDueMedicineReminders();
+      try {
+        await SupabaseConfig.client.rpc('process_due_medication_reminders');
+      } catch (_) {}
       await syncNotificationsFromSupabase();
     } catch (e) {
       debugPrint('[Supabase Mobile] 1h reminder check notice: $e');
     }
+  }
+
+  Future<void> _syncDeviceMedicationAlarms() async {
+    final mine = _authUserId == null
+        ? <MedicationReminder>[]
+        : _medicationReminders
+            .where((r) => r.patientUserId == _authUserId)
+            .toList();
+    await MedicationReminderService.syncReminders(
+      reminders: mine,
+      enabled: _medicationRemindersEnabled,
+      morningTime: _reminderMorningTime,
+      noonTime: _reminderNoonTime,
+      nightTime: _reminderNightTime,
+    );
+  }
+
+  Future<ActionResult> updateMedicationReminderPreferences({
+    required bool enabled,
+    required String morningTime,
+    required String noonTime,
+    required String nightTime,
+  }) async {
+    final m = normalizeReminderTime(morningTime, '10:00');
+    final n = normalizeReminderTime(noonTime, '14:00');
+    final nt = normalizeReminderTime(nightTime, '20:00');
+    if (!SupabaseConfig.isConfigured || !isAuthenticated) {
+      _medicationRemindersEnabled = enabled;
+      _reminderMorningTime = m;
+      _reminderNoonTime = n;
+      _reminderNightTime = nt;
+      await _syncDeviceMedicationAlarms();
+      notifyListeners();
+      return const ActionResult(success: true);
+    }
+    try {
+      await SupabaseConfig.client.rpc(
+        'update_medication_reminder_preferences',
+        params: {
+          'p_enabled': enabled,
+          'p_morning_time': m,
+          'p_noon_time': n,
+          'p_night_time': nt,
+        },
+      );
+      _medicationRemindersEnabled = enabled;
+      _reminderMorningTime = m;
+      _reminderNoonTime = n;
+      _reminderNightTime = nt;
+      await refreshAllData();
+      return const ActionResult(success: true);
+    } on PostgrestException catch (e) {
+      return ActionResult(success: false, error: e.message);
+    } catch (e) {
+      return ActionResult(success: false, error: e.toString());
+    }
+  }
+
+  Future<ActionResult> toggleMedicationReminderActive(
+    String reminderId,
+    bool isActive,
+  ) async {
+    if (!SupabaseConfig.isConfigured || !isAuthenticated) {
+      return const ActionResult(
+        success: false,
+        error: 'Authentication required.',
+      );
+    }
+    try {
+      await SupabaseConfig.client
+          .from('medication_reminders')
+          .update({'is_active': isActive})
+          .eq('id', reminderId);
+      for (final r in _medicationReminders) {
+        if (r.id == reminderId) {
+          r.isActive = isActive;
+        }
+      }
+      await _syncDeviceMedicationAlarms();
+      notifyListeners();
+      return const ActionResult(success: true);
+    } on PostgrestException catch (e) {
+      return ActionResult(success: false, error: e.message);
+    } catch (e) {
+      return ActionResult(success: false, error: e.toString());
+    }
+  }
+
+  Future<bool> triggerTestMedicationAlert() async {
+    final title = _language == 'bn'
+        ? 'ওষুধ খাওয়ার রিমাইন্ডার পরীক্ষা'
+        : 'MeetDoc Pill Reminder';
+    final body = _language == 'bn'
+        ? 'উদাহরণ ১+০+১: সকাল (${formatReminderTime12h(_reminderMorningTime)}) ও রাত (${formatReminderTime12h(_reminderNightTime)})।'
+        : 'Sample 1+0+1 pill alert: Morning (${formatReminderTime12h(_reminderMorningTime)}) & Night (${formatReminderTime12h(_reminderNightTime)}).';
+    return MedicationReminderService.triggerTestAlert(title: title, body: body);
   }
 
   Future<void> markNotificationRead(String id) async {

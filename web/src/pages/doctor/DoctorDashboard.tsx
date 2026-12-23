@@ -17,7 +17,6 @@ import type { Appointment } from '../../types/models'
 import { formatDisplayId } from '../../utils/displayId'
 import {
   canDoctorConsultNow,
-  canDoctorEnterCall,
   startDoctorConsultationSession,
   withEffectiveAppointmentStatus,
 } from '../../utils/callEligibility'
@@ -93,7 +92,7 @@ export const DoctorDashboard = () => {
   const doctorName = language === 'bn' ? currentDoctor.nameBn : currentDoctor.name
   const doctorSpecialty = language === 'bn' ? currentDoctor.specialtyBn : currentDoctor.specialty
 
-  const handleConsultNow = async (apt: Appointment, immediate = false) => {
+  const handleConsultNow = async (apt: Appointment, immediate = true) => {
     setConsultError(null)
     setStartingAptId(apt.id)
     try {
@@ -170,57 +169,34 @@ export const DoctorDashboard = () => {
             <span>{language === 'bn' ? 'শিডিউল' : 'Availability'}</span>
           </Link>
           {nextApt ? (() => {
-            const canStartNext = canDoctorEnterCall(nextApt, nowMs)
-            const canConsultImmediate = canDoctorConsultNow(nextApt)
+            const canConsult = canDoctorConsultNow(nextApt)
             return (
-              <>
-                <button
-                  type="button"
-                  className={`btn ${canStartNext ? 'btn-primary' : 'btn-secondary'} btn-sm`}
-                  disabled={!canStartNext || startingAptId === nextApt.id}
-                  onClick={() => void handleConsultNow(nextApt, false)}
-                  title={
-                    canStartNext
-                      ? 'Enter video consultation room'
-                      : nextApt.callClosed
-                        ? 'Call ended after both participants exited'
-                        : `Available once appointment time (${nextApt.time}) arrives`
-                  }
-                >
-                  <VideoIcon size={15} />
-                  <span>
-                    {startingAptId === nextApt.id
-                      ? 'Starting...'
-                      : nextApt.callClosed
-                        ? 'Call Ended'
-                        : !canStartNext
-                          ? `Starts at ${nextApt.time}`
-                          : language === 'bn'
-                            ? 'কল শুরু করুন'
-                            : nextApt.status === 'IN_PROGRESS'
-                              ? 'Resume Call'
-                              : 'Start Video Call'}
-                  </span>
-                </button>
-                {!canStartNext && canConsultImmediate && (
-                  <button
-                    type="button"
-                    className="btn btn-primary btn-sm"
-                    disabled={startingAptId === nextApt.id}
-                    onClick={() => void handleConsultNow(nextApt, true)}
-                    title="Start consultation immediately regardless of scheduled slot time"
-                  >
-                    <VideoIcon size={15} />
-                    <span>
-                      {startingAptId === nextApt.id
-                        ? 'Starting...'
+              <button
+                type="button"
+                className={`btn ${canConsult ? 'btn-primary' : 'btn-secondary'} btn-sm`}
+                disabled={!canConsult || startingAptId === nextApt.id}
+                onClick={() => void handleConsultNow(nextApt, true)}
+                title={
+                  nextApt.callClosed
+                    ? 'Call ended after both participants exited'
+                    : 'Start consultation immediately regardless of scheduled slot time'
+                }
+              >
+                <VideoIcon size={15} />
+                <span>
+                  {startingAptId === nextApt.id
+                    ? 'Starting...'
+                    : nextApt.callClosed
+                      ? 'Call Ended'
+                      : nextApt.status === 'IN_PROGRESS'
+                        ? language === 'bn'
+                          ? 'সরাসরি কলে ফিরুন'
+                          : 'Resume Call'
                         : language === 'bn'
                           ? 'এখনই কনসাল্ট'
                           : 'Consult Now'}
-                    </span>
-                  </button>
-                )}
-              </>
+                </span>
+              </button>
             )
           })() : (
             <Link to="/doctor/consultations" className="btn btn-primary btn-sm">
@@ -517,53 +493,31 @@ export const DoctorDashboard = () => {
                           </span>
                         </button>
                         {(() => {
-                          const canStartApt = canDoctorEnterCall(apt, nowMs)
-                          const canConsultImmediate = canDoctorConsultNow(apt)
+                          const canConsult = canDoctorConsultNow(apt)
                           return (
-                            <>
-                              <button
-                                type="button"
-                                className={`btn ${canStartApt ? 'btn-primary' : 'btn-secondary'} btn-sm`}
-                                disabled={!canStartApt || startingAptId === apt.id}
-                                onClick={() => void handleConsultNow(apt, false)}
-                                title={
-                                  canStartApt
-                                    ? 'Enter video consultation room'
-                                    : apt.callClosed
-                                      ? 'Call ended after both participants exited'
-                                      : `Available once appointment time (${apt.time}) arrives`
-                                }
-                              >
-                                {startingAptId === apt.id
-                                  ? 'Starting...'
-                                  : apt.callClosed
-                                    ? 'Call Ended'
-                                    : !canStartApt
-                                      ? `Starts at ${apt.time}`
-                                      : apt.status === 'IN_PROGRESS'
-                                        ? language === 'bn'
-                                          ? 'রুম চালু'
-                                          : 'Resume'
-                                        : language === 'bn'
-                                          ? 'কল শুরু করুন'
-                                          : 'Start Call'}
-                              </button>
-                              {!canStartApt && canConsultImmediate && (
-                                <button
-                                  type="button"
-                                  className="btn btn-primary btn-sm"
-                                  disabled={startingAptId === apt.id}
-                                  onClick={() => void handleConsultNow(apt, true)}
-                                  title="Start consultation immediately regardless of scheduled slot time"
-                                >
-                                  {startingAptId === apt.id
-                                    ? 'Starting...'
+                            <button
+                              type="button"
+                              className={`btn ${canConsult ? 'btn-primary' : 'btn-secondary'} btn-sm`}
+                              disabled={!canConsult || startingAptId === apt.id}
+                              onClick={() => void handleConsultNow(apt, true)}
+                              title={
+                                apt.callClosed
+                                  ? 'Call ended after both participants exited'
+                                  : 'Start consultation immediately regardless of scheduled slot time'
+                              }
+                            >
+                              {startingAptId === apt.id
+                                ? 'Starting...'
+                                : apt.callClosed
+                                  ? 'Call Ended'
+                                  : apt.status === 'IN_PROGRESS'
+                                    ? language === 'bn'
+                                      ? 'রুম চালু'
+                                      : 'Resume'
                                     : language === 'bn'
                                       ? 'এখনই কনসাল্ট'
                                       : 'Consult Now'}
-                                </button>
-                              )}
-                            </>
+                            </button>
                           )
                         })()}
                       </div>

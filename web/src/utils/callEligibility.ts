@@ -88,18 +88,14 @@ export function withEffectiveAppointmentStatus(
 }
 
 /**
- * Doctor may click to enter/start a video call only when the appointment start
- * time has arrived, provided the call is not closed after both participants exited.
+ * Doctor may click to enter/start a video call at any time while the
+ * appointment is active (UPCOMING/RESCHEDULED/IN_PROGRESS) and not closed.
  */
 export function canDoctorEnterCall(
-  apt: Appointment,
-  nowMs: number = Date.now()
+  apt: Pick<Appointment, 'status' | 'callClosed'>,
+  _nowMs: number = Date.now()
 ): boolean {
-  if (!isActiveCallStatus(apt.status)) return false
-  if (apt.callClosed) return false
-  const startMs = getAppointmentStartMs(apt)
-  if (startMs === null) return false
-  return nowMs >= startMs
+  return isActiveCallStatus(apt.status) && !apt.callClosed
 }
 
 /**
@@ -127,13 +123,11 @@ interface StartDoctorCallDeps {
 }
 
 /**
- * Starts a doctor consultation via scheduled attendance RPC when slot time has
- * arrived, or via immediate IN_PROGRESS status transition for Consult Now overrides.
+ * Starts a doctor consultation at any time via attendance RPC, falling back
+ * to IN_PROGRESS status transition if the remote DB still enforces a slot check.
  */
 export async function startDoctorConsultationSession({
   apt,
-  nowMs = Date.now(),
-  immediate = false,
   enterConsultationCall,
   updateAppointmentStatus,
 }: StartDoctorCallDeps): Promise<{ success: boolean; error?: string }> {
@@ -146,18 +140,10 @@ export async function startDoctorConsultationSession({
     }
   }
 
-  const slotArrived = canDoctorEnterCall(apt as Appointment, nowMs)
-  if (!immediate && !slotArrived) {
-    return {
-      success: false,
-      error: `Consultation call can only be started once the appointment time (${apt.time}) arrives.`,
-    }
-  }
-
-  if (slotArrived && enterConsultationCall) {
+  if (enterConsultationCall) {
     const rpcRes = await enterConsultationCall(apt.id, 'doctor')
     if (rpcRes.success) return rpcRes
-    if (!immediate || !/not arrived yet/i.test(rpcRes.error || '')) {
+    if (!/not arrived yet|has passed/i.test(rpcRes.error || '')) {
       return rpcRes
     }
   }
@@ -170,23 +156,17 @@ export async function startDoctorConsultationSession({
 }
 
 /**
- * Patient may click to enter a video call only when:
- * - The appointment is paid and not closed after both participants exited.
- * - While `IN_PROGRESS` (including when the doctor starts early via Consult Now)
- *   and not `callClosed`, the patient can join/stay until both exit.
- * - Otherwise, the scheduled start time has arrived and scheduled end time has not passed.
+ * Patient may click to enter a video call at any time when:
+ * - The appointment is active (UPCOMING/RESCHEDULED/IN_PROGRESS).
+ * - Payment is not pending.
+ * - The call has not been closed after both participants exited.
  */
 export function canPatientEnterCall(
-  apt: Appointment,
-  nowMs: number = Date.now()
+  apt: Pick<Appointment, 'status' | 'paymentStatus' | 'callClosed'>,
+  _nowMs: number = Date.now()
 ): boolean {
   if (!isActiveCallStatus(apt.status)) return false
   if (apt.paymentStatus === 'PENDING') return false
   if (apt.callClosed) return false
-  const startMs = getAppointmentStartMs(apt)
-  const endMs = getAppointmentEndMs(apt)
-  if (startMs === null || endMs === null) return false
-  if (apt.status === 'IN_PROGRESS') return true
-  if (nowMs < startMs) return false
-  return nowMs <= endMs
+  return true
 }

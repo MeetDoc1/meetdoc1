@@ -241,7 +241,6 @@ class PatientHomeTab extends StatelessWidget {
   ) {
     final isPaid = apt.paymentStatus != 'PENDING';
     final canJoin = state.canJoinCall(apt);
-    final isExpired = !canJoin && state.isJoinWindowExpired(apt);
     final joinLabel = apt.callClosed
         ? (lang == 'bn' ? 'কল শেষ হয়েছে' : 'Call Ended')
         : !isPaid
@@ -252,9 +251,7 @@ class PatientHomeTab extends StatelessWidget {
                     ? 'ডাক্তার লাইভ • কল-এ যোগ দিন'
                     : 'Doctor Live • Join Call')
               : AppTranslations.get('joinCall', lang))
-        : isExpired && apt.status != 'IN_PROGRESS'
-        ? (lang == 'bn' ? 'ডাক্তার যোগ দেননি' : 'Doctor Not Joined')
-        : (lang == 'bn' ? 'কল শুরু হবে ${apt.time}' : 'Starts at ${apt.time}');
+        : (lang == 'bn' ? 'অনুপলব্ধ' : 'Unavailable');
 
     return Container(
       padding: const EdgeInsets.all(16),
