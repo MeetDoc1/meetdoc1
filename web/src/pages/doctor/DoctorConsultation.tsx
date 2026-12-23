@@ -436,7 +436,7 @@ const DoctorConsultationWorkspace = ({
               onCaptureScreenshot={
                 uploadCallScreenshot
                   ? async (payload) => {
-                      await uploadCallScreenshot({
+                      return await uploadCallScreenshot({
                         appointmentId: activeApt.id,
                         meetingRoomId: activeApt.meetingRoomId,
                         appointmentCustomId: activeApt.customId,

@@ -13,6 +13,7 @@ class MedicationReminderService {
     required String morningTime,
     required String noonTime,
     required String nightTime,
+    String language = 'en',
   }) async {
     if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
     try {
@@ -26,6 +27,7 @@ class MedicationReminderService {
         morningTime: morningTime,
         noonTime: noonTime,
         nightTime: nightTime,
+        language: language,
       );
       await _channel.invokeMethod('syncReminders', {
         'alarms': alarms.map((a) => a.toMap()).toList(),

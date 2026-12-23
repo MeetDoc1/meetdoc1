@@ -351,7 +351,7 @@ DueMedicineAlertResult findDueMedicineReminders({
           message:
               'Time for your ${slotEn.toLowerCase()} dose (${st.timeLabel}): ${item.medicineName} — ${item.dosage} (${item.frequency}).$instr Prescribed by ${item.doctorName}.',
           messageBn:
-              '$slotBn (${st.timeLabel}) ওষুধ সেবনের সময় হয়েছে: ${item.medicineName} — ${item.dosage} (${item.frequency})। চিকিৎসক: ${item.doctorName}।',
+              '$slotBn (${st.timeLabel}) ওষুধ সেবনের সময় হয়েছে: ${item.medicineName} — ${item.dosage} (${item.frequency})।$instr চিকিৎসক: ${item.doctorName}।',
           timestamp: current.toIso8601String(),
           read: false,
           category: 'reminder',

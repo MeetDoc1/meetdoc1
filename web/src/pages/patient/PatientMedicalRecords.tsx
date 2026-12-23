@@ -675,23 +675,25 @@ export const PatientMedicalRecords = () => {
 
                 <div>
                   <label className="form-label" style={{ fontWeight: 600, display: 'block', marginBottom: '6px' }}>
-                    Document Type:
+                    {language === 'bn' ? 'নথির ধরন:' : 'Document Type:'}
                   </label>
                   <select
                     className="form-input"
                     value={uploadedDocType}
                     onChange={(e) => setUploadedDocType(e.target.value as DbMedicalRecordType)}
                   >
-                    <option value="Lab Report">Lab Report</option>
-                    <option value="Prescription">Prescription</option>
-                    <option value="Imaging">Imaging (X-Ray, MRI, CT, Ultrasound)</option>
-                    <option value="Clinical Summary">Clinical Summary</option>
+                    <option value="Lab Report">{language === 'bn' ? 'ল্যাব রিপোর্ট' : 'Lab Report'}</option>
+                    <option value="Prescription">{language === 'bn' ? 'প্রেসক্রিপশন' : 'Prescription'}</option>
+                    <option value="Imaging">
+                      {language === 'bn' ? 'ইমেজিং (এক্স-রে, এমআরআই, সিটি, আল্ট্রাসাউন্ড)' : 'Imaging (X-Ray, MRI, CT, Ultrasound)'}
+                    </option>
+                    <option value="Clinical Summary">{language === 'bn' ? 'ক্লিনিক্যাল সারাংশ' : 'Clinical Summary'}</option>
                   </select>
                 </div>
 
                 <div>
                   <label className="form-label" style={{ fontWeight: 600, display: 'block', marginBottom: '6px' }}>
-                    Document Title:
+                    {language === 'bn' ? 'নথির শিরোনাম:' : 'Document Title:'}
                   </label>
                   <input
                     type="text"

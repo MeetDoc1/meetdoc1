@@ -410,11 +410,11 @@ void main() {
         expect(formatElapsedSeconds(166), '02:46');
         expect(
           getNextScreenshotDelay(isFirst: true, random: Random(1)).inSeconds,
-          inInclusiveRange(15, 30),
+          inInclusiveRange(10, 20),
         );
         expect(
           getNextScreenshotDelay(isFirst: false, random: Random(2)).inSeconds,
-          inInclusiveRange(18, 60),
+          inInclusiveRange(45, 120),
         );
 
         final screenshots = [

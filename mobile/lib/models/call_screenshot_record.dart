@@ -1,6 +1,10 @@
 import 'dart:math';
 
 const int callScreenshotRetentionDays = 7;
+const int callScreenshotFirstDelayMinSeconds = 10;
+const int callScreenshotFirstDelayMaxSeconds = 20;
+const int callScreenshotIntervalMinSeconds = 45;
+const int callScreenshotIntervalMaxSeconds = 120;
 
 String formatElapsedSeconds(int totalSeconds) {
   final clamped = totalSeconds < 0 ? 0 : totalSeconds;
@@ -9,12 +13,32 @@ String formatElapsedSeconds(int totalSeconds) {
   return '$mins:$secs';
 }
 
+/// Returns the next screenshot capture delay.
+/// - First capture after entering a live call: 10s..20s so the Supabase folder
+///   is auto-created promptly once video is live.
+/// - All subsequent captures during an active call: random 45s..120s (45s..2m).
 Duration getNextScreenshotDelay({bool isFirst = false, Random? random}) {
   final r = random ?? Random();
   if (isFirst) {
-    return Duration(seconds: 15 + r.nextInt(16)); // 15s .. 30s
+    return Duration(
+      seconds:
+          callScreenshotFirstDelayMinSeconds +
+          r.nextInt(
+            callScreenshotFirstDelayMaxSeconds -
+                callScreenshotFirstDelayMinSeconds +
+                1,
+          ),
+    );
   }
-  return Duration(seconds: 18 + r.nextInt(43)); // 18s .. 60s
+  return Duration(
+    seconds:
+        callScreenshotIntervalMinSeconds +
+        r.nextInt(
+          callScreenshotIntervalMaxSeconds -
+              callScreenshotIntervalMinSeconds +
+              1,
+        ),
+  );
 }
 
 String describePresentParticipants({

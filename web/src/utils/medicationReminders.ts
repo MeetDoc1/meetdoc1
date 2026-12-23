@@ -82,14 +82,21 @@ export function parseMedicationSchedule(
   return { morningDose, noonDose, nightDose, durationDays }
 }
 
-export function formatReminderTime12h(hhmm: string): string {
+function toBanglaDigits(input: string): string {
+  const digits = ['০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮', '৯']
+  return input.replace(/\d/g, (d) => digits[Number(d)])
+}
+
+export function formatReminderTime12h(hhmm: string, language: 'en' | 'bn' = 'en'): string {
   const match = hhmm.trim().match(HH_MM_PATTERN)
   if (!match) return hhmm
   const h24 = Number.parseInt(match[1], 10)
   const mins = match[2]
-  const period = h24 >= 12 ? 'PM' : 'AM'
+  const isBn = language === 'bn'
+  const period = h24 >= 12 ? (isBn ? 'পিএম' : 'PM') : (isBn ? 'এএম' : 'AM')
   const h12 = h24 % 12 === 0 ? 12 : h24 % 12
-  return `${h12}:${mins} ${period}`
+  const formatted = `${h12}:${mins}`
+  return `${isBn ? toBanglaDigits(formatted) : formatted} ${period}`
 }
 
 export function formatReminderSlotsSummary(
@@ -101,13 +108,13 @@ export function formatReminderSlotsSummary(
 ): string {
   const parts: string[] = []
   if (item.morningDose) {
-    parts.push(`${language === 'bn' ? 'সকাল' : 'Morning'} (${formatReminderTime12h(item.morningTime)})`)
+    parts.push(`${language === 'bn' ? 'সকাল' : 'Morning'} (${formatReminderTime12h(item.morningTime, language)})`)
   }
   if (item.noonDose) {
-    parts.push(`${language === 'bn' ? 'দুপুর' : 'Noon'} (${formatReminderTime12h(item.noonTime)})`)
+    parts.push(`${language === 'bn' ? 'দুপুর' : 'Noon'} (${formatReminderTime12h(item.noonTime, language)})`)
   }
   if (item.nightDose) {
-    parts.push(`${language === 'bn' ? 'রাত' : 'Night'} (${formatReminderTime12h(item.nightTime)})`)
+    parts.push(`${language === 'bn' ? 'রাত' : 'Night'} (${formatReminderTime12h(item.nightTime, language)})`)
   }
   return parts.join(' • ')
 }

@@ -923,9 +923,18 @@ export const PatientAppointments = () => {
 
             <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
               <p style={{ fontSize: '0.88rem', margin: 0 }}>
-                Are you sure you want to cancel your consultation with{' '}
-                <strong>{cancellingApt.doctorName}</strong> scheduled for{' '}
-                <strong>{cancellingApt.date} at {cancellingApt.time}</strong>?
+                {language === 'bn' ? (
+                  <>
+                    আপনি কি <strong>{cancellingApt.date}</strong> তারিখে <strong>{cancellingApt.time}</strong> সময়ের{' '}
+                    <strong>{cancellingApt.doctorName}</strong> এর সাথে পরামর্শটি বাতিল করতে নিশ্চিত?
+                  </>
+                ) : (
+                  <>
+                    Are you sure you want to cancel your consultation with{' '}
+                    <strong>{cancellingApt.doctorName}</strong> scheduled for{' '}
+                    <strong>{cancellingApt.date} at {cancellingApt.time}</strong>?
+                  </>
+                )}
               </p>
 
               {/* Policy Rule Box */}
@@ -941,9 +950,15 @@ export const PatientAppointments = () => {
                 }}
               >
                 {cancellingApt.isDelayed ? (
-                  <>
-                    <strong>Delay Refund Guarantee:</strong> Because this consultation was delayed by the doctor (+{cancellingApt.delayMinutes || 20}m), you are entitled to a <strong>100% full refund (৳{cancellingApt.consultationFee})</strong> with zero cancellation penalty.
-                  </>
+                  language === 'bn' ? (
+                    <>
+                      <strong>বিলম্ব রিফান্ড গ্যারান্টি:</strong> ডাক্তার এই পরামর্শটি (+{cancellingApt.delayMinutes || 20} মিনিট) বিলম্বিত করায় আপনি কোনো জরিমানা ছাড়াই <strong>১০০% পূর্ণ রিফান্ড (৳{cancellingApt.consultationFee})</strong> পাবেন।
+                    </>
+                  ) : (
+                    <>
+                      <strong>Delay Refund Guarantee:</strong> Because this consultation was delayed by the doctor (+{cancellingApt.delayMinutes || 20}m), you are entitled to a <strong>100% full refund (৳{cancellingApt.consultationFee})</strong> with zero cancellation penalty.
+                    </>
+                  )
                 ) : (
                   <>
                     <strong>{language === 'bn' ? 'রিফান্ড ও বাতিল নীতিমালা:' : 'Platform Refund Policy:'}</strong>
@@ -972,11 +987,21 @@ export const PatientAppointments = () => {
                   value={cancellationReason}
                   onChange={(e) => setCancellationReason(e.target.value)}
                 >
-                  <option value="Personal schedule conflict">Personal schedule conflict</option>
-                  <option value="Health condition improved">Health condition improved</option>
-                  <option value="Visited offline emergency clinic">Visited offline emergency clinic</option>
-                  <option value="Doctor schedule requested alternative">Doctor schedule requested alternative</option>
-                  <option value="Other reason">Other reason</option>
+                  <option value="Personal schedule conflict">
+                    {language === 'bn' ? 'ব্যক্তিগত সময়সূচির অসুবিধা' : 'Personal schedule conflict'}
+                  </option>
+                  <option value="Health condition improved">
+                    {language === 'bn' ? 'শারীরিক অবস্থার উন্নতি হয়েছে' : 'Health condition improved'}
+                  </option>
+                  <option value="Visited offline emergency clinic">
+                    {language === 'bn' ? 'সরাসরি জরুরি ক্লিনিকে দেখিয়েছি' : 'Visited offline emergency clinic'}
+                  </option>
+                  <option value="Doctor schedule requested alternative">
+                    {language === 'bn' ? 'ডাক্তারের সময় পরিবর্তনের অনুরোধ' : 'Doctor schedule requested alternative'}
+                  </option>
+                  <option value="Other reason">
+                    {language === 'bn' ? 'অন্যান্য কারণ' : 'Other reason'}
+                  </option>
                 </select>
               </div>
 
@@ -1022,7 +1047,7 @@ export const PatientAppointments = () => {
           onCaptureScreenshot={
             uploadCallScreenshot
               ? async (payload) => {
-                  await uploadCallScreenshot({
+                  return await uploadCallScreenshot({
                     appointmentId: activeCallingApt.id,
                     meetingRoomId: activeCallingApt.meetingRoomId,
                     appointmentCustomId: activeCallingApt.customId,

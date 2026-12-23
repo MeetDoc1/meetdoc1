@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/constants/specialties.dart';
+import '../../../core/localization/app_translations.dart';
 import '../../../state/app_state.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../shared/widgets/consultation_room_view.dart';
@@ -54,10 +55,12 @@ class _AdminAppointmentsTabState extends State<AdminAppointmentsTab> {
               TextField(
                 controller: _searchController,
                 onChanged: (val) => setState(() => _query = val),
-                decoration: const InputDecoration(
-                  hintText: 'Search by Apt ID, patient, doctor, or specialty...',
-                  prefixIcon: Icon(Icons.search, size: 20),
-                  contentPadding: EdgeInsets.symmetric(vertical: 8),
+                decoration: InputDecoration(
+                  hintText: lang == 'bn'
+                      ? 'অ্যাপয়েন্টমেন্ট আইডি, রোগী, ডাক্তার বা বিভাগ খুঁজুন...'
+                      : 'Search by Apt ID, patient, doctor, or specialty...',
+                  prefixIcon: const Icon(Icons.search, size: 20),
+                  contentPadding: const EdgeInsets.symmetric(vertical: 8),
                 ),
               ),
               const SizedBox(height: 8),
@@ -65,7 +68,9 @@ class _AdminAppointmentsTabState extends State<AdminAppointmentsTab> {
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Text(
-                    'Showing ${apts.length} records',
+                    lang == 'bn'
+                        ? '${apts.length}টি রেকর্ড দেখানো হচ্ছে'
+                        : 'Showing ${apts.length} records',
                     style: const TextStyle(
                       fontSize: 12,
                       color: AppColors.lightTextMuted,
@@ -78,20 +83,21 @@ class _AdminAppointmentsTabState extends State<AdminAppointmentsTab> {
                       isExpanded: true,
                       underline: const SizedBox(),
                       items: [
-                        const DropdownMenuItem(
+                        DropdownMenuItem(
                           value: 'all',
                           child: Text(
-                            'All Specialties',
+                            lang == 'bn' ? 'সব বিভাগ' : 'All Specialties',
                             overflow: TextOverflow.ellipsis,
-                            style: TextStyle(fontSize: 12.5),
+                            style: const TextStyle(fontSize: 12.5),
                           ),
                         ),
                         ...specOptions.map((s) {
                           final name = s['name']?.toString() ?? '';
+                          final nameBn = s['name_bn']?.toString() ?? name;
                           return DropdownMenuItem(
                             value: name,
                             child: Text(
-                              name,
+                              lang == 'bn' ? nameBn : name,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(fontSize: 12.5),
                             ),
@@ -109,34 +115,34 @@ class _AdminAppointmentsTabState extends State<AdminAppointmentsTab> {
                   DropdownButton<String>(
                     value: _selectedStatus,
                     underline: const SizedBox(),
-                    items: const [
+                    items: [
                       DropdownMenuItem(
                         value: 'ALL',
-                        child: Text('All Statuses'),
+                        child: Text(lang == 'bn' ? 'সব অবস্থা' : 'All Statuses'),
                       ),
                       DropdownMenuItem(
                         value: 'UPCOMING',
-                        child: Text('Upcoming'),
+                        child: Text(AppTranslations.get('status_UPCOMING', lang)),
                       ),
                       DropdownMenuItem(
                         value: 'RESCHEDULED',
-                        child: Text('Rescheduled'),
+                        child: Text(AppTranslations.get('status_RESCHEDULED', lang)),
                       ),
                       DropdownMenuItem(
                         value: 'IN_PROGRESS',
-                        child: Text('In Progress'),
+                        child: Text(AppTranslations.get('status_IN_PROGRESS', lang)),
                       ),
                       DropdownMenuItem(
                         value: 'COMPLETED',
-                        child: Text('Completed'),
+                        child: Text(AppTranslations.get('status_COMPLETED', lang)),
                       ),
                       DropdownMenuItem(
                         value: 'CANCELLED',
-                        child: Text('Cancelled'),
+                        child: Text(AppTranslations.get('status_CANCELLED', lang)),
                       ),
                       DropdownMenuItem(
                         value: 'NO_SHOW',
-                        child: Text('No-Show'),
+                        child: Text(AppTranslations.get('status_NO_SHOW', lang)),
                       ),
                     ],
                     onChanged: (val) {

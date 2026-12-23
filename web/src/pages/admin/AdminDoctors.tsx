@@ -11,6 +11,7 @@ import {
 } from '../../components/Icons'
 import { CredentialViewerModal } from '../../components/common/CredentialViewerModal'
 import { useApp, type DoctorCredentialFileInput } from '../../context/AppContext'
+import { useLanguage } from '../../context/useLanguage'
 import { formatDisplayId } from '../../utils/displayId'
 import { matchDoctorSpecialty, normalizeSpecialtyName, resolveSpecialtyOptions } from '../../constants/specialties'
 import type { Doctor } from '../../types/doctor'
@@ -40,6 +41,8 @@ export const AdminDoctors = () => {
   } = useApp()
 
   const specialtyOptions = useMemo(() => resolveSpecialtyOptions(specialties), [specialties])
+  const { language } = useLanguage()
+  const isBn = language === 'bn'
 
   const [activeTab, setActiveTab] = useState<'doctors' | 'requests'>('doctors')
   const [requestStatusFilter, setRequestStatusFilter] = useState<
@@ -417,10 +420,10 @@ export const AdminDoctors = () => {
               onChange={(e) => setSelectedSpecialty(e.target.value)}
               style={{ width: 'min(100%, 220px)' }}
             >
-              <option value="all">All Specialties</option>
+              <option value="all">{isBn ? 'সব বিভাগ' : 'All Specialties'}</option>
               {specialtyOptions.map((s) => (
                 <option key={s.id} value={s.name}>
-                  {s.name}
+                  {isBn ? s.nameBn || s.name : s.name}
                 </option>
               ))}
             </select>
@@ -441,12 +444,12 @@ export const AdminDoctors = () => {
               }
               style={{ width: 'min(100%, 240px)' }}
             >
-              <option value="NEEDS_ACTION">Pending &amp; Info Requested</option>
-              <option value="PENDING">Pending Only</option>
-              <option value="INFO_REQUESTED">Info Requested</option>
-              <option value="ALL">All Requests</option>
-              <option value="APPROVED">Approved</option>
-              <option value="REJECTED">Rejected</option>
+              <option value="NEEDS_ACTION">{isBn ? 'অপেক্ষমাণ ও তথ্য চেয়েছি' : 'Pending & Info Requested'}</option>
+              <option value="PENDING">{isBn ? 'শুধু অপেক্ষমাণ' : 'Pending Only'}</option>
+              <option value="INFO_REQUESTED">{isBn ? 'তথ্য চাওয়া হয়েছে' : 'Info Requested'}</option>
+              <option value="ALL">{isBn ? 'সব আবেদন' : 'All Requests'}</option>
+              <option value="APPROVED">{isBn ? 'অনুমোদিত' : 'Approved'}</option>
+              <option value="REJECTED">{isBn ? 'প্রত্যাখ্যাত' : 'Rejected'}</option>
             </select>
           )}
         </div>

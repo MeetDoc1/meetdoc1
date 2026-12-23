@@ -13,6 +13,7 @@ import {
 import { BkashLogo } from '../../components/common/BkashLogo'
 import { StatusBadge } from '../../components/common/StatusBadge'
 import { useApp } from '../../context/AppContext'
+import { useLanguage } from '../../context/useLanguage'
 import { formatDisplayId } from '../../utils/displayId'
 import type { Transaction } from '../../types/models'
 
@@ -51,6 +52,8 @@ function splitDateTime(raw: string): { datePart: string; timePart: string } {
 
 export const AdminTransactions = () => {
   const { transactions, processRefund } = useApp()
+  const { language } = useLanguage()
+  const isBn = language === 'bn'
 
   const [searchTerm, setSearchTerm] = useState('')
   const [selectedStatus, setSelectedStatus] = useState<string>('all')
@@ -254,7 +257,11 @@ export const AdminTransactions = () => {
               type="text"
               className="search-input"
               aria-label="Search transactions"
-              placeholder="Search patient, doctor, bKash TrxID, Txn ID, or Appointment ID..."
+              placeholder={
+                isBn
+                  ? 'রোগী, ডাক্তার, বিকাশ TrxID, Txn ID বা অ্যাপয়েন্টমেন্ট আইডি খুঁজুন...'
+                  : 'Search patient, doctor, bKash TrxID, Txn ID, or Appointment ID...'
+              }
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
             />
@@ -262,17 +269,17 @@ export const AdminTransactions = () => {
 
           <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
             <select
-              aria-label="Filter by payment gateway"
+              aria-label={isBn ? 'পেমেন্ট গেটওয়ে অনুযায়ী ফিল্টার' : 'Filter by payment gateway'}
               className="form-input"
               value={selectedGateway}
               onChange={(e) => setSelectedGateway(e.target.value)}
               style={{ width: 'auto', minWidth: '142px', padding: '7px 12px', fontSize: '0.82rem' }}
             >
-              <option value="all">All Gateways</option>
-              <option value="bKash">bKash</option>
-              <option value="Nagad">Nagad</option>
-              <option value="Visa/Mastercard">Visa / Card</option>
-              <option value="Demo Credit">Demo Credit</option>
+              <option value="all">{isBn ? 'সব গেটওয়ে' : 'All Gateways'}</option>
+              <option value="bKash">{isBn ? 'বিকাশ' : 'bKash'}</option>
+              <option value="Nagad">{isBn ? 'নগদ' : 'Nagad'}</option>
+              <option value="Visa/Mastercard">{isBn ? 'ভিসা / কার্ড' : 'Visa / Card'}</option>
+              <option value="Demo Credit">{isBn ? 'ডেমো ক্রেডিট' : 'Demo Credit'}</option>
             </select>
 
             <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>

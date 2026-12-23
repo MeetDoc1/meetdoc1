@@ -7,6 +7,7 @@ import {
 import { StatusBadge } from '../../components/common/StatusBadge'
 import { ConsultationVideoRoom } from '../../components/common/ConsultationVideoRoom'
 import { useApp } from '../../context/AppContext'
+import { useLanguage } from '../../context/useLanguage'
 import { formatDisplayId } from '../../utils/displayId'
 import { withEffectiveAppointmentStatus } from '../../utils/callEligibility'
 import { matchDoctorSpecialty, resolveSpecialtyOptions } from '../../constants/specialties'
@@ -23,6 +24,8 @@ export const AdminAppointments = () => {
     leaveConsultationCall,
     uploadCallScreenshot,
   } = useApp()
+  const { language } = useLanguage()
+  const isBn = language === 'bn'
   const specialtyOptions = useMemo(() => resolveSpecialtyOptions(specialties), [specialties])
 
   const [searchTerm, setSearchTerm] = useState('')
@@ -32,15 +35,22 @@ export const AdminAppointments = () => {
   const [selectedAppointment, setSelectedAppointment] = useState<Appointment | null>(null)
   const [activeAuditCallApt, setActiveAuditCallApt] = useState<Appointment | null>(null)
   const [callEnterError, setCallEnterError] = useState<string | null>(null)
+  const [enteringCallId, setEnteringCallId] = useState<string | null>(null)
 
   const handleEnterCallAsAdmin = async (apt: Appointment) => {
+    if (enteringCallId) return
+    setEnteringCallId(apt.id)
     setCallEnterError(null)
-    const res = await enterConsultationCall(apt.id, 'admin')
-    if (!res.success) {
-      setCallEnterError(res.error || 'Unable to enter consultation call.')
-      return
+    try {
+      const res = await enterConsultationCall(apt.id, 'admin')
+      if (!res.success) {
+        setCallEnterError(res.error || 'Unable to enter consultation call.')
+        return
+      }
+      setActiveAuditCallApt(apt)
+    } finally {
+      setEnteringCallId(null)
     }
-    setActiveAuditCallApt(apt)
   }
 
   const effectiveAppointments = useMemo(
@@ -75,10 +85,12 @@ export const AdminAppointments = () => {
       {/* Header */}
       <div style={{ marginBottom: '1.5rem' }}>
         <h2 style={{ fontSize: '1.4rem', fontWeight: 700, margin: 0, color: 'var(--color-text-title)' }}>
-          Master Appointment Ledger
+          {isBn ? 'মাস্টার অ্যাপয়েন্টমেন্ট লেজার' : 'Master Appointment Ledger'}
         </h2>
         <span style={{ fontSize: '0.85rem', color: 'var(--color-text-muted)' }}>
-          Comprehensive oversight of all platform consultations, operational statuses, and financial splits.
+          {isBn
+            ? 'সকল প্ল্যাটফর্ম পরামর্শ, অবস্থা এবং আর্থিক বিভাজনের পূর্ণ পর্যবেক্ষণ।'
+            : 'Comprehensive oversight of all platform consultations, operational statuses, and financial splits.'}
         </span>
       </div>
 
@@ -90,7 +102,7 @@ export const AdminAppointments = () => {
             <input
               type="text"
               className="search-input"
-              placeholder="Search by ID, patient, doctor, or specialty..."
+              placeholder={isBn ? 'আইডি, রোগী, ডাক্তার বা বিভাগ দিয়ে খুঁজুন...' : 'Search by ID, patient, doctor, or specialty...'}
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
             />
@@ -103,13 +115,13 @@ export const AdminAppointments = () => {
             onChange={(e) => setSelectedStatus(e.target.value)}
             style={{ width: '180px' }}
           >
-            <option value="all">All Statuses</option>
-            <option value="UPCOMING">Upcoming</option>
-            <option value="IN_PROGRESS">In Progress</option>
-            <option value="COMPLETED">Completed</option>
-            <option value="CANCELLED">Cancelled</option>
-            <option value="RESCHEDULED">Rescheduled</option>
-            <option value="NO_SHOW">No-Show</option>
+            <option value="all">{isBn ? 'সব অবস্থা' : 'All Statuses'}</option>
+            <option value="UPCOMING">{isBn ? 'আসন্ন' : 'Upcoming'}</option>
+            <option value="IN_PROGRESS">{isBn ? 'চলমান' : 'In Progress'}</option>
+            <option value="COMPLETED">{isBn ? 'সম্পন্ন' : 'Completed'}</option>
+            <option value="CANCELLED">{isBn ? 'বাতিলকৃত' : 'Cancelled'}</option>
+            <option value="RESCHEDULED">{isBn ? 'পুনর্নির্ধারিত' : 'Rescheduled'}</option>
+            <option value="NO_SHOW">{isBn ? 'অনুপস্থিত' : 'No-Show'}</option>
           </select>
 
           {/* Doctor Filter */}
@@ -119,10 +131,10 @@ export const AdminAppointments = () => {
             onChange={(e) => setSelectedDoctorId(e.target.value)}
             style={{ width: '220px' }}
           >
-            <option value="all">All Doctors</option>
+            <option value="all">{isBn ? 'সব ডাক্তার' : 'All Doctors'}</option>
             {doctors.map((d) => (
               <option key={d.id} value={d.id}>
-                {d.name}
+                {isBn ? d.nameBn || d.name : d.name}
               </option>
             ))}
           </select>
@@ -133,12 +145,12 @@ export const AdminAppointments = () => {
             value={selectedSpecialty}
             onChange={(e) => setSelectedSpecialty(e.target.value)}
             style={{ width: '220px' }}
-            aria-label="Filter appointments by specialty"
+            aria-label={isBn ? 'বিভাগ অনুযায়ী অ্যাপয়েন্টমেন্ট ফিল্টার করুন' : 'Filter appointments by specialty'}
           >
-            <option value="all">All Specialties</option>
+            <option value="all">{isBn ? 'সব বিভাগ' : 'All Specialties'}</option>
             {specialtyOptions.map((s) => (
               <option key={s.id} value={s.name}>
-                {s.name}
+                {isBn ? s.nameBn || s.name : s.name}
               </option>
             ))}
           </select>
@@ -205,11 +217,18 @@ export const AdminAppointments = () => {
                           <button
                             type="button"
                             className="btn btn-primary"
+                            disabled={enteringCallId === apt.id}
                             onClick={() => void handleEnterCallAsAdmin(apt)}
                             style={{ padding: '4px 9px', fontSize: '0.75rem', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
                           >
                             <VideoIcon size={13} />
-                            <span>{apt.status === 'IN_PROGRESS' ? 'Enter Call' : 'Inspect Room'}</span>
+                            <span>
+                              {enteringCallId === apt.id
+                                ? 'Entering...'
+                                : apt.status === 'IN_PROGRESS'
+                                ? 'Enter Call'
+                                : 'Inspect Room'}
+                            </span>
                           </button>
                         )}
                       <button
@@ -325,9 +344,20 @@ export const AdminAppointments = () => {
             borderRadius: '10px',
             color: '#991b1b',
             fontSize: '0.84rem',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '10px',
           }}
         >
-          {callEnterError}
+          <span>{callEnterError}</span>
+          <button
+            type="button"
+            onClick={() => setCallEnterError(null)}
+            aria-label="Dismiss error"
+            style={{ background: 'none', border: 'none', color: '#991b1b', cursor: 'pointer', padding: 0, display: 'inline-flex' }}
+          >
+            <CloseIcon size={14} />
+          </button>
         </div>
       )}
 

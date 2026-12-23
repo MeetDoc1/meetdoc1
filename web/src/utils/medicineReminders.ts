@@ -96,13 +96,20 @@ export function normalizeMedicineReminderSettings(raw: unknown): MedicineReminde
   }
 }
 
-export function formatTime12h(hhmm: string): string {
+function toBanglaDigits(input: string): string {
+  const digits = ['০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮', '৯']
+  return input.replace(/\d/g, (d) => digits[Number(d)])
+}
+
+export function formatTime12h(hhmm: string, language: 'en' | 'bn' = 'en'): string {
   const normalized = normalizeTimeHm(hhmm, '09:00')
   const [hStr, mStr] = normalized.split(':')
   const h = Number(hStr)
-  const suffix = h >= 12 ? 'PM' : 'AM'
+  const isBn = language === 'bn'
+  const suffix = h >= 12 ? (isBn ? 'পিএম' : 'PM') : (isBn ? 'এএম' : 'AM')
   const hour12 = h % 12 === 0 ? 12 : h % 12
-  return `${hour12}:${mStr} ${suffix}`
+  const formatted = `${hour12}:${mStr}`
+  return `${isBn ? toBanglaDigits(formatted) : formatted} ${suffix}`
 }
 
 export function getDoseSlotLabel(slot: DoseSlot, language: 'en' | 'bn' = 'en'): string {

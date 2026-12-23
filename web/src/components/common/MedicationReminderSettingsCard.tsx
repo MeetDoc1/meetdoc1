@@ -75,7 +75,14 @@ const MedicationReminderSettingsForm = ({
     })
     setIsSaving(false)
     if (!res.success) {
-      setFeedback({ ok: false, msg: res.error || 'Failed to save reminder schedule.' })
+      setFeedback({
+        ok: false,
+        msg:
+          res.error ||
+          (language === 'bn'
+            ? 'রিমাইন্ডার সময়সূচি সংরক্ষণ করা যায়নি।'
+            : 'Failed to save reminder schedule.'),
+      })
       return
     }
     setFeedback({
@@ -109,8 +116,12 @@ const MedicationReminderSettingsForm = ({
       ok: true,
       msg:
         perm === 'granted'
-          ? 'Test chime played & desktop notification sent!'
-          : 'Test chime played! (Enable browser notifications for desktop banners.)',
+          ? language === 'bn'
+            ? 'টেস্ট অ্যালার্ট শব্দ ও ডেস্কটপ নোটিফিকেশন পাঠানো হয়েছে!'
+            : 'Test chime played & desktop notification sent!'
+          : language === 'bn'
+            ? 'টেস্ট অ্যালার্ট শব্দ বাজানো হয়েছে! (ডেস্কটপ ব্যানারের জন্য ব্রাউজার নোটিফিকেশন চালু করুন।)'
+            : 'Test chime played! (Enable browser notifications for desktop banners.)',
     })
     window.setTimeout(() => setFeedback(null), 3500)
   }
@@ -169,7 +180,7 @@ const MedicationReminderSettingsForm = ({
       >
         <div>
           <label htmlFor="reminder-morning-time" className="form-label" style={{ fontWeight: 600 }}>
-            {language === 'bn' ? 'সকালের ডোজ (Morning)' : 'Morning Dose'}
+            {language === 'bn' ? 'সকালের ডোজ' : 'Morning Dose'}
           </label>
           <input
             id="reminder-morning-time"
@@ -180,13 +191,15 @@ const MedicationReminderSettingsForm = ({
             onChange={(e) => setMorningTime(e.target.value)}
           />
           <span style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)' }}>
-            Default: 10:00 AM ({formatReminderTime12h(morningTime)})
+            {language === 'bn'
+              ? `ডিফল্ট: ১০:০০ এএম (${formatReminderTime12h(morningTime, 'bn')})`
+              : `Default: 10:00 AM (${formatReminderTime12h(morningTime)})`}
           </span>
         </div>
 
         <div>
           <label htmlFor="reminder-noon-time" className="form-label" style={{ fontWeight: 600 }}>
-            {language === 'bn' ? 'দুপুরের ডোজ (Noon)' : 'Noon Dose'}
+            {language === 'bn' ? 'দুপুরের ডোজ' : 'Noon Dose'}
           </label>
           <input
             id="reminder-noon-time"
@@ -197,13 +210,15 @@ const MedicationReminderSettingsForm = ({
             onChange={(e) => setNoonTime(e.target.value)}
           />
           <span style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)' }}>
-            Default: 2:00 PM ({formatReminderTime12h(noonTime)})
+            {language === 'bn'
+              ? `ডিফল্ট: ২:০০ পিএম (${formatReminderTime12h(noonTime, 'bn')})`
+              : `Default: 2:00 PM (${formatReminderTime12h(noonTime)})`}
           </span>
         </div>
 
         <div>
           <label htmlFor="reminder-night-time" className="form-label" style={{ fontWeight: 600 }}>
-            {language === 'bn' ? 'রাতের ডোজ (Night)' : 'Night Dose'}
+            {language === 'bn' ? 'রাতের ডোজ' : 'Night Dose'}
           </label>
           <input
             id="reminder-night-time"
@@ -214,7 +229,9 @@ const MedicationReminderSettingsForm = ({
             onChange={(e) => setNightTime(e.target.value)}
           />
           <span style={{ fontSize: '0.75rem', color: 'var(--color-text-muted)' }}>
-            Default: 8:00 PM ({formatReminderTime12h(nightTime)})
+            {language === 'bn'
+              ? `ডিফল্ট: ৮:০০ পিএম (${formatReminderTime12h(nightTime, 'bn')})`
+              : `Default: 8:00 PM (${formatReminderTime12h(nightTime)})`}
           </span>
         </div>
       </div>
@@ -247,7 +264,9 @@ const MedicationReminderSettingsForm = ({
           onClick={() => void handleSaveReminderTimes()}
         >
           {isSaving
-            ? 'Saving...'
+            ? language === 'bn'
+              ? 'সংরক্ষণ হচ্ছে...'
+              : 'Saving...'
             : language === 'bn'
               ? 'রিমাইন্ডার সময় সংরক্ষণ করুন'
               : 'Save Reminder Times'}
@@ -269,7 +288,13 @@ const MedicationReminderSettingsForm = ({
         >
           <BellIcon size={14} />
           <span>
-            {notifPerm === 'granted' ? 'Test Alert Chime' : 'Enable & Test Web Alert'}
+            {notifPerm === 'granted'
+              ? language === 'bn'
+                ? 'অ্যালার্ট শব্দ পরীক্ষা করুন'
+                : 'Test Alert Chime'
+              : language === 'bn'
+                ? 'ওয়েব অ্যালার্ট চালু ও পরীক্ষা'
+                : 'Enable & Test Web Alert'}
           </span>
         </button>
       </div>
@@ -311,7 +336,13 @@ const MedicationReminderSettingsForm = ({
                   className={`btn btn-sm ${rem.isActive ? 'btn-secondary' : 'btn-primary'}`}
                   onClick={() => void toggleMedicationReminderActive(rem.id, !rem.isActive)}
                 >
-                  {rem.isActive ? 'Pause' : 'Resume'}
+                  {rem.isActive
+                    ? language === 'bn'
+                      ? 'বিরতি'
+                      : 'Pause'
+                    : language === 'bn'
+                      ? 'পুনরায় চালু'
+                      : 'Resume'}
                 </button>
               </div>
             ))}

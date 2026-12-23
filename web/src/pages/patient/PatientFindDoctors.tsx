@@ -286,9 +286,9 @@ export const PatientFindDoctors = () => {
                 onChange={(e) => setSelectedMinRating(parseFloat(e.target.value))}
                 style={{ padding: '6px 10px', fontSize: '0.85rem', marginTop: '4px' }}
               >
-                <option value="4.0">⭐ 4.0 & above</option>
-                <option value="4.5">⭐ 4.5 & above</option>
-                <option value="4.8">⭐ 4.8 & above</option>
+                <option value="4.0">{language === 'bn' ? '⭐ ৪.০ ও তার বেশি' : '⭐ 4.0 & above'}</option>
+                <option value="4.5">{language === 'bn' ? '⭐ ৪.৫ ও তার বেশি' : '⭐ 4.5 & above'}</option>
+                <option value="4.8">{language === 'bn' ? '⭐ ৪.৮ ও তার বেশি' : '⭐ 4.8 & above'}</option>
               </select>
             </div>
 

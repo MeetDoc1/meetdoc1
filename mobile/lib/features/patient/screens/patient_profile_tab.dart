@@ -83,11 +83,16 @@ class _PatientProfileTabState extends State<PatientProfileTab> {
   }
 
   Future<void> _saveProfile() async {
+    final isBn = widget.state.language == 'bn';
     final parsedAge = int.tryParse(_ageController.text.trim());
     if (parsedAge == null || parsedAge < 1 || parsedAge > 120) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Please enter a valid age between 1 and 120.'),
+        SnackBar(
+          content: Text(
+            isBn
+                ? '১ থেকে ১২০ এর মধ্যে সঠিক বয়স লিখুন।'
+                : 'Please enter a valid age between 1 and 120.',
+          ),
           backgroundColor: AppColors.danger,
         ),
       );
@@ -104,7 +109,9 @@ class _PatientProfileTabState extends State<PatientProfileTab> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
-          res.success ? 'Profile updated in Supabase!' : (res.error ?? 'Profile update failed.'),
+          res.success
+              ? (isBn ? 'প্রোফাইল সফলভাবে সংরক্ষিত হয়েছে!' : 'Profile updated in Supabase!')
+              : (res.error ?? (isBn ? 'প্রোফাইল আপডেট ব্যর্থ হয়েছে।' : 'Profile update failed.')),
         ),
         backgroundColor: res.success ? AppColors.success : AppColors.danger,
       ),
@@ -114,7 +121,13 @@ class _PatientProfileTabState extends State<PatientProfileTab> {
   @override
   Widget build(BuildContext context) {
     final lang = widget.state.language;
+    final isBn = lang == 'bn';
     final patient = widget.state.currentPatient;
+    final genderLabel = switch (patient.gender.toLowerCase()) {
+      'male' => isBn ? 'পুরুষ' : 'Male',
+      'female' => isBn ? 'মহিলা' : 'Female',
+      _ => isBn ? 'অন্যান্য' : 'Other',
+    };
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(16),
@@ -135,11 +148,11 @@ class _PatientProfileTabState extends State<PatientProfileTab> {
                 ),
                 const SizedBox(height: 10),
                 Text(
-                  lang == 'bn' ? patient.nameBn : patient.name,
+                  isBn ? patient.nameBn : patient.name,
                   style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
                 ),
                 Text(
-                  'ID: ${formatDisplayId(patient.customId, rawId: patient.id)} • Joined ${patient.joinedDate}',
+                  '${isBn ? 'আইডি' : 'ID'}: ${formatDisplayId(patient.customId, rawId: patient.id)} • ${isBn ? 'যোগদান' : 'Joined'} ${patient.joinedDate}',
                   style: const TextStyle(fontSize: 12, color: AppColors.lightTextMuted),
                 ),
               ],
@@ -158,21 +171,27 @@ class _PatientProfileTabState extends State<PatientProfileTab> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('Clinical Profile', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                Text(
+                  isBn ? 'ক্লিনিক্যাল প্রোফাইল' : 'Clinical Profile',
+                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                ),
                 const SizedBox(height: 10),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceAround,
                   children: [
-                    _buildInfoColumn('Blood Group', patient.bloodGroup.isNotEmpty ? patient.bloodGroup : '—'),
-                    _buildInfoColumn('Age', patient.age > 0 ? '${patient.age} yrs' : '—'),
-                    _buildInfoColumn('Gender', patient.gender.toUpperCase()),
+                    _buildInfoColumn(isBn ? 'রক্তের গ্রুপ' : 'Blood Group', patient.bloodGroup.isNotEmpty ? patient.bloodGroup : '—'),
+                    _buildInfoColumn(isBn ? 'বয়স' : 'Age', patient.age > 0 ? (isBn ? '${patient.age} বছর' : '${patient.age} yrs') : '—'),
+                    _buildInfoColumn(isBn ? 'লিঙ্গ' : 'Gender', genderLabel),
                   ],
                 ),
                 const Divider(height: 20),
-                const Text('Known Allergies:', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                Text(
+                  isBn ? 'জানা অ্যালার্জি:' : 'Known Allergies:',
+                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                ),
                 const SizedBox(height: 6),
                 if (_allergies.isEmpty)
-                  const Text('None', style: TextStyle(fontSize: 12, color: AppColors.lightTextMuted))
+                  Text(isBn ? 'নেই' : 'None', style: const TextStyle(fontSize: 12, color: AppColors.lightTextMuted))
                 else
                   Wrap(
                     spacing: 6,
@@ -194,8 +213,8 @@ class _PatientProfileTabState extends State<PatientProfileTab> {
                     Expanded(
                       child: TextField(
                         controller: _allergyController,
-                        decoration: const InputDecoration(
-                          hintText: 'Add allergy (e.g., Dust, Penicillin)',
+                        decoration: InputDecoration(
+                          hintText: isBn ? 'অ্যালার্জি যোগ করুন (যেমন: ধুলাবালি, পেনিসিলিন)' : 'Add allergy (e.g., Dust, Penicillin)',
                           isDense: true,
                         ),
                       ),
@@ -211,15 +230,18 @@ class _PatientProfileTabState extends State<PatientProfileTab> {
                           });
                         }
                       },
-                      child: const Text('Add'),
+                      child: Text(isBn ? 'যোগ' : 'Add'),
                     ),
                   ],
                 ),
                 const SizedBox(height: 12),
-                const Text('Chronic Conditions:', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                Text(
+                  isBn ? 'দীর্ঘমেয়াদি রোগ:' : 'Chronic Conditions:',
+                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                ),
                 const SizedBox(height: 6),
                 if (_chronicConditions.isEmpty)
-                  const Text('None', style: TextStyle(fontSize: 12, color: AppColors.lightTextMuted))
+                  Text(isBn ? 'নেই' : 'None', style: const TextStyle(fontSize: 12, color: AppColors.lightTextMuted))
                 else
                   Wrap(
                     spacing: 6,
@@ -241,8 +263,8 @@ class _PatientProfileTabState extends State<PatientProfileTab> {
                     Expanded(
                       child: TextField(
                         controller: _chronicController,
-                        decoration: const InputDecoration(
-                          hintText: 'Add condition (e.g., Asthma, Diabetes)',
+                        decoration: InputDecoration(
+                          hintText: isBn ? 'রোগ যোগ করুন (যেমন: অ্যাজমা, ডায়াবেটিস)' : 'Add condition (e.g., Asthma, Diabetes)',
                           isDense: true,
                         ),
                       ),
@@ -258,7 +280,7 @@ class _PatientProfileTabState extends State<PatientProfileTab> {
                           });
                         }
                       },
-                      child: const Text('Add'),
+                      child: Text(isBn ? 'যোগ' : 'Add'),
                     ),
                   ],
                 ),
@@ -278,28 +300,31 @@ class _PatientProfileTabState extends State<PatientProfileTab> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('Contact Information', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                Text(
+                  isBn ? 'যোগাযোগের তথ্য' : 'Contact Information',
+                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                ),
                 const SizedBox(height: 12),
                 TextField(
                   controller: _phoneController,
-                  decoration: const InputDecoration(labelText: 'Phone Number', prefixIcon: Icon(Icons.phone, size: 18)),
+                  decoration: InputDecoration(labelText: isBn ? 'ফোন নম্বর' : 'Phone Number', prefixIcon: const Icon(Icons.phone, size: 18)),
                 ),
                 const SizedBox(height: 10),
                 TextField(
                   controller: _emailController,
                   readOnly: true,
-                  decoration: const InputDecoration(labelText: 'Email Address', prefixIcon: Icon(Icons.email, size: 18)),
+                  decoration: InputDecoration(labelText: isBn ? 'ইমেইল ঠিকানা' : 'Email Address', prefixIcon: const Icon(Icons.email, size: 18)),
                 ),
                 const SizedBox(height: 10),
                 TextField(
                   controller: _ageController,
                   keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(labelText: 'Age (Years)', prefixIcon: Icon(Icons.cake_outlined, size: 18)),
+                  decoration: InputDecoration(labelText: isBn ? 'বয়স (বছর)' : 'Age (Years)', prefixIcon: const Icon(Icons.cake_outlined, size: 18)),
                 ),
                 const SizedBox(height: 10),
                 TextField(
                   controller: _addressController,
-                  decoration: const InputDecoration(labelText: 'Address', prefixIcon: Icon(Icons.location_on, size: 18)),
+                  decoration: InputDecoration(labelText: isBn ? 'ঠিকানা' : 'Address', prefixIcon: const Icon(Icons.location_on, size: 18)),
                 ),
                 const SizedBox(height: 12),
                 SizedBox(

@@ -669,9 +669,10 @@ describe('Video Consultation Room (WebRTC + Jitsi Fallback & Portal Integration)
     expect(formatElapsedSeconds(80)).toBe('01:20')
     expect(formatElapsedSeconds(166)).toBe('02:46')
     expect(formatElapsedSeconds(181)).toBe('03:01')
-    expect(getNextScreenshotDelayMs(true, () => 0)).toBe(15_000)
-    expect(getNextScreenshotDelayMs(false, () => 0.5)).toBeGreaterThanOrEqual(18_000)
-    expect(getNextScreenshotDelayMs(false, () => 0.99)).toBeLessThanOrEqual(60_000)
+    expect(getNextScreenshotDelayMs(true, () => 0)).toBe(10_000)
+    expect(getNextScreenshotDelayMs(false, () => 0)).toBe(45_000)
+    expect(getNextScreenshotDelayMs(false, () => 0.5)).toBeGreaterThanOrEqual(45_000)
+    expect(getNextScreenshotDelayMs(false, () => 0.99)).toBeLessThanOrEqual(120_000)
     expect(describePresentParticipants(true, true, 'Dr. Rahim', 'Najmus')).toContain('Dr. Rahim')
 
     const purgeMock = vi.fn().mockResolvedValue(0)
@@ -858,7 +859,7 @@ describe('Video Consultation Room (WebRTC + Jitsi Fallback & Portal Integration)
     expect(denied.error?.message).toBe('JWT expired')
   })
 
-  it('captures genuine WEBRTC_VIDEO_FRAME screenshots with overlaid participant names when video streams play', async () => {
+  it('captures genuine WEBRTC_VIDEO_FRAME PiP screenshots with time-only overlay and skips when no video plays', async () => {
     const fillTextSpy = vi.fn()
     const drawImageSpy = vi.fn()
     const fakeBlob = new Blob(['jpeg-bytes'], { type: 'image/jpeg' })
@@ -897,6 +898,7 @@ describe('Video Consultation Room (WebRTC + Jitsi Fallback & Portal Integration)
     const fakeRemoteVideo = { readyState: 4, videoWidth: 1280, videoHeight: 720 } as unknown as HTMLVideoElement
     const fakeLocalVideo = { readyState: 4, videoWidth: 640, videoHeight: 480 } as unknown as HTMLVideoElement
 
+    // When both streams play, draws enlarged main + smaller PiP with time-only pill
     const shot = await captureCallScreenshotJpegBlob({
       remoteVideo: fakeRemoteVideo,
       localVideo: fakeLocalVideo,
@@ -911,12 +913,29 @@ describe('Video Consultation Room (WebRTC + Jitsi Fallback & Portal Integration)
       elapsedSeconds: 85,
     })
 
-    createElSpy.mockRestore()
     expect(shot).not.toBeNull()
     expect(shot?.captureSource).toBe('WEBRTC_VIDEO_FRAME')
     expect(drawImageSpy).toHaveBeenCalledTimes(2)
-    expect(fillTextSpy).toHaveBeenCalledWith('Dr. Rahim Ahmed (Doctor)', expect.any(Number), expect.any(Number), expect.any(Number))
-    expect(fillTextSpy).toHaveBeenCalledWith('You · Najmus Patient', expect.any(Number), expect.any(Number), expect.any(Number))
+    expect(fillTextSpy).toHaveBeenCalledTimes(1)
+    expect(fillTextSpy.mock.calls[0][0]).toMatch(/^01:25 · \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} BST · Dr\. Rahim Ahmed$/)
+
+    // When no live video element is playable, skips instead of uploading a fake text card
+    const skipped = await captureCallScreenshotJpegBlob({
+      remoteVideo: null,
+      localVideo: null,
+      engine: 'jitsi',
+      meetingRoomId: 'meetdoc-apt-9250',
+      appointmentRef: 'APT-9250',
+      doctorName: 'Dr. Rahim Ahmed',
+      patientName: 'Najmus Patient',
+      doctorPresent: true,
+      patientPresent: true,
+      capturedByRole: 'admin',
+      elapsedSeconds: 90,
+    })
+
+    createElSpy.mockRestore()
+    expect(skipped).toBeNull()
   })
 
   it('shows Enter Call for Admin on active calls and Free Reschedule / 100% Refund for Patient on delayed visits', async () => {

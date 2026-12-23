@@ -66,18 +66,41 @@ class _MedicalRecordsTabState extends State<MedicalRecordsTab> {
                 style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
               ),
               const SizedBox(height: 4),
-              const Text(
-                'Upload diagnostic lab reports or prescriptions for doctor review (Demo simulation).',
-                style: TextStyle(fontSize: 12, color: AppColors.lightTextMuted),
+              Text(
+                lang == 'bn'
+                    ? 'ডাক্তারের পর্যালোচনার জন্য ডায়াগনস্টিক ল্যাব রিপোর্ট বা প্রেসক্রিপশন আপলোড করুন।'
+                    : 'Upload diagnostic lab reports or prescriptions for doctor review (Demo simulation).',
+                style: const TextStyle(fontSize: 12, color: AppColors.lightTextMuted),
               ),
               const SizedBox(height: 16),
               DropdownButtonFormField<String>(
                 initialValue: selectedType,
-                decoration: const InputDecoration(labelText: 'Document Type'),
-                items: const [
-                  DropdownMenuItem(value: 'Lab Report', child: Text('Lab Report (Blood / Urine / Pathology)')),
-                  DropdownMenuItem(value: 'Prescription', child: Text('Outside Prescription')),
-                  DropdownMenuItem(value: 'Imaging', child: Text('Imaging (X-Ray, MRI, CT)')),
+                decoration: InputDecoration(
+                  labelText: lang == 'bn' ? 'নথির ধরন' : 'Document Type',
+                ),
+                items: [
+                  DropdownMenuItem(
+                    value: 'Lab Report',
+                    child: Text(
+                      lang == 'bn'
+                          ? 'ল্যাব রিপোর্ট (রক্ত / মূত্র / প্যাথলজি)'
+                          : 'Lab Report (Blood / Urine / Pathology)',
+                    ),
+                  ),
+                  DropdownMenuItem(
+                    value: 'Prescription',
+                    child: Text(
+                      lang == 'bn' ? 'বাইরের প্রেসক্রিপশন' : 'Outside Prescription',
+                    ),
+                  ),
+                  DropdownMenuItem(
+                    value: 'Imaging',
+                    child: Text(
+                      lang == 'bn'
+                          ? 'ইমেজিং (এক্স-রে, এমআরআই, সিটি)'
+                          : 'Imaging (X-Ray, MRI, CT)',
+                    ),
+                  ),
                 ],
                 onChanged: (val) {
                   if (val != null) setModalState(() => selectedType = val);
@@ -86,9 +109,11 @@ class _MedicalRecordsTabState extends State<MedicalRecordsTab> {
               const SizedBox(height: 12),
               TextField(
                 controller: titleController,
-                decoration: const InputDecoration(
-                  labelText: 'Document Title',
-                  hintText: 'e.g. CBC Blood Test Popular Diagnostic',
+                decoration: InputDecoration(
+                  labelText: lang == 'bn' ? 'নথির শিরোনাম' : 'Document Title',
+                  hintText: lang == 'bn'
+                      ? 'যেমন: সিবিসি রক্ত পরীক্ষা'
+                      : 'e.g. CBC Blood Test Popular Diagnostic',
                 ),
               ),
               const SizedBox(height: 18),
@@ -122,7 +147,10 @@ class _MedicalRecordsTabState extends State<MedicalRecordsTab> {
                         content: Text(
                           res.success
                               ? (lang == 'bn' ? 'নথি সুপাবেজে সংরক্ষিত হয়েছে' : 'Medical record saved to Supabase!')
-                              : (res.error ?? 'Failed to save medical record.'),
+                              : (res.error ??
+                                  (lang == 'bn'
+                                      ? 'মেডিক্যাল নথি সংরক্ষণ করা যায়নি।'
+                                      : 'Failed to save medical record.')),
                         ),
                         backgroundColor: res.success ? AppColors.success : AppColors.danger,
                       ),

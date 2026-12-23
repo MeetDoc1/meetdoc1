@@ -247,13 +247,15 @@ const PatientProfileForm = ({ currentPatient }: { currentPatient: PatientProfile
             </div>
 
             <div>
-              <label className="form-label" style={{ fontWeight: 600 }}>Blood Group:</label>
+              <label className="form-label" style={{ fontWeight: 600 }}>
+                {language === 'bn' ? 'রক্তের গ্রুপ:' : 'Blood Group:'}
+              </label>
               <select
                 className="form-input"
                 value={bloodGroup}
                 onChange={(e) => setBloodGroup(e.target.value)}
               >
-                <option value="">Select</option>
+                <option value="">{language === 'bn' ? 'নির্বাচন করুন' : 'Select'}</option>
                 <option value="A+">A+</option>
                 <option value="A-">A-</option>
                 <option value="B+">B+</option>
@@ -266,21 +268,25 @@ const PatientProfileForm = ({ currentPatient }: { currentPatient: PatientProfile
             </div>
 
             <div>
-              <label htmlFor="patient-gender-select" className="form-label" style={{ fontWeight: 600 }}>Gender:</label>
+              <label htmlFor="patient-gender-select" className="form-label" style={{ fontWeight: 600 }}>
+                {language === 'bn' ? 'লিঙ্গ:' : 'Gender:'}
+              </label>
               <select
                 id="patient-gender-select"
                 className="form-input"
                 value={gender}
                 onChange={(e) => setGender(e.target.value as 'male' | 'female' | 'other')}
               >
-                <option value="male">Male</option>
-                <option value="female">Female</option>
-                <option value="other">Other</option>
+                <option value="male">{language === 'bn' ? 'পুরুষ' : 'Male'}</option>
+                <option value="female">{language === 'bn' ? 'মহিলা' : 'Female'}</option>
+                <option value="other">{language === 'bn' ? 'অন্যান্য' : 'Other'}</option>
               </select>
             </div>
 
             <div style={{ gridColumn: '1 / -1' }}>
-              <label className="form-label" style={{ fontWeight: 600 }}>Residential Address:</label>
+              <label className="form-label" style={{ fontWeight: 600 }}>
+                {language === 'bn' ? 'বর্তমান ঠিকানা:' : 'Residential Address:'}
+              </label>
               <input
                 type="text"
                 className="form-input"

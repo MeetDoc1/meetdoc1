@@ -476,22 +476,26 @@ export const DoctorAppointments = () => {
                 }}
               >
                 <div>
-                  <label className="form-label" style={{ fontWeight: 600 }}>Delay Duration:</label>
+                  <label className="form-label" style={{ fontWeight: 600 }}>
+                    {language === 'bn' ? 'বিলম্বের সময়কাল:' : 'Delay Duration:'}
+                  </label>
                   <select
                     className="form-input"
                     value={delayMinutes}
                     onChange={(e) => setDelayMinutes(parseInt(e.target.value, 10))}
                   >
-                    <option value={15}>+15 Minutes</option>
-                    <option value={30}>+30 Minutes (1 Slot)</option>
-                    <option value={45}>+45 Minutes</option>
-                    <option value={60}>+60 Minutes (2 Slots)</option>
-                    <option value={90}>+90 Minutes</option>
+                    <option value={15}>{language === 'bn' ? '+১৫ মিনিট' : '+15 Minutes'}</option>
+                    <option value={30}>{language === 'bn' ? '+৩০ মিনিট (১ স্লট)' : '+30 Minutes (1 Slot)'}</option>
+                    <option value={45}>{language === 'bn' ? '+৪৫ মিনিট' : '+45 Minutes'}</option>
+                    <option value={60}>{language === 'bn' ? '+৬০ মিনিট (২ স্লট)' : '+60 Minutes (2 Slots)'}</option>
+                    <option value={90}>{language === 'bn' ? '+৯০ মিনিট' : '+90 Minutes'}</option>
                   </select>
                 </div>
 
                 <div>
-                  <label className="form-label" style={{ fontWeight: 600 }}>Clinical Delay Reason (Sent to Patients):</label>
+                  <label className="form-label" style={{ fontWeight: 600 }}>
+                    {language === 'bn' ? 'বিলম্বের ক্লিনিক্যাল কারণ (রোগীদের পাঠানো হবে):' : 'Clinical Delay Reason (Sent to Patients):'}
+                  </label>
                   <input
                     type="text"
                     className="form-input"

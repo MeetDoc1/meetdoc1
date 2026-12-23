@@ -44,14 +44,24 @@ String normalizeReminderTime(String? value, String fallback) {
   return isValidReminderTime(trimmed) ? trimmed : fallback;
 }
 
-String formatReminderTime12h(String hhmm) {
+String _toBanglaDigits(String input) {
+  const digits = ['০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮', '৯'];
+  return input.replaceAllMapped(
+    RegExp(r'\d'),
+    (m) => digits[int.parse(m.group(0)!)],
+  );
+}
+
+String formatReminderTime12h(String hhmm, {String language = 'en'}) {
   final match = _hhMmRegex.firstMatch(hhmm.trim());
   if (match == null) return hhmm;
   final h24 = int.parse(match.group(1)!);
   final mins = match.group(2)!;
-  final period = h24 >= 12 ? 'PM' : 'AM';
+  final isBn = language == 'bn';
+  final period = h24 >= 12 ? (isBn ? 'পিএম' : 'PM') : (isBn ? 'এএম' : 'AM');
   final h12 = h24 % 12 == 0 ? 12 : h24 % 12;
-  return '$h12:$mins $period';
+  final formatted = '$h12:$mins';
+  return '${isBn ? _toBanglaDigits(formatted) : formatted} $period';
 }
 
 /// Parses frequencies like "1+0+1", "1-0-1 (After meals)", "1+1+1", "Twice daily"
@@ -135,6 +145,7 @@ List<ScheduledMedicationAlarm> expandUpcomingMedicationAlarms({
   required String morningTime,
   required String noonTime,
   required String nightTime,
+  String language = 'en',
   DateTime? nowLocal,
   int horizonDays = 7,
 }) {
@@ -161,10 +172,11 @@ List<ScheduledMedicationAlarm> expandUpcomingMedicationAlarms({
     final effectiveEnd = endDay.isBefore(horizonEnd) ? endDay : horizonEnd;
     if (effectiveStart.isAfter(effectiveEnd)) continue;
 
+    final isBn = language == 'bn';
     final slots = <({String key, String label, String hhmm, bool enabled})>[
-      (key: 'morning', label: 'Morning', hhmm: safeMorning, enabled: r.morningDose),
-      (key: 'noon', label: 'Noon', hhmm: safeNoon, enabled: r.noonDose),
-      (key: 'night', label: 'Night', hhmm: safeNight, enabled: r.nightDose),
+      (key: 'morning', label: isBn ? 'সকাল' : 'Morning', hhmm: safeMorning, enabled: r.morningDose),
+      (key: 'noon', label: isBn ? 'দুপুর' : 'Noon', hhmm: safeNoon, enabled: r.noonDose),
+      (key: 'night', label: isBn ? 'রাত' : 'Night', hhmm: safeNight, enabled: r.nightDose),
     ];
 
     for (var day = effectiveStart;
@@ -185,14 +197,20 @@ List<ScheduledMedicationAlarm> expandUpcomingMedicationAlarms({
         final dosageSuffix = r.dosage.trim().isNotEmpty ? ' (${r.dosage.trim()})' : '';
         final note = r.instructions.trim().isNotEmpty
             ? r.instructions.trim()
-            : 'Follow your doctor\'s prescription.';
+            : (isBn
+                ? 'চিকিৎসকের নির্দেশনা অনুসরণ করুন।'
+                : 'Follow your doctor\'s prescription.');
+        final timeStr = formatReminderTime12h(slot.hhmm, language: language);
         alarms.add(
           ScheduledMedicationAlarm(
             id: _stableAlarmId(r.id, dateIso, slot.key),
             triggerAtMillis: trigger.millisecondsSinceEpoch,
-            title: '${slot.label} Pill Reminder: ${r.medicineName}',
-            body:
-                'Time (${formatReminderTime12h(slot.hhmm)}) to take ${r.medicineName}$dosageSuffix. $note',
+            title: isBn
+                ? '${slot.label} ওষুধের রিমাইন্ডার: ${r.medicineName}'
+                : '${slot.label} Pill Reminder: ${r.medicineName}',
+            body: isBn
+                ? '${r.medicineName}$dosageSuffix সেবনের সময় ($timeStr)। $note'
+                : 'Time ($timeStr) to take ${r.medicineName}$dosageSuffix. $note',
           ),
         );
       }
