@@ -58,6 +58,7 @@ interface WorkspaceProps {
   heartbeatConsultationCall?: ReturnType<typeof useApp>['heartbeatConsultationCall']
   leaveConsultationCall?: ReturnType<typeof useApp>['leaveConsultationCall']
   uploadCallScreenshot?: ReturnType<typeof useApp>['uploadCallScreenshot']
+  uploadCallAudioRecording?: ReturnType<typeof useApp>['uploadCallAudioRecording']
   getMedicalRecordDownloadUrl: ReturnType<typeof useApp>['getMedicalRecordDownloadUrl']
 }
 
@@ -77,6 +78,7 @@ const DoctorConsultationWorkspace = ({
   heartbeatConsultationCall,
   leaveConsultationCall,
   uploadCallScreenshot,
+  uploadCallAudioRecording,
   getMedicalRecordDownloadUrl,
 }: WorkspaceProps) => {
   const canEnterVideo = canDoctorConsultNow(activeApt)
@@ -452,6 +454,24 @@ const DoctorConsultationWorkspace = ({
                     }
                   : undefined
               }
+              onSaveAudioRecording={
+                uploadCallAudioRecording
+                  ? async (payload) =>
+                      uploadCallAudioRecording({
+                        appointmentId: activeApt.id,
+                        meetingRoomId: activeApt.meetingRoomId,
+                        appointmentCustomId: activeApt.customId,
+                        doctorName,
+                        patientName: activeApt.patientName,
+                        recordedByRole: 'doctor',
+                        durationSeconds: payload.durationSeconds,
+                        sizeBytes: payload.sizeBytes,
+                        bitrateBps: payload.bitrateBps,
+                        mimeType: payload.mimeType,
+                        blob: payload.blob,
+                      })
+                  : undefined
+              }
               onHeartbeatCall={
                 heartbeatConsultationCall
                   ? () => void heartbeatConsultationCall(activeApt.id, 'doctor')
@@ -812,6 +832,7 @@ export const DoctorConsultation = () => {
     heartbeatConsultationCall,
     leaveConsultationCall,
     uploadCallScreenshot,
+    uploadCallAudioRecording,
     getMedicalRecordDownloadUrl,
     medicalRecords,
     patients = [],
@@ -890,6 +911,7 @@ export const DoctorConsultation = () => {
       heartbeatConsultationCall={heartbeatConsultationCall}
       leaveConsultationCall={leaveConsultationCall}
       uploadCallScreenshot={uploadCallScreenshot}
+      uploadCallAudioRecording={uploadCallAudioRecording}
       getMedicalRecordDownloadUrl={getMedicalRecordDownloadUrl}
     />
   )
