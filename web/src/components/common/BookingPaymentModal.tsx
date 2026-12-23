@@ -12,6 +12,7 @@ import { BkashBirdMark, BkashLogo } from './BkashLogo'
 import type { Doctor } from '../../types/doctor'
 import { useLanguage } from '../../context/useLanguage'
 import { useApp } from '../../context/AppContext'
+import { formatDisplayId } from '../../utils/displayId'
 import {
   fetchBkashStatus,
   isPaymentGatewayConfigured,
@@ -118,7 +119,7 @@ export const BookingPaymentModal: React.FC<BookingPaymentModalProps> = ({
     })
 
     if (res.success && (res.customId || res.appointmentId)) {
-      const refLabel = res.customId || res.appointmentId || ''
+      const refLabel = formatDisplayId(res.customId, res.appointmentId, 'Confirmed Booking')
       setBookedRef(refLabel)
 
       if (shouldTryBkashPopup && res.appointmentId) {
@@ -624,7 +625,11 @@ export const BookingPaymentModal: React.FC<BookingPaymentModalProps> = ({
           onCheckStatus={refreshAllData}
           onClose={() => {
             const wasSuccess = popupSession.phase === 'success'
-            const settledRef = popupSession.customId || bookedRef || popupSession.appointmentId
+            const settledRef = formatDisplayId(
+              popupSession.customId || bookedRef,
+              popupSession.appointmentId,
+              'Confirmed Booking'
+            )
             dismissPopupSession()
             if (wasSuccess && settledRef) {
               onSuccess(settledRef, 'Payment verified with bKash.')

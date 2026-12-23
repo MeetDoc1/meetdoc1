@@ -1,16 +1,61 @@
 import 'dart:async';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import '../../models/models.dart';
+import 'package:flutter/services.dart';
+import 'package:jitsi_meet_flutter_sdk/jitsi_meet_flutter_sdk.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import '../../core/supabase/supabase_config.dart';
 import '../../core/theme/app_theme.dart';
+import '../../models/models.dart';
+
+/// Normalizes [meetingRoomId] identically to the web portal's
+/// `normalizeJitsiRoomName` so doctor (web) and patient (mobile) enter the exact
+/// same Jitsi room.
+String normalizeJitsiRoomName(String meetingRoomId) {
+  final cleaned = meetingRoomId.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '');
+  final safe = cleaned.isEmpty ? 'consultation' : cleaned;
+  return safe.startsWith('meetdoc-') ? safe : 'meetdoc-$safe';
+}
+
+/// Builds the full Jitsi Meet room URL for external browser fallback or display.
+Uri buildJitsiMeetingUri(
+  String meetingRoomId, {
+  String? displayName,
+  String? serverUrl,
+}) {
+  final rawBase = (serverUrl ?? SupabaseConfig.jitsiServerUrl).trim();
+  final base = rawBase.isEmpty
+      ? 'https://meet.ffmuc.net'
+      : (rawBase.startsWith('http://') || rawBase.startsWith('https://'))
+          ? rawBase.replaceAll(RegExp(r'/+$'), '')
+          : 'https://${rawBase.replaceAll(RegExp(r'/+$'), '')}';
+  final room = Uri.encodeComponent(normalizeJitsiRoomName(meetingRoomId));
+  final name = Uri.encodeComponent(
+    (displayName ?? '').trim().isNotEmpty ? displayName!.trim() : 'MeetDoc User',
+  );
+  return Uri.parse(
+    '$base/$room#config.prejoinPageEnabled=false&config.disableDeepLinking=true&userInfo.displayName="$name"',
+  );
+}
+
+enum _JitsiCallStatus { idle, connecting, live, ended, error }
 
 class ConsultationRoomView extends StatefulWidget {
   final Appointment appointment;
   final String role; // 'patient' | 'doctor'
+  final String? localDisplayName;
+  final String? localEmail;
+  final bool autoJoin;
 
   const ConsultationRoomView({
     super.key,
     required this.appointment,
     required this.role,
+    this.localDisplayName,
+    this.localEmail,
+    this.autoJoin = true,
   });
 
   @override
@@ -18,23 +63,196 @@ class ConsultationRoomView extends StatefulWidget {
 }
 
 class _ConsultationRoomViewState extends State<ConsultationRoomView> {
+  final _jitsiMeetPlugin = JitsiMeet();
+
   bool _isMuted = false;
   bool _isVideoOff = false;
   int _callSeconds = 0;
   Timer? _timer;
+  _JitsiCallStatus _status = _JitsiCallStatus.idle;
+  String? _statusDetail;
+  bool _joiningInFlight = false;
+
+  String get _roomSlug =>
+      normalizeJitsiRoomName(widget.appointment.meetingRoomId);
+
+  String get _serverUrl {
+    final raw = SupabaseConfig.jitsiServerUrl.trim();
+    if (raw.isEmpty) return 'https://meet.ffmuc.net';
+    if (raw.startsWith('http://') || raw.startsWith('https://')) {
+      return raw.replaceAll(RegExp(r'/+$'), '');
+    }
+    return 'https://${raw.replaceAll(RegExp(r'/+$'), '')}';
+  }
+
+  String get _localName {
+    final custom = widget.localDisplayName?.trim();
+    if (custom != null && custom.isNotEmpty) return custom;
+    return widget.role == 'doctor'
+        ? widget.appointment.doctorName
+        : widget.appointment.patientName;
+  }
 
   @override
   void initState() {
     super.initState();
-    _timer = Timer.periodic(const Duration(seconds: 1), (t) {
-      if (mounted) setState(() => _callSeconds++);
-    });
+    if (widget.autoJoin) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          _joinJitsiCall();
+        }
+      });
+    }
   }
 
   @override
   void dispose() {
     _timer?.cancel();
     super.dispose();
+  }
+
+  void _startTimer() {
+    _timer?.cancel();
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) {
+        setState(() => _callSeconds++);
+      }
+    });
+  }
+
+  void _stopTimer() {
+    _timer?.cancel();
+    _timer = null;
+  }
+
+  Future<void> _joinJitsiCall() async {
+    if (_joiningInFlight) return;
+    final supportedMobile = !kIsWeb &&
+        (defaultTargetPlatform == TargetPlatform.android ||
+            defaultTargetPlatform == TargetPlatform.iOS);
+    if (!supportedMobile) {
+      await _openInExternalBrowser();
+      return;
+    }
+
+    setState(() {
+      _joiningInFlight = true;
+      _status = _JitsiCallStatus.connecting;
+      _statusDetail = 'Joining Jitsi room $_roomSlug...';
+    });
+
+    try {
+      final options = JitsiMeetConferenceOptions(
+        serverURL: _serverUrl,
+        room: _roomSlug,
+        configOverrides: {
+          'startWithAudioMuted': _isMuted,
+          'startWithVideoMuted': _isVideoOff,
+          'prejoinPageEnabled': false,
+          'disableDeepLinking': true,
+          'subject':
+              'MeetDoc Consultation • ${widget.appointment.customId ?? widget.appointment.id}',
+        },
+        featureFlags: {
+          FeatureFlags.preJoinPageEnabled: false,
+          FeatureFlags.unsafeRoomWarningEnabled: false,
+          FeatureFlags.welcomePageEnabled: false,
+          FeatureFlags.inviteEnabled: false,
+          FeatureFlags.addPeopleEnabled: false,
+          FeatureFlags.pipEnabled: true,
+        },
+        userInfo: JitsiMeetUserInfo(
+          displayName: _localName,
+          email: widget.localEmail,
+        ),
+      );
+
+      final listener = JitsiMeetEventListener(
+        conferenceWillJoin: (url) {
+          if (!mounted) return;
+          setState(() {
+            _status = _JitsiCallStatus.connecting;
+            _statusDetail = 'Connecting audio & video...';
+          });
+        },
+        conferenceJoined: (url) {
+          if (!mounted) return;
+          _startTimer();
+          setState(() {
+            _status = _JitsiCallStatus.live;
+            _statusDetail = 'Connected in Jitsi Meet';
+          });
+        },
+        conferenceTerminated: (url, error) {
+          _stopTimer();
+          if (!mounted) return;
+          setState(() {
+            _joiningInFlight = false;
+            _status = error != null
+                ? _JitsiCallStatus.error
+                : _JitsiCallStatus.ended;
+            _statusDetail = error != null
+                ? 'Call ended with error: $error'
+                : 'Consultation call ended.';
+          });
+        },
+        readyToClose: () {
+          _stopTimer();
+          if (!mounted) return;
+          setState(() {
+            _joiningInFlight = false;
+            if (_status != _JitsiCallStatus.error) {
+              _status = _JitsiCallStatus.ended;
+            }
+          });
+        },
+      );
+
+      await _jitsiMeetPlugin.join(options, listener);
+    } on MissingPluginException {
+      if (!mounted) return;
+      setState(() {
+        _joiningInFlight = false;
+        _status = _JitsiCallStatus.error;
+        _statusDetail =
+            'Native Jitsi SDK is not available in this test/runtime. Use "Open in Browser" below or run on Android/iOS.';
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _joiningInFlight = false;
+        _status = _JitsiCallStatus.error;
+        _statusDetail = 'Could not launch Jitsi Meet: $e';
+      });
+    }
+  }
+
+  Future<void> _openInExternalBrowser() async {
+    final uri = buildJitsiMeetingUri(
+      widget.appointment.meetingRoomId,
+      displayName: _localName,
+      serverUrl: _serverUrl,
+    );
+    try {
+      final launched = await launchUrl(
+        uri,
+        mode: LaunchMode.externalApplication,
+      );
+      if (!launched && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Could not open browser for Jitsi call.'),
+            backgroundColor: AppColors.danger,
+          ),
+        );
+      }
+    } on MissingPluginException {
+      if (!mounted) return;
+      setState(() {
+        _status = _JitsiCallStatus.error;
+        _statusDetail = 'Browser launcher unavailable in this runtime.';
+      });
+    }
   }
 
   String _formatTimer() {
@@ -46,189 +264,303 @@ class _ConsultationRoomViewState extends State<ConsultationRoomView> {
   @override
   Widget build(BuildContext context) {
     final isPatient = widget.role == 'patient';
-    final otherName = isPatient ? widget.appointment.doctorName : widget.appointment.patientName;
-    final otherTitle = isPatient ? widget.appointment.doctorSpecialty : 'Patient (Anisur Rahman)';
+    final otherName = isPatient
+        ? widget.appointment.doctorName
+        : widget.appointment.patientName;
+    final otherTitle = isPatient
+        ? widget.appointment.doctorSpecialty
+        : 'Patient • ${widget.appointment.patientPhone}';
+
+    final statusColor = switch (_status) {
+      _JitsiCallStatus.live => Colors.greenAccent,
+      _JitsiCallStatus.connecting => Colors.amberAccent,
+      _JitsiCallStatus.error => Colors.redAccent,
+      _JitsiCallStatus.ended => Colors.white70,
+      _JitsiCallStatus.idle => Colors.cyanAccent,
+    };
+
+    final statusLabel = switch (_status) {
+      _JitsiCallStatus.live => 'Live Jitsi • ${_formatTimer()}',
+      _JitsiCallStatus.connecting => 'Connecting Jitsi...',
+      _JitsiCallStatus.error => 'Connection Notice',
+      _JitsiCallStatus.ended =>
+        'Call Ended${_callSeconds > 0 ? ' (${_formatTimer()})' : ''}',
+      _JitsiCallStatus.idle => 'Ready to Join Jitsi',
+    };
 
     return Scaffold(
       backgroundColor: const Color(0xFF0F172A),
       body: SafeArea(
-        child: Stack(
+        child: Column(
           children: [
-            // Remote Video Surface
-            Center(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Container(
-                    width: 120,
-                    height: 120,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      gradient: AppColors.brandGradient,
-                      boxShadow: [
-                        BoxShadow(
-                          color: AppColors.primary.withValues(alpha: 0.4),
-                          blurRadius: 30,
-                          spreadRadius: 10,
-                        ),
-                      ],
-                    ),
-                    child: Center(
-                      child: Text(
-                        otherName.isNotEmpty ? otherName[0] : 'U',
-                        style: const TextStyle(fontSize: 48, color: Colors.white, fontWeight: FontWeight.bold),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 20),
-                  Text(
-                    otherName,
-                    style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    otherTitle,
-                    style: const TextStyle(color: AppColors.accentLight, fontSize: 13),
-                  ),
-                  const SizedBox(height: 16),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-                    decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.1),
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Container(
-                          width: 8,
-                          height: 8,
-                          decoration: const BoxDecoration(
-                            color: Colors.greenAccent,
-                            shape: BoxShape.circle,
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          'Live HD • ${_formatTimer()}',
-                          style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.bold),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-
             // Top Status Bar
-            Positioned(
-              top: 16,
-              left: 16,
-              right: 16,
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                    decoration: BoxDecoration(
-                      color: Colors.black.withValues(alpha: 0.5),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Row(
-                      children: [
-                        const Icon(Icons.lock_rounded, size: 14, color: Colors.greenAccent),
-                        const SizedBox(width: 6),
-                        Text(
-                          'E2EE • ${widget.appointment.meetingRoomId}',
-                          style: const TextStyle(color: Colors.white70, fontSize: 11),
-                        ),
-                      ],
+                  Expanded(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.45),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.lock_rounded,
+                            size: 14,
+                            color: Colors.greenAccent,
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              'Jitsi E2EE • $_roomSlug',
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: Colors.white70,
+                                fontSize: 11,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
+                  const SizedBox(width: 8),
                   IconButton(
-                    icon: const Icon(Icons.fullscreen, color: Colors.white),
-                    onPressed: () {},
+                    icon: const Icon(Icons.close_rounded, color: Colors.white),
+                    tooltip: 'Leave Room',
+                    onPressed: () => Navigator.pop(context),
                   ),
                 ],
               ),
             ),
 
-            // Local PiP Window (Bottom Right)
-            Positioned(
-              bottom: 120,
-              right: 20,
-              child: Container(
-                width: 100,
-                height: 140,
-                decoration: BoxDecoration(
-                  color: const Color(0xFF1E293B),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: Colors.white.withValues(alpha: 0.3), width: 1.5),
-                  boxShadow: const [
-                    BoxShadow(color: Colors.black45, blurRadius: 10, offset: Offset(0, 4)),
-                  ],
-                ),
-                child: Center(
-                  child: _isVideoOff
-                      ? const Icon(Icons.videocam_off, color: Colors.white54, size: 30)
-                      : Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: const [
-                            Icon(Icons.person, color: Colors.white70, size: 32),
-                            SizedBox(height: 4),
-                            Text('You (Self)', style: TextStyle(color: Colors.white70, fontSize: 10)),
+            // Center Lobby / Call Status Card
+            Expanded(
+              child: Center(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.symmetric(horizontal: 24),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Container(
+                        width: 110,
+                        height: 110,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          gradient: AppColors.brandGradient,
+                          boxShadow: [
+                            BoxShadow(
+                              color: AppColors.primary.withValues(alpha: 0.4),
+                              blurRadius: 28,
+                              spreadRadius: 8,
+                            ),
                           ],
                         ),
+                        child: Center(
+                          child: Text(
+                            otherName.isNotEmpty ? otherName[0] : 'M',
+                            style: const TextStyle(
+                              fontSize: 44,
+                              color: Colors.white,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 18),
+                      Text(
+                        otherName,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 20,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        otherTitle,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          color: AppColors.accentLight,
+                          fontSize: 13,
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 7,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.1),
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              width: 8,
+                              height: 8,
+                              decoration: BoxDecoration(
+                                color: statusColor,
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Text(
+                              statusLabel,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 13,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (_statusDetail != null) ...[
+                        const SizedBox(height: 12),
+                        Text(
+                          _statusDetail!,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: _status == _JitsiCallStatus.error
+                                ? Colors.amberAccent
+                                : Colors.white70,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 22),
+                      SizedBox(
+                        width: double.infinity,
+                        child: FilledButton.icon(
+                          icon: Icon(
+                            _status == _JitsiCallStatus.connecting
+                                ? Icons.sync_rounded
+                                : Icons.videocam_rounded,
+                          ),
+                          label: Text(
+                            _status == _JitsiCallStatus.connecting
+                                ? 'Opening Jitsi Meet...'
+                                : _status == _JitsiCallStatus.ended
+                                    ? 'Rejoin Jitsi Video Call'
+                                    : 'Join Jitsi Video Call',
+                            style: const TextStyle(fontWeight: FontWeight.bold),
+                          ),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: AppColors.primary,
+                            padding: const EdgeInsets.symmetric(vertical: 14),
+                          ),
+                          onPressed: _joiningInFlight ? null : _joinJitsiCall,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      SizedBox(
+                        width: double.infinity,
+                        child: OutlinedButton.icon(
+                          icon: const Icon(
+                            Icons.open_in_new_rounded,
+                            size: 16,
+                            color: Colors.white70,
+                          ),
+                          label: const Text(
+                            'Open Call in Browser',
+                            style: TextStyle(color: Colors.white70),
+                          ),
+                          style: OutlinedButton.styleFrom(
+                            side: BorderSide(
+                              color: Colors.white.withValues(alpha: 0.25),
+                            ),
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                          ),
+                          onPressed: _openInExternalBrowser,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      Text(
+                        'Server: $_serverUrl',
+                        style: const TextStyle(
+                          color: Colors.white38,
+                          fontSize: 11,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
 
-            // Bottom In-Call Control Bar
-            Positioned(
-              bottom: 30,
-              left: 20,
-              right: 20,
+            // Bottom Pre-Join / Control Bar
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
               child: Container(
-                padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 20),
+                padding: const EdgeInsets.symmetric(
+                  vertical: 10,
+                  horizontal: 20,
+                ),
                 decoration: BoxDecoration(
                   color: const Color(0xFF1E293B).withValues(alpha: 0.95),
                   borderRadius: BorderRadius.circular(30),
                   boxShadow: const [
-                    BoxShadow(color: Colors.black54, blurRadius: 15, offset: Offset(0, 5)),
+                    BoxShadow(
+                      color: Colors.black54,
+                      blurRadius: 15,
+                      offset: Offset(0, 5),
+                    ),
                   ],
                 ),
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                   children: [
-                    // Mic toggle
                     IconButton(
                       icon: Icon(_isMuted ? Icons.mic_off : Icons.mic),
                       color: _isMuted ? Colors.redAccent : Colors.white,
+                      tooltip: _isMuted ? 'Start unmuted' : 'Start muted',
                       style: IconButton.styleFrom(
-                        backgroundColor: _isMuted ? Colors.red.withValues(alpha: 0.2) : Colors.white12,
+                        backgroundColor: _isMuted
+                            ? Colors.red.withValues(alpha: 0.2)
+                            : Colors.white12,
                       ),
                       onPressed: () => setState(() => _isMuted = !_isMuted),
                     ),
-
-                    // Camera toggle
                     IconButton(
-                      icon: Icon(_isVideoOff ? Icons.videocam_off : Icons.videocam),
-                      color: _isVideoOff ? Colors.redAccent : Colors.white,
-                      style: IconButton.styleFrom(
-                        backgroundColor: _isVideoOff ? Colors.red.withValues(alpha: 0.2) : Colors.white12,
+                      icon: Icon(
+                        _isVideoOff ? Icons.videocam_off : Icons.videocam,
                       ),
-                      onPressed: () => setState(() => _isVideoOff = !_isVideoOff),
+                      color: _isVideoOff ? Colors.redAccent : Colors.white,
+                      tooltip: _isVideoOff ? 'Camera off' : 'Camera on',
+                      style: IconButton.styleFrom(
+                        backgroundColor: _isVideoOff
+                            ? Colors.red.withValues(alpha: 0.2)
+                            : Colors.white12,
+                      ),
+                      onPressed: () =>
+                          setState(() => _isVideoOff = !_isVideoOff),
                     ),
-
-                    // Leave Call button
                     IconButton(
                       icon: const Icon(Icons.call_end, color: Colors.white),
+                      tooltip: 'Close Room',
                       style: IconButton.styleFrom(
                         backgroundColor: Colors.red,
                         padding: const EdgeInsets.all(14),
                       ),
-                      onPressed: () {
-                        Navigator.pop(context);
+                      onPressed: () async {
+                        final navigator = Navigator.of(context);
+                        try {
+                          await _jitsiMeetPlugin.hangUp();
+                        } catch (_) {
+                          // Ignore if not currently in native call
+                        }
+                        if (mounted) navigator.pop();
                       },
                     ),
                   ],
@@ -241,4 +573,3 @@ class _ConsultationRoomViewState extends State<ConsultationRoomView> {
     );
   }
 }
-

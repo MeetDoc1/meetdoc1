@@ -193,21 +193,16 @@ export function buildDoctorDecisionEmail({
   return { subject, text, html }
 }
 
-export async function sendDoctorDecisionEmail(env, payload, fetchImpl = globalThis.fetch) {
+export async function sendTransactionalEmail(
+  env,
+  { to, recipientName = 'User', subject, html, text },
+  fetchImpl = globalThis.fetch
+) {
   const emailCfg = getEmailConfig(env)
-  const recipient = String(payload?.to || '').trim()
+  const recipient = String(to || '').trim()
   if (!recipient || !recipient.includes('@')) {
     return { sent: false, configured: emailCfg.configured, reason: 'Valid recipient email is required.' }
   }
-
-  const content = buildDoctorDecisionEmail({
-    doctorName: payload.doctorName,
-    decision: payload.decision,
-    message: payload.message,
-    consultationFee: payload.consultationFee,
-    bmdcRegNumber: payload.bmdcRegNumber,
-    appUrl: emailCfg.publicAppUrl,
-  })
 
   if (!emailCfg.configured) {
     return {
@@ -228,9 +223,9 @@ export async function sendDoctorDecisionEmail(env, payload, fetchImpl = globalTh
       body: JSON.stringify({
         from: emailCfg.fromEmail,
         to: [recipient],
-        subject: content.subject,
-        html: content.html,
-        text: content.text,
+        subject,
+        html,
+        text,
       }),
     })
     const body = await res.json().catch(() => ({}))
@@ -253,10 +248,10 @@ export async function sendDoctorDecisionEmail(env, payload, fetchImpl = globalTh
     },
     body: JSON.stringify({
       sender: { name: senderName, email: senderEmail },
-      to: [{ email: recipient, name: payload.doctorName || 'Doctor' }],
-      subject: content.subject,
-      htmlContent: content.html,
-      textContent: content.text,
+      to: [{ email: recipient, name: recipientName }],
+      subject,
+      htmlContent: html,
+      textContent: text,
     }),
   })
   const body = await res.json().catch(() => ({}))
@@ -264,4 +259,28 @@ export async function sendDoctorDecisionEmail(env, payload, fetchImpl = globalTh
     throw new Error(body.message || `Brevo email API failed (HTTP ${res.status})`)
   }
   return { sent: true, configured: true, provider: 'brevo', messageId: body.messageId || null }
+}
+
+export async function sendDoctorDecisionEmail(env, payload, fetchImpl = globalThis.fetch) {
+  const emailCfg = getEmailConfig(env)
+  const content = buildDoctorDecisionEmail({
+    doctorName: payload.doctorName,
+    decision: payload.decision,
+    message: payload.message,
+    consultationFee: payload.consultationFee,
+    bmdcRegNumber: payload.bmdcRegNumber,
+    appUrl: emailCfg.publicAppUrl,
+  })
+
+  return sendTransactionalEmail(
+    env,
+    {
+      to: payload?.to,
+      recipientName: payload?.doctorName || 'Doctor',
+      subject: content.subject,
+      html: content.html,
+      text: content.text,
+    },
+    fetchImpl
+  )
 }

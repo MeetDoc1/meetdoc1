@@ -5,27 +5,39 @@ This bridges Cura AI diagnostic/triage results with MeetDoc's directory and book
 
 from typing import Dict, Optional
 
-# Standard MeetDoc clinical specialties
+# Canonical MeetDoc clinical specialties (20 departments)
 SPECIALTIES = {
-    "CARDIOLOGY": "Cardiology & Heart Health",
-    "DERMATOLOGY": "Dermatology & Skin Care",
+    "CARDIOLOGY": "Cardiology",
+    "DERMATOLOGY": "Dermatology",
+    "UROLOGY": "Urology",
     "NEUROLOGY": "Neurology",
-    "MENTAL_HEALTH": "Mental Health & Therapy",
-    "PEDIATRICS": "Pediatrics (Child Health)",
-    "WOMENS_HEALTH": "Women's Health & OB-GYN",
-    "URGENT_CARE": "Urgent Care & Infections",
-    "FAMILY_MEDICINE": "Family Medicine & Primary Care",
+    "ORTHOPEDICS": "Orthopedics",
+    "GYNECOLOGY_OBSTETRICS": "Gynecology & Obstetrics",
+    "PEDIATRICS": "Pediatrics",
+    "OPHTHALMOLOGY": "Ophthalmology",
+    "ENT": "ENT (Otolaryngology)",
+    "GASTROENTEROLOGY": "Gastroenterology",
+    "ENDOCRINOLOGY": "Endocrinology",
+    "NEPHROLOGY": "Nephrology",
+    "PULMONOLOGY": "Pulmonology",
+    "PSYCHIATRY": "Psychiatry",
+    "ONCOLOGY": "Oncology",
+    "DENTISTRY": "Dentistry",
+    "GENERAL_MEDICINE": "General Medicine",
+    "GENERAL_SURGERY": "General Surgery",
+    "RHEUMATOLOGY": "Rheumatology",
+    "RADIOLOGY": "Radiology",
 }
 
 # Complete mapping of all 124 documents in Cura AI knowledge base
 DISEASE_TO_SPECIALTY: Dict[str, str] = {
-    # Cardiology & Heart Health
+    # Cardiology
     "Abdominal Aortic Aneurysm": SPECIALTIES["CARDIOLOGY"],
     "Arrhythmia": SPECIALTIES["CARDIOLOGY"],
     "Heart Attack": SPECIALTIES["CARDIOLOGY"],
     "Hypertension": SPECIALTIES["CARDIOLOGY"],
 
-    # Dermatology & Skin Care
+    # Dermatology
     "Acne": SPECIALTIES["DERMATOLOGY"],
     "Actinic Keratosis": SPECIALTIES["DERMATOLOGY"],
     "Athlete's Foot": SPECIALTIES["DERMATOLOGY"],
@@ -37,7 +49,7 @@ DISEASE_TO_SPECIALTY: Dict[str, str] = {
     "Ringworm (Tinea)": SPECIALTIES["DERMATOLOGY"],
     "Scabies": SPECIALTIES["DERMATOLOGY"],
     "Shingles": SPECIALTIES["DERMATOLOGY"],
-    "Skin Cancer": SPECIALTIES["DERMATOLOGY"],
+    "Skin Cancer": SPECIALTIES["ONCOLOGY"],
     "Sunburn": SPECIALTIES["DERMATOLOGY"],
 
     # Neurology
@@ -51,111 +63,129 @@ DISEASE_TO_SPECIALTY: Dict[str, str] = {
     "Seizure": SPECIALTIES["NEUROLOGY"],
     "Stroke": SPECIALTIES["NEUROLOGY"],
     "Tourette Syndrome": SPECIALTIES["NEUROLOGY"],
+    "Meningitis": SPECIALTIES["NEUROLOGY"],
 
-    # Mental Health & Therapy
-    "ADHD": SPECIALTIES["MENTAL_HEALTH"],
-    "Bipolar Disorder": SPECIALTIES["MENTAL_HEALTH"],
-    "Depression": SPECIALTIES["MENTAL_HEALTH"],
-    "Dyslexia": SPECIALTIES["MENTAL_HEALTH"],
-    "Insomnia": SPECIALTIES["MENTAL_HEALTH"],
-    "Obsessive Compulsive Disorder (OCD)": SPECIALTIES["MENTAL_HEALTH"],
-    "Panic Attack": SPECIALTIES["MENTAL_HEALTH"],
-    "Post-Traumatic Stress Disorder (PTSD)": SPECIALTIES["MENTAL_HEALTH"],
-    "Schizophrenia": SPECIALTIES["MENTAL_HEALTH"],
+    # Psychiatry
+    "ADHD": SPECIALTIES["PSYCHIATRY"],
+    "Bipolar Disorder": SPECIALTIES["PSYCHIATRY"],
+    "Depression": SPECIALTIES["PSYCHIATRY"],
+    "Dyslexia": SPECIALTIES["PSYCHIATRY"],
+    "Insomnia": SPECIALTIES["PSYCHIATRY"],
+    "Obsessive Compulsive Disorder (OCD)": SPECIALTIES["PSYCHIATRY"],
+    "Panic Attack": SPECIALTIES["PSYCHIATRY"],
+    "Post-Traumatic Stress Disorder (PTSD)": SPECIALTIES["PSYCHIATRY"],
+    "Schizophrenia": SPECIALTIES["PSYCHIATRY"],
 
-    # Pediatrics (Child Health)
+    # Pediatrics
     "Measeles": SPECIALTIES["PEDIATRICS"],
     "Pertussis (Whooping Cough)": SPECIALTIES["PEDIATRICS"],
     "Rickets": SPECIALTIES["PEDIATRICS"],
     "Rubella": SPECIALTIES["PEDIATRICS"],
     "Respiratory syncytial virus (RSV)": SPECIALTIES["PEDIATRICS"],
 
-    # Women's Health & OB-GYN
-    "Adenomyosis": SPECIALTIES["WOMENS_HEALTH"],
-    "Breast Cancer": SPECIALTIES["WOMENS_HEALTH"],
-    "Cervical Cancer": SPECIALTIES["WOMENS_HEALTH"],
-    "Trichomoniasis": SPECIALTIES["WOMENS_HEALTH"],
+    # Gynecology & Obstetrics
+    "Adenomyosis": SPECIALTIES["GYNECOLOGY_OBSTETRICS"],
+    "Trichomoniasis": SPECIALTIES["GYNECOLOGY_OBSTETRICS"],
 
-    # Urgent Care & Infectious Diseases
-    "Appendiciitis": SPECIALTIES["URGENT_CARE"],
-    "Avian Influenza (Bird Flu)": SPECIALTIES["URGENT_CARE"],
-    "Chikungunya": SPECIALTIES["URGENT_CARE"],
-    "Cholera": SPECIALTIES["URGENT_CARE"],
-    "Covid-19": SPECIALTIES["URGENT_CARE"],
-    "Cysticercosis": SPECIALTIES["URGENT_CARE"],
-    "Dengue": SPECIALTIES["URGENT_CARE"],
-    "Ebola": SPECIALTIES["URGENT_CARE"],
-    "Food Poisoning": SPECIALTIES["URGENT_CARE"],
-    "Frostbite": SPECIALTIES["URGENT_CARE"],
-    "Hepatitis": SPECIALTIES["URGENT_CARE"],
-    "HIV and AIDS": SPECIALTIES["URGENT_CARE"],
-    "Hypothermia": SPECIALTIES["URGENT_CARE"],
-    "Influenza (Flu)": SPECIALTIES["URGENT_CARE"],
-    "Lyme Disease": SPECIALTIES["URGENT_CARE"],
-    "Malaria": SPECIALTIES["URGENT_CARE"],
-    "Meningitis": SPECIALTIES["URGENT_CARE"],
-    "Mpox": SPECIALTIES["URGENT_CARE"],
-    "Nipah Virus": SPECIALTIES["URGENT_CARE"],
-    "Oropouche Virus": SPECIALTIES["URGENT_CARE"],
-    "Pneumonia": SPECIALTIES["URGENT_CARE"],
-    "Polio": SPECIALTIES["URGENT_CARE"],
-    "Rabies": SPECIALTIES["URGENT_CARE"],
-    "Salmonella": SPECIALTIES["URGENT_CARE"],
-    "Sepsis": SPECIALTIES["URGENT_CARE"],
-    "Sexually Transmitted Infection (STI)": SPECIALTIES["URGENT_CARE"],
-    "Syphilis": SPECIALTIES["URGENT_CARE"],
-    "Taeniasis": SPECIALTIES["URGENT_CARE"],
-    "Tapeworm Infection": SPECIALTIES["URGENT_CARE"],
-    "Tetanus": SPECIALTIES["URGENT_CARE"],
-    "Tuberculosis": SPECIALTIES["URGENT_CARE"],
-    "Typhoid Fever": SPECIALTIES["URGENT_CARE"],
-    "Yellow Fever": SPECIALTIES["URGENT_CARE"],
-    "Zika Virus": SPECIALTIES["URGENT_CARE"],
+    # Oncology
+    "Breast Cancer": SPECIALTIES["ONCOLOGY"],
+    "Cervical Cancer": SPECIALTIES["ONCOLOGY"],
+    "Colon and Rectum Cancer": SPECIALTIES["ONCOLOGY"],
+    "Kidney Cancer": SPECIALTIES["ONCOLOGY"],
+    "Leukemia": SPECIALTIES["ONCOLOGY"],
+    "Liver Cancer": SPECIALTIES["ONCOLOGY"],
+    "Lung Cancer": SPECIALTIES["ONCOLOGY"],
+    "Prostate Cancer": SPECIALTIES["ONCOLOGY"],
+    "Stomach Cancer": SPECIALTIES["ONCOLOGY"],
+    "Thyroid Cancer": SPECIALTIES["ONCOLOGY"],
 
-    # Family Medicine & Primary Care / Internal Medicine
-    "Acid Reflux": SPECIALTIES["FAMILY_MEDICINE"],
-    "Allergic Rhinitis (Hay Fever)": SPECIALTIES["FAMILY_MEDICINE"],
-    "Altitude Sickness": SPECIALTIES["FAMILY_MEDICINE"],
-    "Anaemia": SPECIALTIES["FAMILY_MEDICINE"],
-    "Ankylosing Spondylitis": SPECIALTIES["FAMILY_MEDICINE"],
-    "Asthma": SPECIALTIES["FAMILY_MEDICINE"],
-    "Astigmatism": SPECIALTIES["FAMILY_MEDICINE"],
-    "Blepharitis": SPECIALTIES["FAMILY_MEDICINE"],
-    "Bronchitis": SPECIALTIES["FAMILY_MEDICINE"],
-    "Bunion": SPECIALTIES["FAMILY_MEDICINE"],
-    "Cataract": SPECIALTIES["FAMILY_MEDICINE"],
-    "Cholecystitis": SPECIALTIES["FAMILY_MEDICINE"],
-    "Colon and Rectum Cancer": SPECIALTIES["FAMILY_MEDICINE"],
-    "Conjunctivitis": SPECIALTIES["FAMILY_MEDICINE"],
-    "Constipation": SPECIALTIES["FAMILY_MEDICINE"],
-    "Dehydration": SPECIALTIES["FAMILY_MEDICINE"],
-    "Diabetes": SPECIALTIES["FAMILY_MEDICINE"],
-    "Diarrhea": SPECIALTIES["FAMILY_MEDICINE"],
-    "Erectile Dysfunction": SPECIALTIES["FAMILY_MEDICINE"],
-    "Food Allergy": SPECIALTIES["FAMILY_MEDICINE"],
-    "Gallstones (Cholelithiasis)": SPECIALTIES["FAMILY_MEDICINE"],
-    "Gastritis": SPECIALTIES["FAMILY_MEDICINE"],
-    "Hernia": SPECIALTIES["FAMILY_MEDICINE"],
-    "Jaundice": SPECIALTIES["FAMILY_MEDICINE"],
-    "Kidney Cancer": SPECIALTIES["FAMILY_MEDICINE"],
-    "Kidney Stones": SPECIALTIES["FAMILY_MEDICINE"],
-    "Lactose Intolerence": SPECIALTIES["FAMILY_MEDICINE"],
-    "Leukemia": SPECIALTIES["FAMILY_MEDICINE"],
-    "Liver Cancer": SPECIALTIES["FAMILY_MEDICINE"],
-    "Lung Cancer": SPECIALTIES["FAMILY_MEDICINE"],
-    "Macular Degeneration": SPECIALTIES["FAMILY_MEDICINE"],
-    "Myopia": SPECIALTIES["FAMILY_MEDICINE"],
-    "Nosebleed": SPECIALTIES["FAMILY_MEDICINE"],
-    "Osteoarthritis": SPECIALTIES["FAMILY_MEDICINE"],
-    "Pancreatitis": SPECIALTIES["FAMILY_MEDICINE"],
-    "Prostate Cancer": SPECIALTIES["FAMILY_MEDICINE"],
-    "Sickle-cell Disease": SPECIALTIES["FAMILY_MEDICINE"],
-    "Stomach Cancer": SPECIALTIES["FAMILY_MEDICINE"],
-    "Stye": SPECIALTIES["FAMILY_MEDICINE"],
-    "Thyroid Cancer": SPECIALTIES["FAMILY_MEDICINE"],
-    "Tonsilitis": SPECIALTIES["FAMILY_MEDICINE"],
-    "Tooth Decay": SPECIALTIES["FAMILY_MEDICINE"],
-    "Toothache": SPECIALTIES["FAMILY_MEDICINE"],
+    # Gastroenterology
+    "Acid Reflux": SPECIALTIES["GASTROENTEROLOGY"],
+    "Cholecystitis": SPECIALTIES["GASTROENTEROLOGY"],
+    "Constipation": SPECIALTIES["GASTROENTEROLOGY"],
+    "Diarrhea": SPECIALTIES["GASTROENTEROLOGY"],
+    "Gallstones (Cholelithiasis)": SPECIALTIES["GASTROENTEROLOGY"],
+    "Gastritis": SPECIALTIES["GASTROENTEROLOGY"],
+    "Hepatitis": SPECIALTIES["GASTROENTEROLOGY"],
+    "Jaundice": SPECIALTIES["GASTROENTEROLOGY"],
+    "Lactose Intolerence": SPECIALTIES["GASTROENTEROLOGY"],
+    "Pancreatitis": SPECIALTIES["GASTROENTEROLOGY"],
+
+    # Pulmonology
+    "Asthma": SPECIALTIES["PULMONOLOGY"],
+    "Bronchitis": SPECIALTIES["PULMONOLOGY"],
+    "Pneumonia": SPECIALTIES["PULMONOLOGY"],
+    "Tuberculosis": SPECIALTIES["PULMONOLOGY"],
+
+    # Ophthalmology
+    "Astigmatism": SPECIALTIES["OPHTHALMOLOGY"],
+    "Blepharitis": SPECIALTIES["OPHTHALMOLOGY"],
+    "Cataract": SPECIALTIES["OPHTHALMOLOGY"],
+    "Conjunctivitis": SPECIALTIES["OPHTHALMOLOGY"],
+    "Macular Degeneration": SPECIALTIES["OPHTHALMOLOGY"],
+    "Myopia": SPECIALTIES["OPHTHALMOLOGY"],
+    "Stye": SPECIALTIES["OPHTHALMOLOGY"],
+
+    # ENT (Otolaryngology)
+    "Allergic Rhinitis (Hay Fever)": SPECIALTIES["ENT"],
+    "Nosebleed": SPECIALTIES["ENT"],
+    "Tonsilitis": SPECIALTIES["ENT"],
+
+    # Urology & Nephrology
+    "Erectile Dysfunction": SPECIALTIES["UROLOGY"],
+    "Kidney Stones": SPECIALTIES["UROLOGY"],
+
+    # Endocrinology
+    "Diabetes": SPECIALTIES["ENDOCRINOLOGY"],
+
+    # Orthopedics & Rheumatology
+    "Bunion": SPECIALTIES["ORTHOPEDICS"],
+    "Ankylosing Spondylitis": SPECIALTIES["RHEUMATOLOGY"],
+    "Osteoarthritis": SPECIALTIES["RHEUMATOLOGY"],
+
+    # Dentistry
+    "Tooth Decay": SPECIALTIES["DENTISTRY"],
+    "Toothache": SPECIALTIES["DENTISTRY"],
+
+    # General Surgery
+    "Appendiciitis": SPECIALTIES["GENERAL_SURGERY"],
+    "Hernia": SPECIALTIES["GENERAL_SURGERY"],
+
+    # General Medicine
+    "Altitude Sickness": SPECIALTIES["GENERAL_MEDICINE"],
+    "Anaemia": SPECIALTIES["GENERAL_MEDICINE"],
+    "Avian Influenza (Bird Flu)": SPECIALTIES["GENERAL_MEDICINE"],
+    "Chikungunya": SPECIALTIES["GENERAL_MEDICINE"],
+    "Cholera": SPECIALTIES["GENERAL_MEDICINE"],
+    "Covid-19": SPECIALTIES["GENERAL_MEDICINE"],
+    "Cysticercosis": SPECIALTIES["GENERAL_MEDICINE"],
+    "Dehydration": SPECIALTIES["GENERAL_MEDICINE"],
+    "Dengue": SPECIALTIES["GENERAL_MEDICINE"],
+    "Ebola": SPECIALTIES["GENERAL_MEDICINE"],
+    "Food Allergy": SPECIALTIES["GENERAL_MEDICINE"],
+    "Food Poisoning": SPECIALTIES["GENERAL_MEDICINE"],
+    "Frostbite": SPECIALTIES["GENERAL_MEDICINE"],
+    "HIV and AIDS": SPECIALTIES["GENERAL_MEDICINE"],
+    "Hypothermia": SPECIALTIES["GENERAL_MEDICINE"],
+    "Influenza (Flu)": SPECIALTIES["GENERAL_MEDICINE"],
+    "Lyme Disease": SPECIALTIES["GENERAL_MEDICINE"],
+    "Malaria": SPECIALTIES["GENERAL_MEDICINE"],
+    "Mpox": SPECIALTIES["GENERAL_MEDICINE"],
+    "Nipah Virus": SPECIALTIES["GENERAL_MEDICINE"],
+    "Oropouche Virus": SPECIALTIES["GENERAL_MEDICINE"],
+    "Polio": SPECIALTIES["GENERAL_MEDICINE"],
+    "Rabies": SPECIALTIES["GENERAL_MEDICINE"],
+    "Salmonella": SPECIALTIES["GENERAL_MEDICINE"],
+    "Sepsis": SPECIALTIES["GENERAL_MEDICINE"],
+    "Sexually Transmitted Infection (STI)": SPECIALTIES["GENERAL_MEDICINE"],
+    "Sickle-cell Disease": SPECIALTIES["GENERAL_MEDICINE"],
+    "Syphilis": SPECIALTIES["GENERAL_MEDICINE"],
+    "Taeniasis": SPECIALTIES["GENERAL_MEDICINE"],
+    "Tapeworm Infection": SPECIALTIES["GENERAL_MEDICINE"],
+    "Tetanus": SPECIALTIES["GENERAL_MEDICINE"],
+    "Typhoid Fever": SPECIALTIES["GENERAL_MEDICINE"],
+    "Yellow Fever": SPECIALTIES["GENERAL_MEDICINE"],
+    "Zika Virus": SPECIALTIES["GENERAL_MEDICINE"],
 }
 
 # Red-flag emergency diseases requiring immediate in-person emergency care
@@ -175,10 +205,10 @@ EMERGENCY_CONDITIONS = {
 def get_specialty_for_disease(disease_name: Optional[str]) -> str:
     """
     Returns the MeetDoc recommended medical specialty for a given condition.
-    Defaults to Family Medicine & Primary Care if not found.
+    Defaults to General Medicine if not found.
     """
     if not disease_name:
-        return SPECIALTIES["FAMILY_MEDICINE"]
+        return SPECIALTIES["GENERAL_MEDICINE"]
     
     clean_name = disease_name.strip()
     
@@ -192,7 +222,7 @@ def get_specialty_for_disease(disease_name: Optional[str]) -> str:
         if known_disease.lower() in clean_lower or clean_lower in known_disease.lower():
             return specialty
             
-    return SPECIALTIES["FAMILY_MEDICINE"]
+    return SPECIALTIES["GENERAL_MEDICINE"]
 
 
 def is_emergency_disease(disease_name: Optional[str]) -> bool:

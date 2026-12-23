@@ -12,6 +12,8 @@ import {
 } from '../../components/Icons'
 import { useLanguage } from '../../context/useLanguage'
 import { useApp } from '../../context/AppContext'
+import { getApiBaseUrl } from '../../lib/apiConfig'
+import { askMedicalTriageWithAi, resetTriageSessionWithAi } from '../../lib/aiClient'
 import type { Doctor } from '../../types/doctor'
 
 interface ChatMessage {
@@ -32,35 +34,39 @@ interface ChatMessage {
   status?: string
 }
 
-// Maps specialist clinical designations to registered MeetDoc doctor specialties
+// Maps specialist clinical designations to canonical MeetDoc doctor specialties
 const SPECIALIST_MAPPINGS: Record<string, string[]> = {
-  'cardiologist': ['cardiology & heart health'],
-  'dermatologist': ['dermatology & skin care'],
+  'cardiologist': ['cardiology'],
+  'dermatologist': ['dermatology'],
+  'urologist': ['urology', 'general medicine'],
   'neurologist': ['neurology'],
-  'psychiatrist': ['mental health & therapy'],
-  'clinical psychologist': ['mental health & therapy'],
-  'educational psychologist': ['mental health & therapy'],
-  'pediatrician': ['pediatrics (child health)'],
-  'gynecologist': ['women’s health & ob-gyn', "women's health & ob-gyn"],
-  'obstetrician': ['women’s health & ob-gyn', "women's health & ob-gyn"],
-  'infectious disease specialist': ['urgent care & infections'],
-  'urgent care physician': ['urgent care & infections'],
-  'emergency care physician': ['urgent care & infections'],
-  'emergency care surgeon': ['urgent care & infections'],
-  'general physician': ['family medicine & primary care'],
-  'internal medicine specialist': ['family medicine & primary care'],
-  'internal medicine / general physician': ['family medicine & primary care'],
-  'primary care physician': ['family medicine & primary care'],
-  'gastroenterologist': ['gastroenterology', 'family medicine & primary care'],
-  'pulmonologist': ['pulmonology', 'family medicine & primary care'],
-  'ophthalmologist': ['ophthalmology', 'family medicine & primary care'],
-  'ent specialist': ['ent', 'family medicine & primary care'],
-  'urologist': ['urology', 'family medicine & primary care'],
-  'endocrinologist': ['endocrinology', 'family medicine & primary care'],
-  'rheumatologist': ['rheumatology', 'family medicine & primary care'],
-  'orthopedic specialist': ['orthopedics', 'family medicine & primary care'],
-  'hematologist': ['hematology', 'family medicine & primary care'],
-  'dentist': ['dental', 'family medicine & primary care'],
+  'orthopedic specialist': ['orthopedics', 'general medicine'],
+  'gynecologist': ['gynecology & obstetrics'],
+  'obstetrician': ['gynecology & obstetrics'],
+  'pediatrician': ['pediatrics'],
+  'ophthalmologist': ['ophthalmology', 'general medicine'],
+  'ent specialist': ['ent (otolaryngology)', 'general medicine'],
+  'gastroenterologist': ['gastroenterology', 'general medicine'],
+  'endocrinologist': ['endocrinology', 'general medicine'],
+  'nephrologist': ['nephrology', 'general medicine'],
+  'pulmonologist': ['pulmonology', 'general medicine'],
+  'psychiatrist': ['psychiatry'],
+  'clinical psychologist': ['psychiatry'],
+  'educational psychologist': ['psychiatry'],
+  'oncologist': ['oncology', 'general medicine'],
+  'dentist': ['dentistry', 'general medicine'],
+  'general physician': ['general medicine'],
+  'internal medicine specialist': ['general medicine'],
+  'internal medicine / general physician': ['general medicine'],
+  'primary care physician': ['general medicine'],
+  'infectious disease specialist': ['general medicine'],
+  'urgent care physician': ['general medicine'],
+  'emergency care physician': ['general medicine'],
+  'general surgeon': ['general surgery', 'general medicine'],
+  'emergency care surgeon': ['general surgery', 'general medicine'],
+  'rheumatologist': ['rheumatology', 'general medicine'],
+  'radiologist': ['radiology', 'general medicine'],
+  'hematologist': ['general medicine'],
 }
 
 const findMatchingDoctors = (
@@ -85,13 +91,13 @@ const findMatchingDoctors = (
     return false
   })
 
-  // 2. If no matching specialist is available, offer general physicians as an accurately labeled alternative
+  // 2. If no matching specialist is available, offer General Medicine physicians as an alternative
   let alternatives: Doctor[] = []
   if (matching.length === 0) {
     alternatives = allDoctors.filter((doc) => {
       if (doc.status === 'inactive') return false
       const docSpecLower = doc.specialty.toLowerCase()
-      return docSpecLower.includes('family medicine') || docSpecLower.includes('primary care')
+      return docSpecLower.includes('general medicine')
     })
   }
 
@@ -122,9 +128,6 @@ interface SuggestedPrompt {
   label: string
   symptoms: string[]
 }
-
-const API_BASE_URL =
-  (import.meta.env.VITE_API_URL as string | undefined)?.trim().replace(/\/+$/, '') || '/api'
 
 let nextMsgId = 100
 const getNextMsgId = () => `msg-${++nextMsgId}`
@@ -188,15 +191,7 @@ export const PatientAiAssistant = () => {
   }, [messages, isTyping])
 
   const handleResetSession = async () => {
-    try {
-      await fetch(`${API_BASE_URL}/reset-session`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ session_id: sessionId }),
-      }).catch(() => null)
-    } catch {
-      // Ignore network errors on reset
-    }
+    await resetTriageSessionWithAi(sessionId)
 
     const newSessionId = `session-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`
     setSessionId(newSessionId)
@@ -225,23 +220,11 @@ export const PatientAiAssistant = () => {
     const isFirst = messages.filter((m) => m.sender === 'user').length === 0
 
     try {
-      const response = await fetch(`${API_BASE_URL}/ask`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          session_id: sessionId,
-          message: userText,
-          is_first_message: isFirst,
-        }),
+      const data = await askMedicalTriageWithAi({
+        session_id: sessionId,
+        message: userText,
+        is_first_message: isFirst,
       })
-
-      if (!response.ok) {
-        throw new Error(`Server returned HTTP ${response.status}`)
-      }
-
-      const data = await response.json()
 
       const isEmergency = Boolean(data.is_emergency)
       const isLowConfFollowup =
@@ -249,10 +232,10 @@ export const PatientAiAssistant = () => {
         (!data.confidence || data.confidence === 'LOW' || !data.recommended_specialist) &&
         !isEmergency
       const rawOverview = data.reply || data.final_answer || 'No response returned from medical engine.'
-      const diseaseName = isLowConfFollowup ? undefined : data.disease
-      const resolvedSpecialist = isLowConfFollowup ? undefined : data.recommended_specialist
-      const resolvedSpecialty = isLowConfFollowup ? undefined : data.recommended_specialty
-      const resolvedReason = isLowConfFollowup ? undefined : data.specialist_reason
+      const diseaseName = isLowConfFollowup ? undefined : data.disease || undefined
+      const resolvedSpecialist = isLowConfFollowup ? undefined : data.recommended_specialist || undefined
+      const resolvedSpecialty = isLowConfFollowup ? undefined : data.recommended_specialty || undefined
+      const resolvedReason = isLowConfFollowup ? undefined : data.specialist_reason || undefined
 
       let finalText = rawOverview
       let matching: Doctor[] = []
@@ -305,11 +288,11 @@ export const PatientAiAssistant = () => {
         recommendedSpecialty: resolvedSpecialty,
         recommendedSpecialist: resolvedSpecialist,
         specialistReason: resolvedReason,
-        knowledgeSource: data.knowledge_source,
+        knowledgeSource: data.knowledge_source || undefined,
         matchingDoctors: matching,
         alternativeDoctors: alternatives,
         confidence: data.confidence || undefined,
-        citation: data.citation,
+        citation: data.citation || undefined,
         disease: diseaseName,
         status: data.status,
       }
@@ -356,7 +339,7 @@ export const PatientAiAssistant = () => {
     } catch (err: unknown) {
       console.error('Cura AI API Error:', err)
       setBackendError(
-        `Unable to reach Cura AI backend at ${API_BASE_URL}. Please ensure the service is available.`
+        `Unable to reach Cura AI backend at ${getApiBaseUrl()}. Please ensure the service is available.`
       )
 
       const fallbackMsg: ChatMessage = {
@@ -365,7 +348,7 @@ export const PatientAiAssistant = () => {
         text:
           language === 'bn'
             ? 'সার্ভারের সাথে সংযোগ স্থাপন করা যাচ্ছে না। অনুগ্রহ করে ব্যাকএন্ড সক্রিয় রয়েছে কিনা পরীক্ষা করুন।'
-            : `Connection to Cura AI server failed. Please verify that the backend is reachable at ${API_BASE_URL}.`,
+            : `Connection to Cura AI server failed. Please verify that the backend is reachable at ${getApiBaseUrl()}.`,
         time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
         isEmergency: false,
       }
@@ -693,14 +676,14 @@ export const PatientAiAssistant = () => {
                           return (
                             <>
                               {label}{' '}
-                                <a
-                                  href={url}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  style={{ color: 'var(--color-primary)', textDecoration: 'underline', overflowWrap: 'anywhere', wordBreak: 'break-word' }}
-                                >
-                                  {url}
-                                </a>
+                              <a
+                                href={url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                style={{ color: 'var(--color-primary)', textDecoration: 'underline', overflowWrap: 'anywhere', wordBreak: 'break-word' }}
+                              >
+                                {url}
+                              </a>
                             </>
                           )
                         })()}
@@ -859,7 +842,7 @@ export const PatientAiAssistant = () => {
 
                 <Link
                   to={`/patient/find-doctors?specialty=${encodeURIComponent(
-                    recommendedSpecialist || recommendedSpecialty || 'Family Medicine & Primary Care'
+                    recommendedSpecialist || recommendedSpecialty || 'General Medicine'
                   )}`}
                   className="btn btn-primary btn-sm w-full"
                   style={{ marginTop: '8px' }}

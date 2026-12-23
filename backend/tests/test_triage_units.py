@@ -39,11 +39,11 @@ def test_medical_detector_cancer_and_dizzy_regression():
 
 
 def test_disease_specialty_and_emergency_mappings():
-    assert get_specialty_for_disease("Asthma") == SPECIALTIES["FAMILY_MEDICINE"]
+    assert get_specialty_for_disease("Asthma") == SPECIALTIES["PULMONOLOGY"]
     assert get_specialist_for_disease("Asthma") == "Pulmonologist"
     assert get_specialty_for_disease("Heart Attack") == SPECIALTIES["CARDIOLOGY"]
     assert get_specialist_for_disease("Heart Attack") == "Cardiologist"
-    assert get_specialty_for_disease(None) == SPECIALTIES["FAMILY_MEDICINE"]
+    assert get_specialty_for_disease(None) == SPECIALTIES["GENERAL_MEDICINE"]
     assert get_specialist_for_disease("Unknown Condition") == "General Physician"
     assert is_emergency_disease("Heart Attack") is True
     assert is_emergency_disease("Asthma") is False
@@ -150,14 +150,14 @@ def test_specialist_router_matches_non_pdf_conditions_accurately():
 
     obgyn = recommend_doctor_specialist("irregular periods and pelvic cramps", None, use_llm_fallback=False)
     assert obgyn["recommended_specialist"] == "Gynecologist"
-    assert obgyn["recommended_specialty"] == "Women's Health & OB-GYN"
+    assert obgyn["recommended_specialty"] == "Gynecology & Obstetrics"
 
     eye = recommend_doctor_specialist("blurred vision and eye pain", None, use_llm_fallback=False)
     assert eye["recommended_specialist"] == "Ophthalmologist"
 
     cardio = recommend_doctor_specialist("crushing chest pain", "Heart Attack", use_llm_fallback=False)
     assert cardio["recommended_specialist"] == "Cardiologist"
-    assert cardio["recommended_specialty"] == "Cardiology & Heart Health"
+    assert cardio["recommended_specialty"] == "Cardiology"
 
 
 def test_negation_symptom_state_and_rag_filtering():

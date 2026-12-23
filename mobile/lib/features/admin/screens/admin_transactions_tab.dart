@@ -3,6 +3,7 @@ import '../../../models/models.dart';
 import '../../../state/app_state.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../shared/widgets/status_badge.dart';
+import '../../../utils/display_id.dart';
 
 class AdminTransactionsTab extends StatefulWidget {
   final AppState state;
@@ -25,7 +26,9 @@ class _AdminTransactionsTabState extends State<AdminTransactionsTab> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Transaction: ${txn.id} • Apt: ${txn.appointmentId}'),
+            Text(
+              'Transaction: ${formatDisplayId(txn.customId, rawId: txn.id)} • Apt: ${formatDisplayId(txn.appointmentCustomId, rawId: txn.appointmentId)}',
+            ),
             const SizedBox(height: 6),
             Text('Refund Amount: ৳${txn.totalAmount}', style: const TextStyle(fontWeight: FontWeight.bold, color: AppColors.primary)),
             const SizedBox(height: 12),
@@ -85,7 +88,10 @@ class _AdminTransactionsTabState extends State<AdminTransactionsTab> {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Text(txn.id, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppColors.primary)),
+                          Text(
+                            formatDisplayId(txn.customId, rawId: txn.id),
+                            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppColors.primary),
+                          ),
                           StatusBadge(status: txn.status),
                         ],
                       ),

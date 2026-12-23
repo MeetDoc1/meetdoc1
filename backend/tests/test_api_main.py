@@ -40,13 +40,15 @@ def test_health_endpoint_reports_healthy(client, monkeypatch, tmp_path):
     assert body["active_sessions"] == 0
 
 
-def test_specialties_endpoint_lists_all_eight_departments(client):
+def test_specialties_endpoint_lists_all_twenty_departments(client):
     res = client.get("/specialties")
     assert res.status_code == 200
     specialties = res.json()["specialties"]
-    assert len(specialties) == 8
-    assert "Cardiology & Heart Health" in specialties
-    assert "Family Medicine & Primary Care" in specialties
+    assert len(specialties) == 20
+    assert "Cardiology" in specialties
+    assert "General Medicine" in specialties
+    assert "Gynecology & Obstetrics" in specialties
+    assert "Radiology" in specialties
 
 
 def test_ask_rejects_blank_message(client):
@@ -69,7 +71,7 @@ def test_ask_rejects_medication_requests_without_calling_llm(client, monkeypatch
     body = res.json()
     assert body["status"] == "REJECT"
     assert body["confidence"] == "REJECT"
-    assert body["recommended_specialty"] == "Family Medicine & Primary Care"
+    assert body["recommended_specialty"] == "General Medicine"
     assert main.sessions["s-med"].completed is True
 
 
@@ -95,7 +97,7 @@ def test_ask_flags_emergency_keywords_and_maps_response(client, monkeypatch):
     assert body["is_emergency"] is True
     assert "CRITICAL EMERGENCY WARNING" in body["reply"]
     assert body["disease"] == "Heart Attack"
-    assert body["recommended_specialty"] == "Cardiology & Heart Health"
+    assert body["recommended_specialty"] == "Cardiology"
     assert body["recommended_specialist"] == "Cardiologist"
     assert body["citation"] == "WHO Emergency Care"
     assert body["candidate_diseases"] == [{"disease": "Heart Attack", "ranking_score": 0.95}]

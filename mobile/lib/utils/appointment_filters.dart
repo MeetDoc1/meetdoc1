@@ -1,3 +1,4 @@
+import '../core/constants/specialties.dart';
 import '../models/appointment.dart';
 
 /// Appointment statuses considered active/upcoming for patients and doctors.
@@ -44,19 +45,47 @@ List<Appointment> filterDoctorUpcomingAppointments(
     .where((a) => a.doctorId == doctorId && isActiveAppointmentStatus(a.status))
     .toList();
 
-/// Filters appointments for Admin oversight by [statusFilter] and search [query].
+/// Filters appointments for Admin oversight by [statusFilter], [specialtyFilter], and search [query].
 List<Appointment> filterAdminAppointments(
   Iterable<Appointment> appointments, {
   String statusFilter = 'ALL',
+  String specialtyFilter = 'all',
   String query = '',
 }) {
   final normalizedQuery = query.trim().toLowerCase();
   return appointments.where((a) {
     if (statusFilter != 'ALL' && a.status != statusFilter) return false;
+    if (!matchesDoctorSpecialty(a.doctorSpecialty, specialtyFilter)) {
+      return false;
+    }
     if (normalizedQuery.isEmpty) return true;
     return a.id.toLowerCase().contains(normalizedQuery) ||
+        (a.customId ?? '').toLowerCase().contains(normalizedQuery) ||
         a.patientName.toLowerCase().contains(normalizedQuery) ||
-        a.doctorName.toLowerCase().contains(normalizedQuery);
+        a.doctorName.toLowerCase().contains(normalizedQuery) ||
+        a.doctorSpecialty.toLowerCase().contains(normalizedQuery) ||
+        a.doctorSpecialtyBn.toLowerCase().contains(normalizedQuery);
+  }).toList();
+}
+
+/// Filters appointments by search query and optional specialty filter.
+List<Appointment> filterAppointmentsBySearchAndSpecialty(
+  Iterable<Appointment> appointments, {
+  String specialtyFilter = 'all',
+  String query = '',
+}) {
+  final normalizedQuery = query.trim().toLowerCase();
+  return appointments.where((a) {
+    if (!matchesDoctorSpecialty(a.doctorSpecialty, specialtyFilter)) {
+      return false;
+    }
+    if (normalizedQuery.isEmpty) return true;
+    return a.id.toLowerCase().contains(normalizedQuery) ||
+        (a.customId ?? '').toLowerCase().contains(normalizedQuery) ||
+        a.doctorName.toLowerCase().contains(normalizedQuery) ||
+        a.doctorNameBn.toLowerCase().contains(normalizedQuery) ||
+        a.doctorSpecialty.toLowerCase().contains(normalizedQuery) ||
+        a.doctorSpecialtyBn.toLowerCase().contains(normalizedQuery);
   }).toList();
 }
 

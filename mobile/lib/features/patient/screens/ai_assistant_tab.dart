@@ -167,33 +167,37 @@ class _AiAssistantTabState extends State<AiAssistantTab> {
     final deptLower = (specialtyDepartment ?? '').toLowerCase().trim();
 
     const specialistMappings = {
-      'cardiologist': ['cardiology & heart health', 'cardiology'],
-      'dermatologist': ['dermatology & skin care', 'dermatology'],
+      'cardiologist': ['cardiology'],
+      'dermatologist': ['dermatology'],
+      'urologist': ['urology', 'general medicine'],
       'neurologist': ['neurology'],
-      'psychiatrist': ['mental health & therapy', 'mental health'],
-      'clinical psychologist': ['mental health & therapy', 'mental health'],
-      'educational psychologist': ['mental health & therapy', 'mental health'],
-      'pediatrician': ['pediatrics (child health)', 'pediatrics'],
-      'gynecologist': ['gynecology & obstetrics', "women’s health & ob-gyn", "women's health & ob-gyn"],
-      'obstetrician': ['gynecology & obstetrics', "women’s health & ob-gyn", "women's health & ob-gyn"],
-      'infectious disease specialist': ['urgent care & infections'],
-      'urgent care physician': ['urgent care & infections'],
-      'emergency care physician': ['urgent care & infections'],
-      'emergency care surgeon': ['urgent care & infections'],
-      'general physician': ['family medicine & primary care', 'family medicine'],
-      'internal medicine specialist': ['family medicine & primary care', 'family medicine'],
-      'internal medicine / general physician': ['family medicine & primary care', 'family medicine'],
-      'primary care physician': ['family medicine & primary care', 'family medicine'],
-      'gastroenterologist': ['gastroenterology', 'family medicine & primary care', 'family medicine'],
-      'pulmonologist': ['pulmonology', 'family medicine & primary care', 'family medicine'],
-      'ophthalmologist': ['ophthalmology', 'family medicine & primary care', 'family medicine'],
-      'ent specialist': ['ent', 'family medicine & primary care', 'family medicine'],
-      'urologist': ['urology', 'family medicine & primary care', 'family medicine'],
-      'endocrinologist': ['endocrinology', 'family medicine & primary care', 'family medicine'],
-      'rheumatologist': ['rheumatology', 'family medicine & primary care', 'family medicine'],
-      'orthopedic specialist': ['orthopedics', 'family medicine & primary care', 'family medicine'],
-      'hematologist': ['hematology', 'family medicine & primary care', 'family medicine'],
-      'dentist': ['dental', 'family medicine & primary care', 'family medicine'],
+      'orthopedic specialist': ['orthopedics', 'general medicine'],
+      'gynecologist': ['gynecology & obstetrics'],
+      'obstetrician': ['gynecology & obstetrics'],
+      'pediatrician': ['pediatrics'],
+      'ophthalmologist': ['ophthalmology', 'general medicine'],
+      'ent specialist': ['ent (otolaryngology)', 'general medicine'],
+      'gastroenterologist': ['gastroenterology', 'general medicine'],
+      'endocrinologist': ['endocrinology', 'general medicine'],
+      'nephrologist': ['nephrology', 'general medicine'],
+      'pulmonologist': ['pulmonology', 'general medicine'],
+      'psychiatrist': ['psychiatry'],
+      'clinical psychologist': ['psychiatry'],
+      'educational psychologist': ['psychiatry'],
+      'oncologist': ['oncology', 'general medicine'],
+      'dentist': ['dentistry', 'general medicine'],
+      'general physician': ['general medicine'],
+      'internal medicine specialist': ['general medicine'],
+      'internal medicine / general physician': ['general medicine'],
+      'primary care physician': ['general medicine'],
+      'infectious disease specialist': ['general medicine'],
+      'urgent care physician': ['general medicine'],
+      'emergency care physician': ['general medicine'],
+      'general surgeon': ['general surgery', 'general medicine'],
+      'emergency care surgeon': ['general surgery', 'general medicine'],
+      'rheumatologist': ['rheumatology', 'general medicine'],
+      'radiologist': ['radiology', 'general medicine'],
+      'hematologist': ['general medicine'],
     };
 
     final mapped = specialistMappings[sLower] ?? [];
@@ -213,7 +217,7 @@ class _AiAssistantTabState extends State<AiAssistantTab> {
       alternatives = allDoctors.where((doc) {
         if (doc.status == 'inactive') return false;
         final docSpecLower = doc.specialty.toLowerCase();
-        return docSpecLower.contains('family medicine') || docSpecLower.contains('primary care');
+        return docSpecLower.contains('general medicine');
       }).toList();
     }
 
