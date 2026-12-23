@@ -218,6 +218,7 @@ class AiService {
       final uri = Uri.parse('$baseUrl/voice-command');
       final request = await client.postUrl(uri).timeout(timeout);
       request.headers.contentType = ContentType.json;
+      request.headers.set('X-Client-Platform', 'mobile');
       request.write(jsonEncode({
         'transcript': transcript,
         'role': role,
@@ -231,6 +232,107 @@ class AiService {
         return VoiceCommandResult.fromJson(data);
       }
       throw HttpException('Voice command failed (${response.statusCode}): $responseBody', uri: uri);
+    } finally {
+      client.close();
+    }
+  }
+
+  /// Admin Security Monitor: fetch live IP telemetry, risk alerts, and blocked IP list
+  Future<Map<String, dynamic>> fetchSecurityOverview({
+    String adminName = 'Mobile Admin',
+    Duration timeout = const Duration(seconds: 10),
+  }) async {
+    final client = HttpClient();
+    client.connectionTimeout = timeout;
+    try {
+      final uri = Uri.parse('$baseUrl/security/overview');
+      final request = await client.getUrl(uri).timeout(timeout);
+      request.headers.set('X-Client-Platform', 'mobile');
+      request.headers.set('X-MeetDoc-Role', 'admin');
+      request.headers.set('X-MeetDoc-User', adminName);
+      final response = await request.close().timeout(timeout);
+      final body = await response.transform(utf8.decoder).join();
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        return jsonDecode(body) as Map<String, dynamic>;
+      }
+      throw HttpException('Security overview failed (${response.statusCode}): $body', uri: uri);
+    } finally {
+      client.close();
+    }
+  }
+
+  /// Admin Security Monitor: immediately block an IP address (timed or permanent)
+  Future<void> blockIpAddress({
+    required String ip,
+    required String reason,
+    int? durationMinutes = 60,
+    String adminName = 'Mobile Admin',
+  }) async {
+    final client = HttpClient();
+    try {
+      final uri = Uri.parse('$baseUrl/security/block');
+      final request = await client.postUrl(uri).timeout(const Duration(seconds: 10));
+      request.headers.contentType = ContentType.json;
+      request.headers.set('X-Client-Platform', 'mobile');
+      request.headers.set('X-MeetDoc-Role', 'admin');
+      request.headers.set('X-MeetDoc-User', adminName);
+      request.write(jsonEncode({
+        'ip': ip,
+        'reason': reason,
+        'duration_minutes': durationMinutes,
+      }));
+      final response = await request.close().timeout(const Duration(seconds: 10));
+      final body = await response.transform(utf8.decoder).join();
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw HttpException('Block IP failed (${response.statusCode}): $body', uri: uri);
+      }
+    } finally {
+      client.close();
+    }
+  }
+
+  /// Admin Security Monitor: unblock an IP address
+  Future<void> unblockIpAddress({
+    required String ip,
+    String adminName = 'Mobile Admin',
+  }) async {
+    final client = HttpClient();
+    try {
+      final uri = Uri.parse('$baseUrl/security/unblock');
+      final request = await client.postUrl(uri).timeout(const Duration(seconds: 10));
+      request.headers.contentType = ContentType.json;
+      request.headers.set('X-Client-Platform', 'mobile');
+      request.headers.set('X-MeetDoc-Role', 'admin');
+      request.headers.set('X-MeetDoc-User', adminName);
+      request.write(jsonEncode({'ip': ip}));
+      final response = await request.close().timeout(const Duration(seconds: 10));
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw HttpException('Unblock IP failed (${response.statusCode})', uri: uri);
+      }
+    } finally {
+      client.close();
+    }
+  }
+
+  /// Admin Security Monitor: simulate a suspicious IP for demo & testing
+  Future<void> simulateSecurityThreat({
+    String ip = '185.220.101.42',
+    String platform = 'mobile',
+    String adminName = 'Mobile Admin',
+  }) async {
+    final client = HttpClient();
+    try {
+      final uri = Uri.parse('$baseUrl/security/simulate-threat');
+      final request = await client.postUrl(uri).timeout(const Duration(seconds: 10));
+      request.headers.contentType = ContentType.json;
+      request.headers.set('X-Client-Platform', 'mobile');
+      request.headers.set('X-MeetDoc-Role', 'admin');
+      request.headers.set('X-MeetDoc-User', adminName);
+      request.write(jsonEncode({'ip': ip, 'platform': platform}));
+      final response = await request.close().timeout(const Duration(seconds: 10));
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw HttpException('Simulate threat failed (${response.statusCode})', uri: uri);
+      }
     } finally {
       client.close();
     }

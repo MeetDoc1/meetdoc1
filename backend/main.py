@@ -14,6 +14,7 @@ if _BACKEND_DIR not in sys.path:
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from disease_specialties import (
     SPECIALTIES,
@@ -37,20 +38,25 @@ from llm.voice_command_router import resolve_voice_command, transcribe_voice_aud
 from query import is_medication_request, process_session_message
 from retrieval.chroma_search import resolve_data_path
 from schemas import (
+    BlockIpRequest,
     CandidateDisease,
     ChatRequest,
     ChatResponse,
     ChatTurn,
     DraftSoapRequest,
     DraftSoapResponse,
+    HeartbeatRequest,
     InterpretRecordRequest,
     InterpretRecordResponse,
+    SimulateThreatRequest,
     TranscribeAudioRequest,
     TranscribeAudioResponse,
+    UnblockIpRequest,
     VoiceCommandParams,
     VoiceCommandRequest,
     VoiceCommandResponse,
 )
+from security_monitor import SecurityMonitor, normalize_ip
 from session.session_manager import MedicalSession
 from webrtc_ice import get_ice_configuration
 
@@ -82,17 +88,95 @@ app.add_middleware(
     allow_origins=allowed_origins,
     allow_credentials=True,
     allow_methods=["GET", "POST", "OPTIONS"],
-    allow_headers=["Content-Type", "Authorization"],
+    allow_headers=[
+        "Content-Type",
+        "Authorization",
+        "X-Client-Platform",
+        "X-MeetDoc-Role",
+        "X-MeetDoc-User",
+    ],
 )
+
+security_monitor = SecurityMonitor(store_path=os.path.join(_BACKEND_DIR, ".security_blocked_ips.json"))
+
+_SECURITY_BYPASS_PREFIXES = (
+    "/health",
+    "/api/health",
+    "/security/",
+    "/api/security/",
+)
+
+
+def extract_client_ip(http_request: Request) -> str:
+    raw = http_request.headers.get("x-forwarded-for", "").split(",")[0].strip() or (
+        http_request.client.host if http_request.client else "unknown"
+    )
+    return normalize_ip(raw)
+
+
+def _require_admin_security_caller(http_request: Request) -> str:
+    role = (http_request.headers.get("x-meetdoc-role") or "").strip().lower()
+    if role != "admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Administrator privileges are required for security monitor actions.",
+        )
+    return (http_request.headers.get("x-meetdoc-user") or "Admin").strip()[:80] or "Admin"
 
 
 @app.middleware("http")
 async def add_security_headers(request: Request, call_next):
+    path = request.url.path
+    client_ip = extract_client_ip(request)
+    platform_hdr = request.headers.get("x-client-platform")
+    user_agent = request.headers.get("user-agent", "")
+    user_role = request.headers.get("x-meetdoc-role")
+    user_label = request.headers.get("x-meetdoc-user")
+
+    if request.method != "OPTIONS" and not path.startswith(_SECURITY_BYPASS_PREFIXES):
+        block = security_monitor.get_active_block(client_ip)
+        if block is not None:
+            security_monitor.record_blocked_attempt(
+                client_ip,
+                request.method,
+                path,
+                platform=(platform_hdr or "web").lower(),
+            )
+            blocked_resp = JSONResponse(
+                status_code=status.HTTP_403_FORBIDDEN,
+                content={
+                    "detail": f"Access blocked by MeetDoc Security Admin: {block.reason}",
+                    "blocked": True,
+                    "ip": block.ip,
+                    "reason": block.reason,
+                    "expires_at": block.expires_at,
+                },
+            )
+            blocked_resp.headers["X-Content-Type-Options"] = "nosniff"
+            blocked_resp.headers["X-Frame-Options"] = "DENY"
+            blocked_resp.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+            blocked_resp.headers["Cache-Control"] = "no-store"
+            return blocked_resp
+
     response = await call_next(request)
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
     response.headers["Cache-Control"] = "no-store"
+
+    # Record live IP telemetry (skip admin overview polling so admin doesn't trigger burst alerts on themselves)
+    if request.method != "OPTIONS" and not path.endswith("/security/overview"):
+        security_monitor.record_request(
+            raw_ip=client_ip,
+            method=request.method,
+            path=path,
+            status_code=response.status_code,
+            header_platform=platform_hdr,
+            user_agent=user_agent,
+            user_label=user_label,
+            user_role=user_role,
+        )
+
     return response
 
 
@@ -561,6 +645,84 @@ def parse_voice_command_endpoint(request: VoiceCommandRequest, http_request: Req
         requires_confirmation=bool(result.get("requires_confirmation", False)),
         source=result.get("source", "ai"),
     )
+
+
+@app.post("/security/heartbeat")
+@app.post("/api/security/heartbeat")
+def record_client_heartbeat(request: HeartbeatRequest, http_request: Request):
+    """Registers an active Web or Mobile client session in the Admin Live IP Monitor."""
+    client_ip = extract_client_ip(http_request)
+    block = security_monitor.get_active_block(client_ip)
+    if block is not None:
+        security_monitor.record_blocked_attempt(
+            client_ip,
+            "POST",
+            request.route or "/heartbeat",
+            platform=request.platform,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"Access blocked by MeetDoc Security Admin: {block.reason}",
+        )
+
+    security_monitor.record_request(
+        raw_ip=client_ip,
+        method="HEARTBEAT",
+        path=request.route or "/",
+        status_code=200,
+        header_platform=request.platform,
+        user_agent=http_request.headers.get("user-agent", ""),
+        user_label=request.user_label,
+        user_role=request.role,
+    )
+    return {"status": "ok", "ip": client_ip, "blocked": False}
+
+
+@app.get("/security/overview")
+@app.get("/api/security/overview")
+def get_security_overview(http_request: Request):
+    """Top-down Admin Live IP & Threat Monitor payload (summary, active alerts, IP table, blocked list)."""
+    _require_admin_security_caller(http_request)
+    caller_ip = extract_client_ip(http_request)
+    return security_monitor.get_overview(caller_ip=caller_ip)
+
+
+@app.post("/security/block")
+@app.post("/api/security/block")
+def block_client_ip(request: BlockIpRequest, http_request: Request):
+    """Immediately block an IP address (timed or permanent) with self-block protection."""
+    admin_name = _require_admin_security_caller(http_request)
+    caller_ip = extract_client_ip(http_request)
+    try:
+        entry = security_monitor.block_ip(
+            raw_ip=request.ip,
+            reason=request.reason,
+            duration_minutes=request.duration_minutes,
+            blocked_by=admin_name,
+            caller_ip=caller_ip,
+            force=request.force,
+        )
+    except ValueError as ve:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ve))
+    return {"status": "blocked", "entry": entry.to_dict()}
+
+
+@app.post("/security/unblock")
+@app.post("/api/security/unblock")
+def unblock_client_ip(request: UnblockIpRequest, http_request: Request):
+    """Immediately remove an IP address from the active blocklist."""
+    _require_admin_security_caller(http_request)
+    removed = security_monitor.unblock_ip(request.ip)
+    return {"status": "unblocked" if removed else "not_found", "ip": normalize_ip(request.ip)}
+
+
+@app.post("/security/simulate-threat")
+@app.post("/api/security/simulate-threat")
+def simulate_security_threat(request: SimulateThreatRequest, http_request: Request):
+    """Admin demo helper: injects a realistic high-risk test IP to demonstrate live detection & blocking."""
+    _require_admin_security_caller(http_request)
+    record = security_monitor.simulate_suspicious_activity(ip=request.ip, platform=request.platform)
+    return {"status": "simulated", "record": record}
 
 
 if __name__ == "__main__":

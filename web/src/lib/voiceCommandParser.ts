@@ -29,6 +29,7 @@ export const ROLE_ALLOWED_TARGETS: Record<VoiceRole, ReadonlySet<VoiceTarget>> =
     'admin_transactions',
     'admin_reviews',
     'admin_audit',
+    'admin_security',
     'admin_records',
     'admin_reports',
   ]),
@@ -372,6 +373,7 @@ export function resolveWebRouteForVoiceResult(
       admin_transactions: '/admin/transactions',
       admin_reviews: '/admin/reviews',
       admin_audit: '/admin/audit',
+      admin_security: '/admin/security',
       admin_records: '/admin/records',
       admin_reports: '/admin/reports',
     },
@@ -603,6 +605,13 @@ export function parseVoiceCommandLocally(
     }
     if (/(?:review|dispute|rating|complaint|রিভিউ|অভিযোগ)/i.test(raw)) {
       return buildNavResult('admin_reviews', 'Opening Reviews and Disputes.', 'রিভিউ ও অভিযোগ সেকশন খোলা হচ্ছে।')
+    }
+    if (/(?:ip\s*monitor|threat\s*monitor|block\s*ip|blocked\s*ip|suspicious|security\s*monitor|আইপি\s*মনিটর|হুমকি|ব্লক\s*আইপি)/i.test(raw)) {
+      return buildNavResult(
+        'admin_security',
+        'Opening Live IP and Threat Security Monitor.',
+        'লাইভ IP ও নিরাপত্তা হুমকি মনিটর খোলা হচ্ছে।'
+      )
     }
     if (/(?:audit|telemetry|security|session|log|অডিট|সিকিউরিটি)/i.test(raw)) {
       return buildNavResult('admin_audit', 'Opening Audit and Sessions.', 'অডিট ও সেশন মনিটর খোলা হচ্ছে।')

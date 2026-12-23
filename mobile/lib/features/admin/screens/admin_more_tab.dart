@@ -6,6 +6,7 @@ import '../../auth/login_screen.dart';
 import 'admin_patients_screen.dart';
 import 'admin_reviews_screen.dart';
 import 'admin_audit_screen.dart';
+import 'admin_security_monitor_screen.dart';
 import 'admin_call_records_screen.dart';
 import 'admin_reports_screen.dart';
 
@@ -87,6 +88,20 @@ class AdminMoreTab extends StatelessWidget {
               Navigator.push(
                 context,
                 MaterialPageRoute(builder: (_) => AdminReviewsScreen(state: state)),
+              );
+            },
+          ),
+          const SizedBox(height: 10),
+
+          _buildMenuTile(
+            icon: Icons.gpp_maybe_rounded,
+            title: 'Live IP & Threat Security Monitor',
+            subtitle: 'Track Web/Mobile IPs, flag suspicious bursts, and block immediately',
+            color: const Color(0xFFDC2626),
+            onTap: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => AdminSecurityMonitorScreen(state: state)),
               );
             },
           ),
