@@ -29,7 +29,7 @@ class DoctorScheduleDay {
   List<TimeInterval> intervals;
   String startTime; // legacy fallback
   String endTime;   // legacy fallback
-  int slotDurationMinutes; // 30
+  int slotDurationMinutes; // 20
 
   DoctorScheduleDay({
     required this.day,
@@ -37,7 +37,7 @@ class DoctorScheduleDay {
     List<TimeInterval>? intervals,
     this.startTime = '07:00',
     this.endTime = '22:00',
-    this.slotDurationMinutes = 30,
+    this.slotDurationMinutes = 20,
   }) : intervals = intervals ??
             (isAvailable
                 ? [TimeInterval(startTime: startTime, endTime: endTime)]

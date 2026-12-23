@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 280" fill="none">
+  <defs>
+    <clipPath id="docAvatar1">
+      <circle cx="205" cy="108" r="36"/>
+    </clipPath>
+  </defs>
+  <rect width="400" height="280" fill="#eef2e8"/>
+  <!-- Organic Sage Backdrop -->
+  <path d="M72 228c-22-46 6-118 68-140 58-21 144-42 185 8 38 46 22 104-12 132H72Z" fill="#dfe7d6"/>
+  <ellipse cx="204" cy="230" rx="134" ry="8" fill="#d0dbc4" opacity="0.65"/>
+
+  <!-- Secondary Doctor Card Behind Left -->
+  <g transform="translate(82 78) rotate(-7)">
+    <rect x="0" y="0" width="128" height="148" rx="14" fill="#f9faf7" stroke="#c8d3bf" stroke-width="2"/>
+    <circle cx="64" cy="48" r="22" fill="#e2ead8"/>
+    <circle cx="64" cy="42" r="9" fill="#b7c6ab"/>
+    <path d="M48 64c3-9 29-9 32 0" fill="#b7c6ab"/>
+    <rect x="28" y="84" width="72" height="8" rx="4" fill="#cdd7c4"/>
+    <rect x="40" y="100" width="48" height="6" rx="3" fill="#dce3d5"/>
+  </g>
+
+  <!-- Primary Selected Specialist Card -->
+  <rect x="128" y="46" width="154" height="184" rx="18" fill="#f9faf7" stroke="#212c61" stroke-width="4.5"/>
+  <rect x="134" y="52" width="142" height="172" rx="13" fill="#f9faf7"/>
+
+  <!-- Doctor Avatar (Clipped Cleanly Inside Circle) -->
+  <circle cx="205" cy="108" r="36" fill="#e5eedb"/>
+  <g clip-path="url(#docAvatar1)">
+    <path d="M188 99c0-13 34-13 34 0v6c0 9-7 16-17 16s-17-7-17-16v-6Z" fill="#e5b899"/>
+    <path d="M187 98c0-12 10-18 19-18 11 0 17 7 17 17-3-5-9-7-17-7-8 0-14 2-19 8Z" fill="#212c61"/>
+    <path d="M172 146c3-17 16-26 33-26s30 9 33 26H172Z" fill="#ffffff" stroke="#d4decb" stroke-width="1.5"/>
+    <path d="M196 121l9 14 9-14" fill="#212c61"/>
+    <path d="M191 123c-2 10 4 17 14 17s16-7 14-17" stroke="#5e9d0c" stroke-width="3" stroke-linecap="round"/>
+    <circle cx="205" cy="141" r="3.2" fill="#212c61"/>
+  </g>
+
+  <!-- 5 Rating Stars Strip -->
+  <g transform="translate(171 157)">
+    <polygon points="6,0 7.8,3.6 11.8,4.2 8.9,7 9.6,11 6,9.1 2.4,11 3.1,7 0.2,4.2 4.2,3.6" fill="#f59e0b"/>
+    <polygon points="20,0 21.8,3.6 25.8,4.2 22.9,7 23.6,11 20,9.1 16.4,11 17.1,7 14.2,4.2 18.2,3.6" fill="#f59e0b"/>
+    <polygon points="34,0 35.8,3.6 39.8,4.2 36.9,7 37.6,11 34,9.1 30.4,11 31.1,7 28.2,4.2 32.2,3.6" fill="#f59e0b"/>
+    <polygon points="48,0 49.8,3.6 53.8,4.2 50.9,7 51.6,11 48,9.1 44.4,11 45.1,7 42.2,4.2 46.2,3.6" fill="#f59e0b"/>
+    <polygon points="62,0 63.8,3.6 67.8,4.2 64.9,7 65.6,11 62,9.1 58.4,11 59.1,7 56.2,4.2 60.2,3.6" fill="#f59e0b"/>
+  </g>
+
+  <!-- Profile Lines -->
+  <rect x="158" y="180" width="94" height="8" rx="4" fill="#212c61" opacity="0.88"/>
+  <rect x="171" y="196" width="68" height="6" rx="3" fill="#c3d0b9"/>
+  <rect x="164" y="210" width="82" height="7" rx="3.5" fill="#e5eedb"/>
+
+  <!-- Verified Checkmark Seal -->
+  <circle cx="282" cy="54" r="22" fill="#5e9d0c" stroke="#eef2e8" stroke-width="4"/>
+  <path d="M273 54.5l6.2 6.2 12-12.5" stroke="#ffffff" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Floating Stethoscope Pill Badge Bottom Left -->
+  <rect x="74" y="188" width="42" height="42" rx="12" fill="#f9faf7" stroke="#c8d3bf" stroke-width="2"/>
+  <path d="M88 201v7a7 7 0 0 0 14 0v-7" stroke="#212c61" stroke-width="2.4" stroke-linecap="round"/>
+  <circle cx="102" cy="215" r="2.8" fill="#5e9d0c"/>
+</svg>

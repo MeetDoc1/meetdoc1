@@ -1,7 +1,35 @@
 export type Role = 'patient' | 'doctor' | 'admin'
 
-export interface PatientProfile {
+export interface AuthUserProfile {
   id: string
+  fullName: string
+  fullNameBn: string
+  email: string
+  phone: string
+  avatarUrl?: string
+  role: Role
+  accountStatus: 'active' | 'suspended' | 'inactive'
+  preferredLanguage: 'en' | 'bn'
+}
+
+export interface SpecialtyItem {
+  id: string
+  name: string
+  nameBn: string
+  description: string
+  icon: string
+  popular: boolean
+  active: boolean
+}
+
+export interface PatientProfile {
+  /** PostgreSQL public.patients.id UUID */
+  id: string
+  /** Linked public.profiles.id UUID */
+  userId?: string
+  /** Optional human-readable code e.g. 'pat-101' */
+  customId?: string
+  avatarUrl?: string
   name: string
   nameBn: string
   email: string
@@ -18,11 +46,12 @@ export interface PatientProfile {
   }
   allergies: string[]
   chronicConditions: string[]
-  status: 'active' | 'suspended'
+  status: 'active' | 'suspended' | 'inactive'
   joinedDate: string
 }
 
 export type AppointmentStatus =
+  | 'PENDING'
   | 'UPCOMING'
   | 'IN_PROGRESS'
   | 'COMPLETED'
@@ -30,10 +59,13 @@ export type AppointmentStatus =
   | 'RESCHEDULED'
   | 'NO_SHOW'
 
-export type PaymentStatus = 'PAID' | 'REFUNDED' | 'CREDITED' | 'PENDING'
+export type PaymentStatus = 'PAID' | 'REFUNDED' | 'CREDITED' | 'PENDING' | 'FAILED'
 
 export interface Appointment {
+  /** PostgreSQL public.appointments.id UUID */
   id: string
+  /** Optional human-readable code e.g. 'APT-8401' */
+  customId?: string
   patientId: string
   patientName: string
   patientNameBn: string
@@ -80,17 +112,19 @@ export interface Appointment {
 
 export interface TimeInterval {
   id?: string
-  startTime: string // "HH:mm" (e.g. "10:00")
-  endTime: string   // "HH:mm" (e.g. "13:00")
+  startTime: string // "HH:mm"
+  endTime: string   // "HH:mm"
 }
 
 export interface DoctorScheduleDay {
+  id?: string
+  doctorId?: string
   day: 'Monday' | 'Tuesday' | 'Wednesday' | 'Thursday' | 'Friday' | 'Saturday' | 'Sunday'
   isAvailable: boolean
   intervals: TimeInterval[]
-  startTime?: string // legacy fallback (e.g. "07:00")
-  endTime?: string   // legacy fallback (e.g. "22:00")
-  slotDurationMinutes?: number // 30
+  startTime?: string
+  endTime?: string
+  slotDurationMinutes?: number // 20
 }
 
 export interface BlackoutDate {
@@ -103,17 +137,21 @@ export interface BlackoutDate {
 
 export interface Transaction {
   id: string
+  customId?: string
   appointmentId: string
+  appointmentCustomId?: string
   patientId: string
   patientName: string
   doctorId: string
   doctorName: string
+  eventType?: 'INITIAL_BOOKING' | 'RESCHEDULING_FEE' | 'PARTIAL_REFUND' | 'FULL_REFUND' | 'DISPUTE_REFUND'
   totalAmount: number
   doctorShare: number
   platformFee: number
-  paymentMethod: 'bKash' | 'Nagad' | 'Visa/Mastercard' | 'Bank Transfer' | 'Demo Credit'
+  paymentMethod: 'bKash' | 'Nagad' | 'Visa/Mastercard' | 'Bank Transfer' | 'Demo Credit' | 'Escrow Refund'
+  transactionReference?: string
   status: PaymentStatus
-  date: string // YYYY-MM-DD HH:mm
+  date: string
   refundReason?: string
   refundedAt?: string
 }
@@ -134,6 +172,7 @@ export interface NotificationItem {
 
 export interface ReviewItem {
   id: string
+  customId?: string
   appointmentId: string
   patientId: string
   patientName: string
@@ -149,6 +188,7 @@ export interface ReviewItem {
 
 export interface DisputeItem {
   id: string
+  customId?: string
   appointmentId: string
   patientId: string
   patientName: string
@@ -163,6 +203,7 @@ export interface DisputeItem {
 
 export interface AuditSession {
   id: string
+  customId?: string
   appointmentId: string
   doctorName: string
   patientName: string
@@ -170,12 +211,27 @@ export interface AuditSession {
   durationMinutes: number
   status: 'ACTIVE' | 'ENDED' | 'PENDING'
   verifiedStatus: 'VERIFIED' | 'UNVERIFIED'
-  encryption: 'E2EE (Simulated)'
+  encryption: string
+}
+
+export interface AuditLogItem {
+  id: string
+  action: string
+  actorId?: string
+  actorName: string
+  actorRole: string
+  target: string
+  details?: Record<string, unknown> | null
+  status: string
+  timestamp: string
 }
 
 export interface MedicalRecordItem {
   id: string
+  customId?: string
   patientId: string
+  doctorId?: string
+  appointmentId?: string
   title: string
   titleBn: string
   type: 'Prescription' | 'Lab Report' | 'Imaging' | 'Clinical Summary'
@@ -198,4 +254,3 @@ export interface MedicalRecordItem {
     }>
   }
 }
-

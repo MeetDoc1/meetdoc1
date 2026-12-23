@@ -1,8 +1,12 @@
-import React, { createContext, useContext, useState, useEffect } from 'react'
+import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react'
+import type { Session } from '@supabase/supabase-js'
 import type {
   Role,
+  AuthUserProfile,
+  SpecialtyItem,
   PatientProfile,
   Appointment,
+  AppointmentStatus,
   DoctorScheduleDay,
   BlackoutDate,
   Transaction,
@@ -10,35 +14,123 @@ import type {
   ReviewItem,
   DisputeItem,
   AuditSession,
+  AuditLogItem,
   MedicalRecordItem,
 } from '../types/models'
 import type { Doctor } from '../types/doctor'
-import { MOCK_DOCTORS } from '../data/mockDoctors'
+import type {
+  DbProfileRow,
+  DbSpecialtyRow,
+  DbPatientRow,
+  DbDoctorRow,
+  DbPublicDoctorRow,
+  DbDoctorScheduleRow,
+  DbBlackoutDateRow,
+  DbAppointmentRow,
+  DbPaymentRow,
+  DbReviewRow,
+  DbDisputeRow,
+  DbMedicalRecordRow,
+  DbNotificationRow,
+  DbAuditLogRow,
+  DbAuditSessionRow,
+  DbBookedSlotRow,
+  DbPaymentMethod,
+  DbMedicalRecordType,
+  DbDayOfWeek,
+  DbDoctorGender,
+  DbPrescription,
+} from '../types/database'
+import { supabase, isSupabaseConfigured, getClinicDateIso } from '../lib/supabase'
 import {
-  INITIAL_PATIENTS,
-  INITIAL_APPOINTMENTS,
-  INITIAL_SCHEDULE,
-  INITIAL_BLACKOUT_DATES,
-  INITIAL_TRANSACTIONS,
-  INITIAL_NOTIFICATIONS,
-  INITIAL_REVIEWS,
-  INITIAL_DISPUTES,
-  INITIAL_AUDIT_SESSIONS,
-  INITIAL_MEDICAL_RECORDS,
-} from '../data/mockInitialData'
+  uploadAvatarFile,
+  uploadMedicalVaultFile,
+  createMedicalVaultSignedUrl,
+  deleteMedicalVaultFile,
+} from '../lib/storage'
+import { initiatePayment } from '../lib/paymentGateway'
+
+const WEEKDAYS_ORDERED: DbDayOfWeek[] = [
+  'Monday',
+  'Tuesday',
+  'Wednesday',
+  'Thursday',
+  'Friday',
+  'Saturday',
+  'Sunday',
+]
+
+export interface ActionResult {
+  success: boolean
+  error?: string
+  message?: string
+}
+
+export interface BookAppointmentResult extends ActionResult {
+  appointmentId?: string
+  customId?: string
+  paymentStatus?: 'PAID' | 'PENDING'
+  paymentNotice?: string
+}
+
+export interface CancelAppointmentResult extends ActionResult {
+  refundType?: 'full' | 'partial' | 'forfeited'
+  refundAmount?: number
+}
+
+export interface DelayAppointmentsResult extends ActionResult {
+  delayedCount: number
+  conflictCount: number
+  message: string
+}
+
+export interface CreateDoctorPayload {
+  email: string
+  password: string
+  fullName: string
+  fullNameBn?: string
+  bmdcRegNumber: string
+  degrees: string
+  specialty: string
+  consultationFee: number
+  affiliation: string
+  gender: DbDoctorGender
+}
 
 interface AppContextType {
-  // Role & active identity
-  currentRole: Role
-  setCurrentRole: (role: Role) => void
-  currentPatient: PatientProfile
-  currentDoctor: Doctor
-  selectDoctor: (id: string) => void
+  // Supabase & Auth state
+  isSupabaseReady: boolean
+  session: Session | null
+  authUser: AuthUserProfile | null
+  isAuthenticated: boolean
+  authLoading: boolean
+  dataLoading: boolean
+  dataError: string | null
 
-  // Data collections
+  // Role & active authenticated entities
+  currentRole: Role
+  currentPatient: PatientProfile | null
+  currentDoctor: Doctor | null
+
+  // Auth Actions
+  signIn: (email: string, password: string) => Promise<{ success: boolean; role?: Role; error?: string }>
+  signInWithGoogle: (redirectPath?: string | null) => Promise<{ success: boolean; error?: string }>
+  signUpPatient: (params: {
+    email: string
+    password: string
+    fullName: string
+    phone?: string
+    preferredLanguage?: 'en' | 'bn'
+  }) => Promise<{ success: boolean; requiresEmailVerification?: boolean; error?: string }>
+  signOut: () => Promise<void>
+  refreshAllData: () => Promise<void>
+
+  // Database collections (all 14 tables)
+  specialties: SpecialtyItem[]
   doctors: Doctor[]
   patients: PatientProfile[]
   appointments: Appointment[]
+  doctorSchedules: Record<string, DoctorScheduleDay[]>
   schedule: DoctorScheduleDay[]
   blackoutDates: BlackoutDate[]
   transactions: Transaction[]
@@ -46,7 +138,12 @@ interface AppContextType {
   reviews: ReviewItem[]
   disputes: DisputeItem[]
   auditSessions: AuditSession[]
+  auditLogs: AuditLogItem[]
   medicalRecords: MedicalRecordItem[]
+
+  // Availability lookup (privacy-safe RPC)
+  getScheduleForDoctor: (doctorId: string) => DoctorScheduleDay[]
+  fetchDoctorBookedSlots: (doctorId: string) => Promise<DbBookedSlotRow[]>
 
   // Patient Actions
   bookAppointment: (params: {
@@ -56,207 +153,891 @@ interface AppContextType {
     reason: string
     symptoms?: string[]
     paymentMethod: 'bKash' | 'Nagad' | 'Visa/Mastercard'
-  }) => { success: boolean; appointmentId?: string; error?: string }
-
+    customerPhone?: string
+  }) => Promise<BookAppointmentResult>
   rescheduleAppointment: (
     appointmentId: string,
     newDate: string,
     newTime: string
-  ) => { success: boolean; error?: string }
-
+  ) => Promise<ActionResult>
   cancelAppointment: (
     appointmentId: string,
     reason: string
-  ) => { success: boolean; refundType?: 'full' | 'partial' | 'forfeited'; error?: string }
+  ) => Promise<CancelAppointmentResult>
+  submitReview: (params: {
+    appointmentId: string
+    rating: number
+    comment: string
+    commentBn?: string
+  }) => Promise<ActionResult>
+  createDispute: (params: {
+    appointmentId: string
+    doctorId: string
+    reason: string
+  }) => Promise<ActionResult>
+
+  // Medical Records & Storage Actions
+  uploadMedicalRecord: (params: {
+    title: string
+    type: DbMedicalRecordType
+    file: File
+    doctorId?: string
+    appointmentId?: string
+  }) => Promise<ActionResult>
+  deleteMedicalRecord: (recordId: string) => Promise<ActionResult>
+  getMedicalRecordDownloadUrl: (storagePath: string) => Promise<string>
+  uploadUserAvatar: (file: File) => Promise<{ success: boolean; url?: string; error?: string }>
 
   // Doctor Actions
-  updateSchedule: (newSchedule: DoctorScheduleDay[]) => void
-  addBlackoutDate: (date: string, reason: string, reasonBn?: string) => void
-  removeBlackoutDate: (id: string) => void
+  updateSchedule: (newSchedule: DoctorScheduleDay[]) => Promise<ActionResult>
+  addBlackoutDate: (date: string, reason: string, reasonBn?: string) => Promise<ActionResult>
+  removeBlackoutDate: (id: string) => Promise<ActionResult>
   doctorDelayAppointments: (
     appointmentIds: string[],
     delayMinutes: number,
     reason: string
-  ) => { success: boolean; delayedCount: number; conflictCount: number; message: string }
+  ) => Promise<DelayAppointmentsResult>
+  doctorCancelAppointment: (appointmentId: string, reason: string) => Promise<ActionResult>
+  updateAppointmentStatus: (appointmentId: string, status: AppointmentStatus) => Promise<ActionResult>
   saveClinicalNotes: (
     appointmentId: string,
     notes: string,
-    prescription?: Appointment['prescription']
-  ) => void
-  completeConsultation: (appointmentId: string) => void
-  updateDoctorProfile: (doctorId: string, updates: Partial<Doctor>) => void
+    prescription?: DbPrescription
+  ) => Promise<ActionResult>
+  completeConsultation: (
+    appointmentId: string,
+    notes: string,
+    prescription: DbPrescription
+  ) => Promise<ActionResult>
+  respondToReview: (reviewId: string, responseText: string) => Promise<ActionResult>
+  updateDoctorProfile: (doctorId: string, updates: Partial<Doctor>) => Promise<ActionResult>
 
   // Admin Actions
-  addDoctor: (doctor: Omit<Doctor, 'id'>) => void
-  updateDoctor: (doctorId: string, updates: Partial<Doctor>) => void
-  toggleDoctorStatus: (doctorId: string) => void
-  toggleDoctorVerification: (doctorId: string) => void
-  updatePatientStatus: (patientId: string, status: 'active' | 'suspended') => void
-  updatePatientProfile: (patientId: string, updates: Partial<PatientProfile>) => void
-  moderateReview: (reviewId: string, status: 'visible' | 'hidden' | 'under_review') => void
-  resolveDispute: (disputeId: string, notes: string, grantRefund: boolean) => void
-  processRefund: (transactionId: string, refundReason: string) => void
+  addDoctor: (payload: CreateDoctorPayload) => Promise<ActionResult>
+  updateDoctor: (doctorId: string, updates: Partial<Doctor>) => Promise<ActionResult>
+  toggleDoctorStatus: (doctorId: string) => Promise<ActionResult>
+  toggleDoctorVerification: (doctorId: string) => Promise<ActionResult>
+  updatePatientStatus: (patientId: string, status: 'active' | 'suspended') => Promise<ActionResult>
+  updatePatientProfile: (patientId: string, updates: Partial<PatientProfile>) => Promise<ActionResult>
+  moderateReview: (reviewId: string, status: 'visible' | 'hidden' | 'under_review') => Promise<ActionResult>
+  resolveDispute: (disputeId: string, notes: string, grantRefund: boolean) => Promise<ActionResult>
+  processRefund: (transactionId: string, refundReason: string) => Promise<ActionResult>
 
-  // Common Actions
-  markNotificationAsRead: (id: string) => void
-  markAllNotificationsAsRead: () => void
+  // Notification Actions
+  markNotificationAsRead: (id: string) => Promise<ActionResult>
+  markAllNotificationsAsRead: () => Promise<ActionResult>
   unreadNotificationCount: number
-  resetAllData: () => void
-}
-
-const STORAGE_KEYS = {
-  ROLE: 'meetdoc_role',
-  DOCTORS: 'meetdoc_doctors_v2',
-  PATIENTS: 'meetdoc_patients_v2',
-  APPOINTMENTS: 'meetdoc_appointments_v2',
-  SCHEDULE: 'meetdoc_schedule_v2',
-  BLACKOUT: 'meetdoc_blackout_v2',
-  TRANSACTIONS: 'meetdoc_transactions_v2',
-  NOTIFICATIONS: 'meetdoc_notifications_v2',
-  REVIEWS: 'meetdoc_reviews_v2',
-  DISPUTES: 'meetdoc_disputes_v2',
-  AUDIT: 'meetdoc_audit_v2',
-  RECORDS: 'meetdoc_records_v2',
-  CURRENT_DOC: 'meetdoc_curr_doc',
-  CURRENT_PAT: 'meetdoc_curr_pat',
-}
-
-const loadStorage = <T,>(key: string, fallback: T): T => {
-  try {
-    const item = localStorage.getItem(key)
-    return item ? JSON.parse(item) : fallback
-  } catch {
-    return fallback
-  }
 }
 
 const AppContext = createContext<AppContextType | undefined>(undefined)
 
+function formatTimestamp(iso: string | null | undefined): string {
+  if (!iso) return ''
+  return iso.replace('T', ' ').substring(0, 16)
+}
+
+function mapProfile(row: DbProfileRow): AuthUserProfile {
+  return {
+    id: row.id,
+    fullName: row.full_name,
+    fullNameBn: row.full_name_bn || row.full_name,
+    email: row.email,
+    phone: row.phone || '',
+    avatarUrl: row.avatar_url || undefined,
+    role: row.role,
+    accountStatus: row.account_status,
+    preferredLanguage: row.preferred_language,
+  }
+}
+
+function mapPublicDoctor(row: DbPublicDoctorRow): Doctor {
+  return {
+    id: row.id,
+    userId: row.user_id,
+    customId: row.custom_id || undefined,
+    name: row.full_name,
+    nameBn: row.full_name_bn || row.full_name,
+    avatarUrl: row.avatar_url || undefined,
+    degrees: row.degrees,
+    specialtyId: row.specialty_id || undefined,
+    specialty: row.specialty,
+    specialtyBn: row.specialty_bn || row.specialty,
+    experienceYears: row.experience_years,
+    affiliation: row.affiliation,
+    affiliationBn: row.affiliation_bn || row.affiliation,
+    rating: Number(row.rating) || 5.0,
+    reviewCount: row.review_count || 0,
+    languages: row.languages || ['English', 'Bengali'],
+    languagesBn: row.languages_bn || ['ইংরেজি', 'বাংলা'],
+    consultationFee: row.consultation_fee,
+    currency: row.currency || '৳',
+    nextAvailable: row.is_online ? 'Available (Next 7 Days)' : 'By Schedule',
+    nextAvailableBn: row.is_online ? 'স্লট উপলব্ধ (পরবর্তী ৭ দিন)' : 'শিডিউল অনুযায়ী',
+    isOnline: row.is_online,
+    gender: row.gender,
+    isVerified: row.is_verified,
+    status: row.status,
+    bmdcRegNumber: row.bmdc_reg_number,
+    about: row.about || '',
+    aboutBn: row.about_bn || row.about || '',
+  }
+}
+
+function mapDoctorRow(row: DbDoctorRow): Doctor {
+  return {
+    id: row.id,
+    userId: row.user_id,
+    customId: row.custom_id || undefined,
+    name: row.profiles?.full_name || 'Dr. Specialist',
+    nameBn: row.profiles?.full_name_bn || row.profiles?.full_name || 'ডা. বিশেষজ্ঞ',
+    avatarUrl: row.profiles?.avatar_url || undefined,
+    degrees: row.degrees,
+    specialtyId: row.specialty_id || undefined,
+    specialty: row.specialty,
+    specialtyBn: row.specialty_bn || row.specialty,
+    experienceYears: row.experience_years,
+    affiliation: row.affiliation,
+    affiliationBn: row.affiliation_bn || row.affiliation,
+    rating: Number(row.rating) || 5.0,
+    reviewCount: row.review_count || 0,
+    languages: row.languages || ['English', 'Bengali'],
+    languagesBn: row.languages_bn || ['ইংরেজি', 'বাংলা'],
+    consultationFee: row.consultation_fee,
+    currency: row.currency || '৳',
+    nextAvailable: row.is_online ? 'Available (Next 7 Days)' : 'By Schedule',
+    nextAvailableBn: row.is_online ? 'স্লট উপলব্ধ (পরবর্তী ৭ দিন)' : 'শিডিউল অনুযায়ী',
+    isOnline: row.is_online,
+    gender: row.gender,
+    isVerified: row.is_verified,
+    status: row.status,
+    bmdcRegNumber: row.bmdc_reg_number,
+    email: row.profiles?.email || undefined,
+    phone: row.profiles?.phone || undefined,
+    about: row.about || '',
+    aboutBn: row.about_bn || row.about || '',
+  }
+}
+
+function mapPatientRow(row: DbPatientRow): PatientProfile {
+  return {
+    id: row.id,
+    userId: row.user_id,
+    customId: row.custom_id || undefined,
+    avatarUrl: row.profiles?.avatar_url || undefined,
+    name: row.profiles?.full_name || 'Patient',
+    nameBn: row.profiles?.full_name_bn || row.profiles?.full_name || 'রোগী',
+    email: row.profiles?.email || '',
+    phone: row.profiles?.phone || '',
+    age: row.age ?? 0,
+    gender: row.gender || 'other',
+    bloodGroup: row.blood_group || '',
+    address: row.address || '',
+    preferredLanguage: row.profiles?.preferred_language || 'en',
+    emergencyContact: {
+      name: row.emergency_contact?.name || '',
+      relationship: row.emergency_contact?.relationship || '',
+      phone: row.emergency_contact?.phone || '',
+    },
+    allergies: row.allergies || [],
+    chronicConditions: row.chronic_conditions || [],
+    status: row.profiles?.account_status || 'active',
+    joinedDate: (row.profiles?.created_at || row.created_at || '').substring(0, 10),
+  }
+}
+
+function mapAppointmentRow(row: DbAppointmentRow): Appointment {
+  return {
+    id: row.id,
+    customId: row.custom_id || undefined,
+    patientId: row.patient_id,
+    patientName: row.patients?.profiles?.full_name || 'Patient',
+    patientNameBn: row.patients?.profiles?.full_name_bn || row.patients?.profiles?.full_name || 'রোগী',
+    patientPhone: row.patients?.profiles?.phone || '',
+    doctorId: row.doctor_id,
+    doctorName: row.doctors?.profiles?.full_name || 'Doctor',
+    doctorNameBn: row.doctors?.profiles?.full_name_bn || row.doctors?.profiles?.full_name || 'ডাক্তার',
+    doctorSpecialty: row.doctors?.specialty || '',
+    doctorSpecialtyBn: row.doctors?.specialty_bn || row.doctors?.specialty || '',
+    date: row.appointment_date,
+    time: row.start_time.substring(0, 5),
+    durationMinutes: row.duration_minutes || 20,
+    consultationFee: row.consultation_fee,
+    doctorShare: row.doctor_share,
+    platformFee: row.platform_fee,
+    reschedulingFee: row.rescheduling_fee || 0,
+    status: row.status,
+    paymentStatus: row.payment_status,
+    reasonForVisit: row.reason_for_visit,
+    symptoms: row.symptoms || [],
+    notes: row.clinical_notes || undefined,
+    prescription: row.prescription || undefined,
+    meetingRoomId: row.meeting_room_id,
+    isDelayed: row.is_delayed,
+    delayMinutes: row.delay_minutes,
+    delayReason: row.delay_reason || undefined,
+    cancellationReason: row.cancellation_reason || undefined,
+    cancelledAt: row.cancelled_at ? formatTimestamp(row.cancelled_at) : undefined,
+    rescheduledFromId: row.rescheduled_from_id || undefined,
+    createdAt: formatTimestamp(row.created_at),
+  }
+}
+
+function buildEmptyWeekSchedule(doctorId?: string): DoctorScheduleDay[] {
+  return WEEKDAYS_ORDERED.map((day) => ({
+    doctorId,
+    day,
+    isAvailable: false,
+    intervals: [],
+    slotDurationMinutes: 20,
+  }))
+}
+
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  // Active role
-  const [currentRole, setCurrentRoleState] = useState<Role>(() =>
-    (localStorage.getItem(STORAGE_KEYS.ROLE) as Role) || 'patient'
-  )
+  const [session, setSession] = useState<Session | null>(null)
+  const [authUser, setAuthUser] = useState<AuthUserProfile | null>(null)
+  const [authLoading, setAuthLoading] = useState<boolean>(isSupabaseConfigured)
+  const [dataLoading, setDataLoading] = useState<boolean>(false)
+  const [dataError, setDataError] = useState<string | null>(null)
 
-  // Primary entities
-  const [doctors, setDoctors] = useState<Doctor[]>(() =>
-    loadStorage(STORAGE_KEYS.DOCTORS, MOCK_DOCTORS)
-  )
-  const [patients, setPatients] = useState<PatientProfile[]>(() =>
-    loadStorage(STORAGE_KEYS.PATIENTS, INITIAL_PATIENTS)
-  )
-  const [appointments, setAppointments] = useState<Appointment[]>(() =>
-    loadStorage(STORAGE_KEYS.APPOINTMENTS, INITIAL_APPOINTMENTS)
-  )
-  const [schedule, setSchedule] = useState<DoctorScheduleDay[]>(() => {
-    const raw = loadStorage(STORAGE_KEYS.SCHEDULE, INITIAL_SCHEDULE)
-    return raw.map((day: any) => {
-      if (Array.isArray(day.intervals) && day.intervals.length > 0) {
-        return day as DoctorScheduleDay
-      }
-      if (day.isAvailable && day.startTime && day.endTime) {
-        return {
-          ...day,
-          intervals: [{ startTime: day.startTime, endTime: day.endTime }],
-        } as DoctorScheduleDay
-      }
-      return {
-        ...day,
-        intervals: [],
-      } as DoctorScheduleDay
-    })
-  })
-  const [blackoutDates, setBlackoutDates] = useState<BlackoutDate[]>(() =>
-    loadStorage(STORAGE_KEYS.BLACKOUT, INITIAL_BLACKOUT_DATES)
-  )
-  const [transactions, setTransactions] = useState<Transaction[]>(() =>
-    loadStorage(STORAGE_KEYS.TRANSACTIONS, INITIAL_TRANSACTIONS)
-  )
-  const [notifications, setNotifications] = useState<NotificationItem[]>(() =>
-    loadStorage(STORAGE_KEYS.NOTIFICATIONS, INITIAL_NOTIFICATIONS)
-  )
-  const [reviews, setReviews] = useState<ReviewItem[]>(() =>
-    loadStorage(STORAGE_KEYS.REVIEWS, INITIAL_REVIEWS)
-  )
-  const [disputes, setDisputes] = useState<DisputeItem[]>(() =>
-    loadStorage(STORAGE_KEYS.DISPUTES, INITIAL_DISPUTES)
-  )
-  const [auditSessions] = useState<AuditSession[]>(() =>
-    loadStorage(STORAGE_KEYS.AUDIT, INITIAL_AUDIT_SESSIONS)
-  )
-  const [medicalRecords] = useState<MedicalRecordItem[]>(() =>
-    loadStorage(STORAGE_KEYS.RECORDS, INITIAL_MEDICAL_RECORDS)
-  )
+  const [specialties, setSpecialties] = useState<SpecialtyItem[]>([])
+  const [doctors, setDoctors] = useState<Doctor[]>([])
+  const [patients, setPatients] = useState<PatientProfile[]>([])
+  const [appointments, setAppointments] = useState<Appointment[]>([])
+  const [doctorSchedules, setDoctorSchedules] = useState<Record<string, DoctorScheduleDay[]>>({})
+  const [blackoutDates, setBlackoutDates] = useState<BlackoutDate[]>([])
+  const [transactions, setTransactions] = useState<Transaction[]>([])
+  const [notifications, setNotifications] = useState<NotificationItem[]>([])
+  const [reviews, setReviews] = useState<ReviewItem[]>([])
+  const [disputes, setDisputes] = useState<DisputeItem[]>([])
+  const [auditSessions, setAuditSessions] = useState<AuditSession[]>([])
+  const [auditLogs, setAuditLogs] = useState<AuditLogItem[]>([])
+  const [medicalRecords, setMedicalRecords] = useState<MedicalRecordItem[]>([])
 
-  // Selected identities for mock sessions
-  const [currentPatientId] = useState<string>('pat-101')
-  const [currentDoctorId, setCurrentDoctorId] = useState<string>('doc-001')
+  const clearPrivateCollections = useCallback(() => {
+    setPatients([])
+    setAppointments([])
+    setTransactions([])
+    setNotifications([])
+    setDisputes([])
+    setAuditSessions([])
+    setAuditLogs([])
+    setMedicalRecords([])
+  }, [])
 
-  // Auto-sync state to localStorage
-  useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.ROLE, currentRole)
-  }, [currentRole])
-
-  useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.DOCTORS, JSON.stringify(doctors))
-  }, [doctors])
-
-  useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.PATIENTS, JSON.stringify(patients))
-  }, [patients])
-
-  useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.APPOINTMENTS, JSON.stringify(appointments))
-  }, [appointments])
-
-  useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.SCHEDULE, JSON.stringify(schedule))
-  }, [schedule])
-
-  useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.BLACKOUT, JSON.stringify(blackoutDates))
-  }, [blackoutDates])
-
-  useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.TRANSACTIONS, JSON.stringify(transactions))
-  }, [transactions])
-
-  useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.NOTIFICATIONS, JSON.stringify(notifications))
-  }, [notifications])
-
-  useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.REVIEWS, JSON.stringify(reviews))
-  }, [reviews])
-
-  useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.DISPUTES, JSON.stringify(disputes))
-  }, [disputes])
-
-  const setCurrentRole = (role: Role) => {
-    setCurrentRoleState(role)
-    localStorage.setItem(STORAGE_KEYS.ROLE, role)
-  }
-
-  const currentPatient =
-    patients.find((p) => p.id === currentPatientId) || patients[0] || INITIAL_PATIENTS[0]
-  const currentDoctor =
-    doctors.find((d) => d.id === currentDoctorId) || doctors[0] || MOCK_DOCTORS[0]
-
-  const selectDoctor = (id: string) => {
-    if (doctors.some((d) => d.id === id)) {
-      setCurrentDoctorId(id)
+  const loadProfileForSession = useCallback(async (activeSession: Session | null): Promise<AuthUserProfile | null> => {
+    if (!isSupabaseConfigured || !activeSession?.user) {
+      setAuthUser(null)
+      return null
     }
+
+    const { data, error } = await supabase
+      .from('profiles')
+      .select('*')
+      .eq('id', activeSession.user.id)
+      .maybeSingle()
+
+    if (error) {
+      console.error('Failed to fetch authenticated profile:', error.message)
+      setDataError(`Unable to load user profile: ${error.message}`)
+      setAuthUser(null)
+      return null
+    }
+
+    if (!data) {
+      setDataError('Authenticated user has no matching row in public.profiles.')
+      setAuthUser(null)
+      return null
+    }
+
+    const mapped = mapProfile(data as DbProfileRow)
+    setAuthUser(mapped)
+    return mapped
+  }, [])
+
+  const loadAllData = useCallback(
+    async (activeProfile: AuthUserProfile | null) => {
+      if (!isSupabaseConfigured) {
+        setDataError(null)
+        return
+      }
+
+      setDataLoading(true)
+      setDataError(null)
+
+      try {
+        // 1. Specialties (public active, admin sees all via RLS)
+        const specPromise = supabase
+          .from('specialties')
+          .select('*')
+          .order('popular', { ascending: false })
+          .order('name', { ascending: true })
+
+        // 2. Doctors:
+        //    - Unauthenticated: use safe RPC get_public_doctors() (no email/phone PII)
+        //    - Authenticated: query doctors joined with profiles (RLS filters appropriately)
+        const doctorsPromise = activeProfile
+          ? supabase
+              .from('doctors')
+              .select('*, profiles(id, full_name, full_name_bn, email, phone, avatar_url)')
+              .order('rating', { ascending: false })
+          : supabase.rpc('get_public_doctors')
+
+        // 3. Doctor schedules & blackout dates
+        const schedulesPromise = supabase.from('doctor_schedules').select('*')
+        const blackoutsPromise = supabase
+          .from('blackout_dates')
+          .select('*')
+          .order('date', { ascending: true })
+
+        // 4. Reviews
+        const reviewsPromise = supabase
+          .from('reviews')
+          .select('*, patients(profiles(full_name)), doctors(profiles(full_name))')
+          .order('created_at', { ascending: false })
+
+        const [specRes, docRes, schedRes, blkRes, revRes] = await Promise.all([
+          specPromise,
+          doctorsPromise,
+          schedulesPromise,
+          blackoutsPromise,
+          reviewsPromise,
+        ])
+
+        if (specRes.data) {
+          setSpecialties(
+            (specRes.data as DbSpecialtyRow[]).map((s) => ({
+              id: s.id,
+              name: s.name,
+              nameBn: s.name_bn,
+              description: s.description || '',
+              icon: s.icon || 'StethoscopeIcon',
+              popular: s.popular,
+              active: s.active,
+            }))
+          )
+        }
+
+        if (docRes.data) {
+          if (activeProfile) {
+            setDoctors((docRes.data as DbDoctorRow[]).map(mapDoctorRow))
+          } else {
+            setDoctors((docRes.data as DbPublicDoctorRow[]).map(mapPublicDoctor))
+          }
+        } else if (docRes.error) {
+          setDataError(`Doctors query error: ${docRes.error.message}`)
+        }
+
+        if (schedRes.data) {
+          const grouped: Record<string, DoctorScheduleDay[]> = {}
+          for (const row of schedRes.data as DbDoctorScheduleRow[]) {
+            if (!grouped[row.doctor_id]) {
+              grouped[row.doctor_id] = buildEmptyWeekSchedule(row.doctor_id)
+            }
+            const idx = grouped[row.doctor_id].findIndex((d) => d.day === row.day_of_week)
+            const mappedDay: DoctorScheduleDay = {
+              id: row.id,
+              doctorId: row.doctor_id,
+              day: row.day_of_week,
+              isAvailable: row.is_available,
+              intervals: Array.isArray(row.intervals) ? row.intervals : [],
+              slotDurationMinutes: row.slot_duration_minutes || 20,
+            }
+            if (idx >= 0) grouped[row.doctor_id][idx] = mappedDay
+            else grouped[row.doctor_id].push(mappedDay)
+          }
+          setDoctorSchedules(grouped)
+        }
+
+        if (blkRes.data) {
+          setBlackoutDates(
+            (blkRes.data as DbBlackoutDateRow[]).map((b) => ({
+              id: b.id,
+              doctorId: b.doctor_id,
+              date: b.date,
+              reason: b.reason,
+              reasonBn: b.reason_bn || b.reason,
+            }))
+          )
+        }
+
+        if (revRes.data) {
+          setReviews(
+            (revRes.data as DbReviewRow[]).map((r) => ({
+              id: r.id,
+              customId: r.custom_id || undefined,
+              appointmentId: r.appointment_id,
+              patientId: r.patient_id,
+              patientName: r.patients?.profiles?.full_name || 'Verified Patient',
+              doctorId: r.doctor_id,
+              doctorName: r.doctors?.profiles?.full_name || 'Doctor',
+              rating: r.rating,
+              comment: r.comment,
+              commentBn: r.comment_bn || undefined,
+              date: (r.created_at || '').substring(0, 10),
+              status: r.status,
+              response: r.doctor_response || undefined,
+            }))
+          )
+        }
+
+        // Unauthenticated visitors stop here
+        if (!activeProfile) {
+          clearPrivateCollections()
+          return
+        }
+
+        // 5. Authenticated RLS-protected collections
+        const [
+          patientsRes,
+          aptsRes,
+          txnsRes,
+          notifsRes,
+          disputesRes,
+          auditSessionsRes,
+          recordsRes,
+          auditLogsRes,
+        ] = await Promise.all([
+          supabase
+            .from('patients')
+            .select(
+              '*, profiles(id, full_name, full_name_bn, email, phone, avatar_url, account_status, preferred_language, created_at)'
+            )
+            .order('created_at', { ascending: false }),
+          supabase
+            .from('appointments')
+            .select(
+              '*, patients(id, custom_id, profiles(full_name, full_name_bn, phone)), doctors(id, custom_id, specialty, specialty_bn, profiles(full_name, full_name_bn))'
+            )
+            .order('appointment_date', { ascending: false })
+            .order('start_time', { ascending: true }),
+          supabase
+            .from('payments_and_refunds')
+            .select('*, appointments(custom_id), patients(profiles(full_name)), doctors(profiles(full_name))')
+            .order('created_at', { ascending: false }),
+          supabase
+            .from('notifications')
+            .select('*')
+            .eq('recipient_id', activeProfile.id)
+            .order('created_at', { ascending: false }),
+          supabase
+            .from('disputes')
+            .select('*, patients(profiles(full_name)), doctors(profiles(full_name))')
+            .order('created_at', { ascending: false }),
+          supabase.from('audit_sessions').select('*').order('created_at', { ascending: false }),
+          // Admins are strictly blocked from private medical records by RLS (returns 0 rows)
+          activeProfile.role === 'admin'
+            ? Promise.resolve({ data: [] as DbMedicalRecordRow[], error: null })
+            : supabase
+                .from('medical_records')
+                .select('*')
+                .order('record_date', { ascending: false }),
+          activeProfile.role === 'admin'
+            ? supabase
+                .from('audit_logs')
+                .select('*')
+                .order('created_at', { ascending: false })
+                .limit(100)
+            : Promise.resolve({ data: [] as DbAuditLogRow[], error: null }),
+        ])
+
+        if (patientsRes.data) {
+          setPatients((patientsRes.data as DbPatientRow[]).map(mapPatientRow))
+        }
+        if (aptsRes.data) {
+          setAppointments((aptsRes.data as DbAppointmentRow[]).map(mapAppointmentRow))
+        }
+        if (txnsRes.data) {
+          setTransactions(
+            (txnsRes.data as DbPaymentRow[]).map((t) => ({
+              id: t.id,
+              customId: t.custom_id || undefined,
+              appointmentId: t.appointment_id,
+              appointmentCustomId: t.appointments?.custom_id || undefined,
+              patientId: t.patient_id,
+              patientName: t.patients?.profiles?.full_name || 'Patient',
+              doctorId: t.doctor_id,
+              doctorName: t.doctors?.profiles?.full_name || 'Doctor',
+              eventType: t.event_type,
+              totalAmount: t.amount,
+              doctorShare: t.doctor_share,
+              platformFee: t.platform_fee,
+              paymentMethod: t.payment_method,
+              transactionReference: t.transaction_reference || undefined,
+              status: t.status,
+              date: formatTimestamp(t.created_at),
+              refundReason: t.refund_reason || undefined,
+            }))
+          )
+        }
+        if (notifsRes.data) {
+          setNotifications(
+            (notifsRes.data as DbNotificationRow[]).map((n) => ({
+              id: n.id,
+              recipientRole: n.recipient_role,
+              recipientId: n.recipient_id,
+              title: n.title,
+              titleBn: n.title_bn,
+              message: n.message,
+              messageBn: n.message_bn,
+              timestamp: formatTimestamp(n.created_at),
+              read: n.read,
+              category: n.category,
+              link: n.link || undefined,
+            }))
+          )
+        }
+        if (disputesRes.data) {
+          setDisputes(
+            (disputesRes.data as DbDisputeRow[]).map((d) => ({
+              id: d.id,
+              customId: d.custom_id || undefined,
+              appointmentId: d.appointment_id,
+              patientId: d.patient_id,
+              patientName: d.patients?.profiles?.full_name || 'Patient',
+              doctorId: d.doctor_id,
+              doctorName: d.doctors?.profiles?.full_name || 'Doctor',
+              reason: d.reason,
+              status: d.status,
+              createdAt: formatTimestamp(d.created_at),
+              resolutionNotes: d.resolution_notes || undefined,
+              refundGranted: d.refund_granted,
+            }))
+          )
+        }
+        if (auditSessionsRes.data) {
+          setAuditSessions(
+            (auditSessionsRes.data as DbAuditSessionRow[]).map((s) => ({
+              id: s.id,
+              customId: s.custom_id || undefined,
+              appointmentId: s.appointment_id,
+              doctorName: s.doctor_name,
+              patientName: s.patient_name,
+              startTime: s.start_time,
+              durationMinutes: s.duration_minutes,
+              status: s.status,
+              verifiedStatus: s.verified_status === 'VERIFIED' ? 'VERIFIED' : 'UNVERIFIED',
+              encryption: s.encryption,
+            }))
+          )
+        }
+        if (recordsRes.data) {
+          setMedicalRecords(
+            (recordsRes.data as DbMedicalRecordRow[]).map((rec) => ({
+              id: rec.id,
+              customId: rec.custom_id || undefined,
+              patientId: rec.patient_id,
+              doctorId: rec.doctor_id || undefined,
+              appointmentId: rec.appointment_id || undefined,
+              title: rec.title,
+              titleBn: rec.title_bn || rec.title,
+              type: rec.type,
+              doctorName: rec.doctor_name || 'MeetDoc Clinician',
+              date: rec.record_date,
+              fileName: rec.file_name,
+              fileSize: rec.file_size || '—',
+              fileUrl: rec.file_url || undefined,
+              interpretation: rec.interpretation
+                ? {
+                    summary: rec.interpretation.summary || '',
+                    summaryBn: rec.interpretation.summaryBn || rec.interpretation.summary || '',
+                    findings: rec.interpretation.findings || [],
+                    findingsBn: rec.interpretation.findingsBn || rec.interpretation.findings || [],
+                    medicines: (rec.interpretation.medicines || []).map((m) => ({
+                      name: m.name,
+                      dosage: m.dosage,
+                      frequency: m.frequency,
+                      instructions: m.instructions,
+                      instructionsBn: m.instructionsBn || m.instructions,
+                    })),
+                  }
+                : undefined,
+            }))
+          )
+        }
+        if (auditLogsRes.data) {
+          setAuditLogs(
+            (auditLogsRes.data as DbAuditLogRow[]).map((log) => ({
+              id: log.id,
+              action: log.action,
+              actorId: log.actor_id || undefined,
+              actorName: log.actor_name,
+              actorRole: log.actor_role,
+              target: log.target,
+              details: log.details,
+              status: log.status,
+              timestamp: formatTimestamp(log.created_at),
+            }))
+          )
+        }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Unexpected database error'
+        setDataError(msg)
+      } finally {
+        setDataLoading(false)
+      }
+    },
+    [clearPrivateCollections]
+  )
+
+  const refreshAllData = useCallback(async () => {
+    await loadAllData(authUser)
+  }, [authUser, loadAllData])
+
+  // Bootstrap Supabase auth session + listener
+  useEffect(() => {
+    if (!isSupabaseConfigured) {
+      return
+    }
+
+    let isMounted = true
+
+    const init = async () => {
+      setAuthLoading(true)
+      const { data } = await supabase.auth.getSession()
+      if (!isMounted) return
+      setSession(data.session)
+      const profile = await loadProfileForSession(data.session)
+      if (!isMounted) return
+      await loadAllData(profile)
+      if (isMounted) setAuthLoading(false)
+    }
+
+    void init()
+
+    const { data: authSub } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+      setSession(nextSession)
+      void (async () => {
+        const profile = await loadProfileForSession(nextSession)
+        await loadAllData(profile)
+        setAuthLoading(false)
+      })()
+    })
+
+    return () => {
+      isMounted = false
+      authSub.subscription.unsubscribe()
+    }
+  }, [loadProfileForSession, loadAllData])
+
+  // Cross-platform Supabase Realtime subscriptions
+  useEffect(() => {
+    if (!isSupabaseConfigured || !authUser) return
+
+    const syncChannel = supabase
+      .channel(`meetdoc-live-${authUser.id}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'appointments' }, () => {
+        void loadAllData(authUser)
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'doctor_schedules' }, () => {
+        void loadAllData(authUser)
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'blackout_dates' }, () => {
+        void loadAllData(authUser)
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'medical_records' }, () => {
+        void loadAllData(authUser)
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'payments_and_refunds' }, () => {
+        void loadAllData(authUser)
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'reviews' }, () => {
+        void loadAllData(authUser)
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'disputes' }, () => {
+        void loadAllData(authUser)
+      })
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'notifications',
+          filter: `recipient_id=eq.${authUser.id}`,
+        },
+        () => {
+          void loadAllData(authUser)
+        }
+      )
+      .subscribe()
+
+    return () => {
+      void supabase.removeChannel(syncChannel)
+    }
+  }, [authUser, loadAllData])
+
+  // Derived active identities strictly from authenticated Supabase user
+  const currentRole: Role = authUser?.role ?? 'patient'
+
+  const currentPatient = useMemo<PatientProfile | null>(() => {
+    if (!authUser || authUser.role !== 'patient') return null
+    return patients.find((p) => p.userId === authUser.id) || null
+  }, [authUser, patients])
+
+  const currentDoctor = useMemo<Doctor | null>(() => {
+    if (!authUser || authUser.role !== 'doctor') return null
+    return doctors.find((d) => d.userId === authUser.id) || null
+  }, [authUser, doctors])
+
+  const getScheduleForDoctor = useCallback(
+    (doctorId: string): DoctorScheduleDay[] => {
+      return doctorSchedules[doctorId] || buildEmptyWeekSchedule(doctorId)
+    },
+    [doctorSchedules]
+  )
+
+  const schedule = useMemo<DoctorScheduleDay[]>(() => {
+    if (!currentDoctor) return buildEmptyWeekSchedule()
+    return getScheduleForDoctor(currentDoctor.id)
+  }, [currentDoctor, getScheduleForDoctor])
+
+  const fetchDoctorBookedSlots = useCallback(async (doctorId: string): Promise<DbBookedSlotRow[]> => {
+    if (!isSupabaseConfigured || !doctorId) return []
+    const startDate = getClinicDateIso(0)
+    const endDate = getClinicDateIso(7)
+    const { data, error } = await supabase.rpc('get_doctor_booked_slots', {
+      p_doctor_id: doctorId,
+      p_start_date: startDate,
+      p_end_date: endDate,
+    })
+    if (error) {
+      console.error('Failed to fetch doctor booked slots:', error.message)
+      return []
+    }
+    return (data as DbBookedSlotRow[]) || []
+  }, [])
+
+  // --- Auth Actions ---
+  const signIn = async (
+    email: string,
+    password: string
+  ): Promise<{ success: boolean; role?: Role; error?: string }> => {
+    if (!isSupabaseConfigured) {
+      return {
+        success: false,
+        error: 'Supabase is not configured. Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY to web/.env.',
+      }
+    }
+    const { data, error } = await supabase.auth.signInWithPassword({
+      email: email.trim(),
+      password,
+    })
+    if (error || !data.session) {
+      return { success: false, error: error?.message || 'Invalid credentials.' }
+    }
+    setSession(data.session)
+    const profile = await loadProfileForSession(data.session)
+    if (!profile) {
+      return {
+        success: false,
+        error: 'Account authenticated, but no profile record was found in public.profiles.',
+      }
+    }
+    await loadAllData(profile)
+    return { success: true, role: profile.role }
   }
 
-  // Patient Booking
-  const bookAppointment = ({
+  const signInWithGoogle = async (
+    redirectPath?: string | null
+  ): Promise<{ success: boolean; error?: string }> => {
+    if (!isSupabaseConfigured) {
+      return {
+        success: false,
+        error: 'Supabase is not configured. Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY to web/.env.',
+      }
+    }
+
+    const rawUrl = (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.trim().replace(/\/+$/, '') || ''
+    const rawKey = (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined)?.trim() || ''
+    if (rawUrl && rawKey && typeof fetch === 'function') {
+      try {
+        const res = await fetch(`${rawUrl}/auth/v1/settings`, {
+          headers: { apikey: rawKey },
+        })
+        if (res.ok) {
+          const settings = (await res.json()) as { external?: { google?: boolean } }
+          if (settings?.external?.google === false) {
+            return {
+              success: false,
+              error:
+                'Google sign-in is not enabled on this Supabase project yet. Enable Google under Authentication -> Sign In / Providers in Supabase Dashboard, or sign in with email & password.',
+            }
+          }
+        }
+      } catch {
+        // Proceed to standard OAuth redirect if settings probe is unreachable
+      }
+    }
+
+    const safeTarget =
+      redirectPath && redirectPath.startsWith('/')
+        ? `/login?redirect=${encodeURIComponent(redirectPath)}`
+        : '/login'
+    const redirectTo = `${window.location.origin}${safeTarget}`
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider: 'google',
+      options: { redirectTo },
+    })
+    if (error) {
+      return { success: false, error: error.message }
+    }
+    return { success: true }
+  }
+
+  const signUpPatient = async (params: {
+    email: string
+    password: string
+    fullName: string
+    phone?: string
+    preferredLanguage?: 'en' | 'bn'
+  }): Promise<{ success: boolean; requiresEmailVerification?: boolean; error?: string }> => {
+    if (!isSupabaseConfigured) {
+      return {
+        success: false,
+        error: 'Supabase is not configured. Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY to web/.env.',
+      }
+    }
+    const { data, error } = await supabase.auth.signUp({
+      email: params.email.trim(),
+      password: params.password,
+      options: {
+        data: {
+          full_name: params.fullName.trim(),
+          phone: params.phone?.trim() || null,
+          preferred_language: params.preferredLanguage || 'en',
+        },
+      },
+    })
+    if (error) {
+      return { success: false, error: error.message }
+    }
+    if (data.session) {
+      setSession(data.session)
+      const profile = await loadProfileForSession(data.session)
+      await loadAllData(profile)
+      return { success: true, requiresEmailVerification: false }
+    }
+    return { success: true, requiresEmailVerification: true }
+  }
+
+  const signOut = async (): Promise<void> => {
+    if (isSupabaseConfigured) {
+      await supabase.auth.signOut()
+    }
+    setSession(null)
+    setAuthUser(null)
+    clearPrivateCollections()
+    await loadAllData(null)
+  }
+
+  // --- Patient Actions ---
+  const bookAppointment = async ({
     doctorId,
     date,
     time,
     reason,
     symptoms = [],
     paymentMethod,
+    customerPhone,
   }: {
     doctorId: string
     date: string
@@ -264,342 +1045,318 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     reason: string
     symptoms?: string[]
     paymentMethod: 'bKash' | 'Nagad' | 'Visa/Mastercard'
-  }) => {
+    customerPhone?: string
+  }): Promise<BookAppointmentResult> => {
+    if (!isSupabaseConfigured) {
+      return { success: false, error: 'Supabase is not configured.' }
+    }
+    if (!authUser) {
+      return { success: false, error: 'Please sign in as a patient to book an appointment.' }
+    }
+
     const doc = doctors.find((d) => d.id === doctorId)
     if (!doc) {
-      return { success: false, error: 'Doctor not found' }
+      return { success: false, error: 'Selected doctor was not found.' }
     }
 
-    // Check if slot already booked
-    const isSlotTaken = appointments.some(
-      (a) =>
-        a.doctorId === doctorId &&
-        a.date === date &&
-        a.time === time &&
-        a.status !== 'CANCELLED'
-    )
-    if (isSlotTaken) {
-      return { success: false, error: 'This slot has already been booked by another patient.' }
-    }
-
-    const fee = doc.consultationFee
-    // Standard platform fee split: 75% doctor, 25% platform (e.g. ৳600 doctor, ৳200 platform for ৳800)
-    const platformFee = Math.round(fee * 0.25)
-    const doctorShare = fee - platformFee
-
-    const newAptId = `APT-${Math.floor(8500 + Math.random() * 1000)}`
-    const now = new Date()
-    const formattedNow = `${now.toISOString().split('T')[0]} ${now.toTimeString().substring(0, 5)}`
-
-    const newAppointment: Appointment = {
-      id: newAptId,
-      patientId: currentPatient.id,
-      patientName: currentPatient.name,
-      patientNameBn: currentPatient.nameBn,
-      patientPhone: currentPatient.phone,
-      doctorId: doc.id,
-      doctorName: doc.name,
-      doctorNameBn: doc.nameBn,
-      doctorSpecialty: doc.specialty,
-      doctorSpecialtyBn: doc.specialtyBn,
-      date,
-      time,
-      durationMinutes: 30,
-      consultationFee: fee,
-      doctorShare,
-      platformFee,
-      status: 'UPCOMING',
-      paymentStatus: 'PAID',
-      reasonForVisit: reason || 'General telemedicine consultation',
-      symptoms,
-      meetingRoomId: `meetdoc-${newAptId.toLowerCase()}`,
-      createdAt: formattedNow,
-    }
-
-    const newTransaction: Transaction = {
-      id: `TXN-${Math.floor(1000 + Math.random() * 9000)}`,
-      appointmentId: newAptId,
-      patientId: currentPatient.id,
-      patientName: currentPatient.name,
-      doctorId: doc.id,
-      doctorName: doc.name,
-      totalAmount: fee,
-      doctorShare,
-      platformFee,
-      paymentMethod,
-      status: 'PAID',
-      date: formattedNow,
-    }
-
-    const patNotif: NotificationItem = {
-      id: `notif-${Date.now()}-1`,
-      recipientRole: 'patient',
-      recipientId: currentPatient.id,
-      title: 'Appointment Booked Successfully',
-      titleBn: 'অ্যাপয়েন্টমেন্ট সফলভাবে বুক হয়েছে',
-      message: `Your appointment with ${doc.name} is scheduled for ${date} at ${time}.`,
-      messageBn: `${doc.nameBn}-এর সাথে ${date} তারিখ ${time} সময়ে আপনার অ্যাপয়েন্টমেন্ট নিশ্চিত হয়েছে।`,
-      timestamp: 'Just now',
-      read: false,
-      category: 'appointment',
-      link: '/patient/appointments',
-    }
-
-    const docNotif: NotificationItem = {
-      id: `notif-${Date.now()}-2`,
-      recipientRole: 'doctor',
-      recipientId: doc.id,
-      title: 'New Consultation Booked',
-      titleBn: 'নতুন পরামর্শ বুকিং',
-      message: `${currentPatient.name} booked a session for ${date} at ${time}.`,
-      messageBn: `${currentPatient.nameBn} ${date} তারিখ ${time} সময়ের জন্য বুকিং করেছেন।`,
-      timestamp: 'Just now',
-      read: false,
-      category: 'appointment',
-      link: '/doctor/appointments',
-    }
-
-    setAppointments((prev) => [newAppointment, ...prev])
-    setTransactions((prev) => [newTransaction, ...prev])
-    setNotifications((prev) => [patNotif, docNotif, ...prev])
-
-    return { success: true, appointmentId: newAptId }
-  }
-
-  // Patient Rescheduling
-  const rescheduleAppointment = (appointmentId: string, newDate: string, newTime: string) => {
-    const apt = appointments.find((a) => a.id === appointmentId)
-    if (!apt) return { success: false, error: 'Appointment not found' }
-
-    // Rule: Patient rescheduling is allowed only at least one calendar day before the appointment
-    const aptDate = new Date(apt.date)
-    const today = new Date()
-    today.setHours(0, 0, 0, 0)
-    aptDate.setHours(0, 0, 0, 0)
-    const diffTime = aptDate.getTime() - today.getTime()
-    const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24))
-
-    if (diffDays < 1) {
+    let paymentResult
+    try {
+      paymentResult = await initiatePayment({
+        amount: doc.consultationFee,
+        currency: doc.currency || '৳',
+        method: paymentMethod as DbPaymentMethod,
+        customerPhone,
+        description: `MeetDoc consultation with ${doc.name} on ${date} at ${time}`,
+      })
+    } catch (err) {
       return {
         success: false,
-        error:
-          'Rescheduling is permitted only at least one calendar day prior to the scheduled date.',
+        error: err instanceof Error ? err.message : 'Payment gateway initialization failed.',
       }
     }
 
-    // Check if new slot taken
-    const isSlotTaken = appointments.some(
-      (a) =>
-        a.doctorId === apt.doctorId &&
-        a.date === newDate &&
-        a.time === newTime &&
-        a.id !== appointmentId &&
-        a.status !== 'CANCELLED'
-    )
-    if (isSlotTaken) {
-      return { success: false, error: 'The selected replacement slot is already occupied.' }
+    const { data, error } = await supabase.rpc('book_appointment_slot', {
+      p_doctor_id: doctorId,
+      p_date: date,
+      p_start_time: time.length === 5 ? `${time}:00` : time,
+      p_reason: reason || 'Telemedicine health consultation',
+      p_symptoms: symptoms,
+      p_payment_method: paymentMethod,
+      p_payment_reference: paymentResult.transactionReference,
+    })
+
+    if (error) {
+      return { success: false, error: error.message }
     }
 
-    const reschedulingFee = 300 // Fixed ৳300 rescheduling fee per prompt
-    const now = new Date()
-    const formattedNow = `${now.toISOString().split('T')[0]} ${now.toTimeString().substring(0, 5)}`
+    const rpcResult = data as {
+      appointment_id?: string
+      custom_id?: string
+      payment_status?: 'PAID' | 'PENDING'
+    } | null
 
-    // Create ৳300 rescheduling fee transaction
-    const feeTxn: Transaction = {
-      id: `TXN-${Math.floor(1000 + Math.random() * 9000)}`,
-      appointmentId: apt.id,
-      patientId: apt.patientId,
-      patientName: apt.patientName,
-      doctorId: apt.doctorId,
-      doctorName: apt.doctorName,
-      totalAmount: reschedulingFee,
-      doctorShare: 150,
-      platformFee: 150,
-      paymentMethod: 'Demo Credit',
-      status: 'PAID',
-      date: formattedNow,
+    await refreshAllData()
+
+    return {
+      success: true,
+      appointmentId: rpcResult?.appointment_id,
+      customId: rpcResult?.custom_id,
+      paymentStatus: rpcResult?.payment_status ?? paymentResult.status,
+      paymentNotice: paymentResult.notice,
     }
+  }
 
-    const notif: NotificationItem = {
-      id: `notif-${Date.now()}`,
-      recipientRole: 'patient',
-      recipientId: apt.patientId,
-      title: 'Appointment Rescheduled',
-      titleBn: 'অ্যাপয়েন্টমেন্ট পুনর্নির্ধারিত হয়েছে',
-      message: `Your appointment with ${apt.doctorName} was shifted to ${newDate} at ${newTime} (৳300 rescheduling fee applied).`,
-      messageBn: `${apt.doctorNameBn}-এর সাথে অ্যাপয়েন্টমেন্ট ${newDate} তারিখ ${newTime}-এ সরানো হয়েছে (পুনর্নির্ধারণ ফি ৳৩০০ প্রযোজ্য)।`,
-      timestamp: 'Just now',
-      read: false,
-      category: 'reschedule',
-      link: '/patient/appointments',
-    }
-
-    setAppointments((prev) =>
-      prev.map((a) =>
-        a.id === appointmentId
-          ? {
-              ...a,
-              date: newDate,
-              time: newTime,
-              status: 'RESCHEDULED',
-              reschedulingFee,
-            }
-          : a
-      )
-    )
-    setTransactions((prev) => [feeTxn, ...prev])
-    setNotifications((prev) => [notif, ...prev])
-
+  const rescheduleAppointment = async (
+    appointmentId: string,
+    newDate: string,
+    newTime: string
+  ): Promise<ActionResult> => {
+    if (!isSupabaseConfigured) return { success: false, error: 'Supabase is not configured.' }
+    const { error } = await supabase.rpc('reschedule_appointment', {
+      p_appointment_id: appointmentId,
+      p_new_date: newDate,
+      p_new_start_time: newTime.length === 5 ? `${newTime}:00` : newTime,
+    })
+    if (error) return { success: false, error: error.message }
+    await refreshAllData()
     return { success: true }
   }
 
-  // Patient Cancellation
-  const cancelAppointment = (appointmentId: string, reason: string) => {
-    const apt = appointments.find((a) => a.id === appointmentId)
-    if (!apt) return { success: false, error: 'Appointment not found' }
-
-    const aptDate = new Date(`${apt.date}T${apt.time}:00`)
-    const now = new Date()
-    const diffHours = (aptDate.getTime() - now.getTime()) / (1000 * 60 * 60)
-
-    let refundType: 'full' | 'partial' | 'forfeited' = 'forfeited'
-    let refundAmount = 0
-
-    if (diffHours >= 24) {
-      // Cancellation at least one calendar day in advance offers partial refund / credit
-      refundType = 'partial'
-      refundAmount = Math.round(apt.consultationFee * 0.8) // 80% refund / credit
-    } else {
-      // Cancellation less than 24h forfeits fee
-      refundType = 'forfeited'
-      refundAmount = 0
+  const cancelAppointment = async (
+    appointmentId: string,
+    reason: string
+  ): Promise<CancelAppointmentResult> => {
+    if (!isSupabaseConfigured) return { success: false, error: 'Supabase is not configured.' }
+    const { data, error } = await supabase.rpc('cancel_appointment_patient', {
+      p_appointment_id: appointmentId,
+      p_reason: reason,
+    })
+    if (error) return { success: false, error: error.message }
+    const res = data as { refund_type?: 'full' | 'partial' | 'forfeited'; refund_amount?: number } | null
+    await refreshAllData()
+    return {
+      success: true,
+      refundType: res?.refund_type ?? 'forfeited',
+      refundAmount: res?.refund_amount ?? 0,
     }
-
-    const nowFormatted = `${now.toISOString().split('T')[0]} ${now.toTimeString().substring(0, 5)}`
-
-    setAppointments((prev) =>
-      prev.map((a) =>
-        a.id === appointmentId
-          ? {
-              ...a,
-              status: 'CANCELLED',
-              cancellationReason: reason,
-              cancelledAt: nowFormatted,
-              paymentStatus: refundType === 'partial' ? 'REFUNDED' : a.paymentStatus,
-            }
-          : a
-      )
-    )
-
-    if (refundType === 'partial') {
-      setTransactions((prev) =>
-        prev.map((t) =>
-          t.appointmentId === appointmentId
-            ? {
-                ...t,
-                status: 'REFUNDED',
-                refundReason: `Cancelled in advance (${reason}). ৳${refundAmount} refunded to patient account.`,
-                refundedAt: nowFormatted,
-              }
-            : t
-        )
-      )
-    }
-
-    const notif: NotificationItem = {
-      id: `notif-${Date.now()}`,
-      recipientRole: 'patient',
-      recipientId: apt.patientId,
-      title: 'Appointment Cancelled',
-      titleBn: 'অ্যাপয়েন্টমেন্ট বাতিল করা হয়েছে',
-      message:
-        refundType === 'partial'
-          ? `Your appointment was cancelled. A refund credit of ৳${refundAmount} has been processed.`
-          : `Your appointment was cancelled within 24 hours. Per platform policy, the consultation fee is forfeited.`,
-      messageBn:
-        refundType === 'partial'
-          ? `আপনার অ্যাপয়েন্টমেন্ট বাতিল করা হয়েছে। ৳${refundAmount} রিফান্ড ক্রেডিট প্রক্রিয়াধীন।`
-          : `২৪ ঘণ্টার মধ্যে বাতিল করায় প্ল্যাটফর্মের নীতিমালা অনুযায়ী ফি বাজেয়াপ্ত করা হয়েছে।`,
-      timestamp: 'Just now',
-      read: false,
-      category: 'cancellation',
-      link: '/patient/appointments',
-    }
-
-    setNotifications((prev) => [notif, ...prev])
-
-    return { success: true, refundType }
   }
 
-  // Doctor Single / Bulk Schedule Push
-  const doctorDelayAppointments = (
+  const submitReview = async (params: {
+    appointmentId: string
+    rating: number
+    comment: string
+    commentBn?: string
+  }): Promise<ActionResult> => {
+    if (!isSupabaseConfigured) return { success: false, error: 'Supabase is not configured.' }
+    const { error } = await supabase.rpc('submit_review', {
+      p_appointment_id: params.appointmentId,
+      p_rating: params.rating,
+      p_comment: params.comment,
+      p_comment_bn: params.commentBn || params.comment,
+    })
+    if (error) return { success: false, error: error.message }
+    await refreshAllData()
+    return { success: true }
+  }
+
+  const createDispute = async (params: {
+    appointmentId: string
+    doctorId: string
+    reason: string
+  }): Promise<ActionResult> => {
+    if (!isSupabaseConfigured) return { success: false, error: 'Supabase is not configured.' }
+    if (!currentPatient) return { success: false, error: 'Only patients can file disputes.' }
+    const { error } = await supabase.from('disputes').insert({
+      appointment_id: params.appointmentId,
+      patient_id: currentPatient.id,
+      doctor_id: params.doctorId,
+      reason: params.reason.trim(),
+    })
+    if (error) return { success: false, error: error.message }
+    await refreshAllData()
+    return { success: true }
+  }
+
+  // --- Medical Records & Storage Actions ---
+  const uploadMedicalRecord = async (params: {
+    title: string
+    type: DbMedicalRecordType
+    file: File
+    doctorId?: string
+    appointmentId?: string
+  }): Promise<ActionResult> => {
+    if (!isSupabaseConfigured) return { success: false, error: 'Supabase is not configured.' }
+    if (!authUser || !currentPatient) {
+      return { success: false, error: 'Authenticated patient profile required to upload medical documents.' }
+    }
+
+    try {
+      const uploaded = await uploadMedicalVaultFile(authUser.id, params.file)
+
+      const { error } = await supabase.from('medical_records').insert({
+        patient_id: currentPatient.id,
+        doctor_id: params.doctorId || null,
+        appointment_id: params.appointmentId || null,
+        title: params.title.trim(),
+        title_bn: params.title.trim(),
+        type: params.type,
+        doctor_name: 'Uploaded by Patient',
+        file_name: uploaded.fileName,
+        file_size: uploaded.fileSize,
+        file_url: uploaded.storagePath,
+        interpretation: {
+          summary: 'Patient-uploaded clinical document stored in private Supabase Storage vault.',
+          summaryBn: 'রোগী কর্তৃক আপলোডকৃত স্বাস্থ্য নথি সুরক্ষিত স্টোরেজ ভল্টে সংরক্ষিত।',
+          findings: ['Private storage path protected by Supabase RLS'],
+          findingsBn: ['সুপাবেজ আরএলএস দ্বারা সুরক্ষিত ব্যক্তিগত নথি'],
+          medicines: [],
+        },
+      })
+
+      if (error) {
+        // Roll back storage upload if DB insert fails
+        await deleteMedicalVaultFile(uploaded.storagePath).catch(() => undefined)
+        return { success: false, error: error.message }
+      }
+
+      await refreshAllData()
+      return { success: true }
+    } catch (err) {
+      return {
+        success: false,
+        error: err instanceof Error ? err.message : 'Failed to upload medical document.',
+      }
+    }
+  }
+
+  const deleteMedicalRecord = async (recordId: string): Promise<ActionResult> => {
+    if (!isSupabaseConfigured) return { success: false, error: 'Supabase is not configured.' }
+    const target = medicalRecords.find((r) => r.id === recordId)
+    const { error } = await supabase.from('medical_records').delete().eq('id', recordId)
+    if (error) return { success: false, error: error.message }
+    if (target?.fileUrl) {
+      await deleteMedicalVaultFile(target.fileUrl).catch(() => undefined)
+    }
+    await refreshAllData()
+    return { success: true }
+  }
+
+  const getMedicalRecordDownloadUrl = async (storagePath: string): Promise<string> => {
+    return createMedicalVaultSignedUrl(storagePath, 300)
+  }
+
+  const uploadUserAvatar = async (
+    file: File
+  ): Promise<{ success: boolean; url?: string; error?: string }> => {
+    if (!isSupabaseConfigured || !authUser) {
+      return { success: false, error: 'Authentication required to upload avatar.' }
+    }
+    try {
+      const publicUrl = await uploadAvatarFile(authUser.id, file)
+      const { error } = await supabase
+        .from('profiles')
+        .update({ avatar_url: publicUrl })
+        .eq('id', authUser.id)
+      if (error) return { success: false, error: error.message }
+      const refreshed = await loadProfileForSession(session)
+      await loadAllData(refreshed)
+      return { success: true, url: publicUrl }
+    } catch (err) {
+      return {
+        success: false,
+        error: err instanceof Error ? err.message : 'Failed to upload avatar.',
+      }
+    }
+  }
+
+  // --- Doctor Actions ---
+  const updateSchedule = async (newSchedule: DoctorScheduleDay[]): Promise<ActionResult> => {
+    if (!isSupabaseConfigured) return { success: false, error: 'Supabase is not configured.' }
+    if (!currentDoctor) return { success: false, error: 'Authenticated doctor profile required.' }
+
+    const rows = newSchedule.map((day) => ({
+      doctor_id: currentDoctor.id,
+      day_of_week: day.day,
+      is_available: day.isAvailable,
+      slot_duration_minutes: 20,
+      intervals: day.isAvailable
+        ? day.intervals.map((iv) => ({ startTime: iv.startTime, endTime: iv.endTime }))
+        : [],
+    }))
+
+    const { error } = await supabase
+      .from('doctor_schedules')
+      .upsert(rows, { onConflict: 'doctor_id,day_of_week' })
+
+    if (error) return { success: false, error: error.message }
+    await refreshAllData()
+    return { success: true }
+  }
+
+  const addBlackoutDate = async (
+    date: string,
+    reason: string,
+    reasonBn?: string
+  ): Promise<ActionResult> => {
+    if (!isSupabaseConfigured) return { success: false, error: 'Supabase is not configured.' }
+    if (!currentDoctor) return { success: false, error: 'Authenticated doctor profile required.' }
+
+    const { error } = await supabase.from('blackout_dates').insert({
+      doctor_id: currentDoctor.id,
+      date,
+      reason: reason.trim(),
+      reason_bn: (reasonBn || reason).trim(),
+    })
+
+    if (error) return { success: false, error: error.message }
+    await refreshAllData()
+    return { success: true }
+  }
+
+  const removeBlackoutDate = async (id: string): Promise<ActionResult> => {
+    if (!isSupabaseConfigured) return { success: false, error: 'Supabase is not configured.' }
+    const { error } = await supabase.from('blackout_dates').delete().eq('id', id)
+    if (error) return { success: false, error: error.message }
+    await refreshAllData()
+    return { success: true }
+  }
+
+  const doctorDelayAppointments = async (
     appointmentIds: string[],
     delayMinutes: number,
     reason: string
-  ) => {
-    let delayedCount = 0
-    let conflictCount = 0
-
-    const updatedApts = [...appointments]
-
-    appointmentIds.forEach((id) => {
-      const idx = updatedApts.findIndex((a) => a.id === id)
-      if (idx === -1) return
-
-      const apt = updatedApts[idx]
-      const [hStr, mStr] = apt.time.split(':')
-      const totalMinutes = parseInt(hStr, 10) * 60 + parseInt(mStr, 10) + delayMinutes
-
-      const newHours = Math.floor(totalMinutes / 60)
-      const newMinutes = totalMinutes % 60
-      const formattedTime = `${String(newHours).padStart(2, '0')}:${String(newMinutes).padStart(
-        2,
-        '0'
-      )}`
-
-      // 10:00 PM (22:00) to 11:00 PM (23:00) is the emergency safety buffer!
-      // If it moves beyond 23:00, it cannot be safely fit today -> conflict!
-      if (newHours >= 23) {
-        conflictCount++
-        updatedApts[idx] = {
-          ...apt,
-          isDelayed: true,
-          delayMinutes,
-          delayReason: `${reason} (Pushed past 11:00 PM buffer — awaiting patient approval for next day)`,
-        }
-      } else {
-        delayedCount++
-        updatedApts[idx] = {
-          ...apt,
-          time: formattedTime,
-          isDelayed: true,
-          delayMinutes,
-          delayReason: reason,
-        }
-      }
-    })
-
-    setAppointments(updatedApts)
-
-    // Notify affected patients
-    const newNotifs: NotificationItem[] = appointmentIds.map((id, index) => {
-      const apt = updatedApts.find((a) => a.id === id)
+  ): Promise<DelayAppointmentsResult> => {
+    if (!isSupabaseConfigured) {
       return {
-        id: `notif-delay-${Date.now()}-${index}`,
-        recipientRole: 'patient',
-        recipientId: apt?.patientId || 'pat-101',
-        title: 'Doctor Schedule Delay Notice',
-        titleBn: 'ডাক্তারের শিডিউল বিলম্ব নোটিশ',
-        message: `Dr. ${apt?.doctorName || 'Your doctor'} has rescheduled by ${delayMinutes} minutes due to: ${reason}. New time: ${apt?.time}.`,
-        messageBn: `ডা. ${apt?.doctorNameBn || ''} জরুরি কারণে শিডিউল ${delayMinutes} মিনিট পেছাতে বাধ্য হয়েছেন। নতুন সময়: ${apt?.time}।`,
-        timestamp: 'Just now',
-        read: false,
-        category: 'reschedule',
-        link: '/patient/appointments',
+        success: false,
+        delayedCount: 0,
+        conflictCount: 0,
+        message: 'Supabase is not configured.',
+        error: 'Supabase is not configured.',
       }
+    }
+
+    const { data, error } = await supabase.rpc('doctor_delay_appointments', {
+      p_appointment_ids: appointmentIds,
+      p_delay_minutes: delayMinutes,
+      p_reason: reason,
     })
 
-    setNotifications((prev) => [...newNotifs, ...prev])
+    if (error) {
+      return {
+        success: false,
+        delayedCount: 0,
+        conflictCount: 0,
+        message: error.message,
+        error: error.message,
+      }
+    }
+
+    const res = data as { delayed_count?: number; conflict_count?: number } | null
+    const delayedCount = res?.delayed_count ?? 0
+    const conflictCount = res?.conflict_count ?? 0
+
+    await refreshAllData()
 
     return {
       success: true,
@@ -607,176 +1364,331 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       conflictCount,
       message: `Adjusted ${delayedCount} appointment(s). ${
         conflictCount > 0
-          ? `${conflictCount} appointment(s) exceeded the 11:00 PM buffer and await patient alternative choice.`
-          : 'All appointments shifted into subsequent available slots.'
+          ? `${conflictCount} appointment(s) exceeded the 11:00 PM buffer.`
+          : 'All appointments shifted cleanly in Supabase.'
       }`,
     }
   }
 
-  // Doctor availability & blackout
-  const updateSchedule = (newSchedule: DoctorScheduleDay[]) => {
-    setSchedule(newSchedule)
+  const doctorCancelAppointment = async (
+    appointmentId: string,
+    reason: string
+  ): Promise<ActionResult> => {
+    if (!isSupabaseConfigured) return { success: false, error: 'Supabase is not configured.' }
+    const { error } = await supabase.rpc('cancel_appointment_doctor', {
+      p_appointment_id: appointmentId,
+      p_reason: reason,
+    })
+    if (error) return { success: false, error: error.message }
+    await refreshAllData()
+    return { success: true }
   }
 
-  const addBlackoutDate = (date: string, reason: string, reasonBn?: string) => {
-    const newBlk: BlackoutDate = {
-      id: `blk-${Date.now()}`,
-      doctorId: currentDoctor.id,
-      date,
-      reason,
-      reasonBn: reasonBn || reason,
-    }
-    setBlackoutDates((prev) => [...prev, newBlk])
+  const updateAppointmentStatus = async (
+    appointmentId: string,
+    status: AppointmentStatus
+  ): Promise<ActionResult> => {
+    if (!isSupabaseConfigured) return { success: false, error: 'Supabase is not configured.' }
+    const { error } = await supabase.rpc('update_appointment_status', {
+      p_appointment_id: appointmentId,
+      p_status: status,
+    })
+    if (error) return { success: false, error: error.message }
+    await refreshAllData()
+    return { success: true }
   }
 
-  const removeBlackoutDate = (id: string) => {
-    setBlackoutDates((prev) => prev.filter((b) => b.id !== id))
-  }
-
-  // Doctor Consultation & Notes
-  const saveClinicalNotes = (
+  const saveClinicalNotes = async (
     appointmentId: string,
     notes: string,
-    prescription?: Appointment['prescription']
-  ) => {
-    setAppointments((prev) =>
-      prev.map((a) =>
-        a.id === appointmentId
-          ? {
-              ...a,
-              notes,
-              prescription: prescription || a.prescription,
-            }
-          : a
-      )
-    )
-  }
-
-  const completeConsultation = (appointmentId: string) => {
-    setAppointments((prev) =>
-      prev.map((a) => (a.id === appointmentId ? { ...a, status: 'COMPLETED' } : a))
-    )
-  }
-
-  const updateDoctorProfile = (doctorId: string, updates: Partial<Doctor>) => {
-    setDoctors((prev) => prev.map((d) => (d.id === doctorId ? { ...d, ...updates } : d)))
-  }
-
-  // Admin Actions
-  const addDoctor = (doctorData: Omit<Doctor, 'id'>) => {
-    const newDoc: Doctor = {
-      ...doctorData,
-      id: `doc-${String(doctors.length + 1).padStart(3, '0')}`,
-      rating: 5.0,
-      reviewCount: 0,
-      currency: '৳',
-      isVerified: true,
-      status: 'active',
+    prescription?: DbPrescription
+  ): Promise<ActionResult> => {
+    if (!isSupabaseConfigured) return { success: false, error: 'Supabase is not configured.' }
+    const payload: { clinical_notes: string; prescription?: DbPrescription } = {
+      clinical_notes: notes,
     }
-    setDoctors((prev) => [...prev, newDoc])
+    if (prescription) payload.prescription = prescription
+    const { error } = await supabase.from('appointments').update(payload).eq('id', appointmentId)
+    if (error) return { success: false, error: error.message }
+    await refreshAllData()
+    return { success: true }
   }
 
-  const updateDoctor = (doctorId: string, updates: Partial<Doctor>) => {
-    setDoctors((prev) => prev.map((d) => (d.id === doctorId ? { ...d, ...updates } : d)))
+  const completeConsultation = async (
+    appointmentId: string,
+    notes: string,
+    prescription: DbPrescription
+  ): Promise<ActionResult> => {
+    if (!isSupabaseConfigured) return { success: false, error: 'Supabase is not configured.' }
+    const { error } = await supabase.rpc('complete_consultation', {
+      p_appointment_id: appointmentId,
+      p_clinical_notes: notes,
+      p_prescription: prescription,
+    })
+    if (error) return { success: false, error: error.message }
+    await refreshAllData()
+    return { success: true }
   }
 
-  const toggleDoctorStatus = (doctorId: string) => {
-    setDoctors((prev) =>
-      prev.map((d) =>
-        d.id === doctorId
-          ? { ...d, status: d.status === 'inactive' ? 'active' : 'inactive' }
-          : d
-      )
-    )
+  const respondToReview = async (reviewId: string, responseText: string): Promise<ActionResult> => {
+    if (!isSupabaseConfigured) return { success: false, error: 'Supabase is not configured.' }
+    const { error } = await supabase
+      .from('reviews')
+      .update({ doctor_response: responseText.trim() })
+      .eq('id', reviewId)
+    if (error) return { success: false, error: error.message }
+    await refreshAllData()
+    return { success: true }
   }
 
-  const toggleDoctorVerification = (doctorId: string) => {
-    setDoctors((prev) =>
-      prev.map((d) => (d.id === doctorId ? { ...d, isVerified: !d.isVerified } : d))
-    )
+  const updateDoctorProfile = async (
+    doctorId: string,
+    updates: Partial<Doctor>
+  ): Promise<ActionResult> => {
+    if (!isSupabaseConfigured) return { success: false, error: 'Supabase is not configured.' }
+    const doc = doctors.find((d) => d.id === doctorId)
+
+    const doctorUpdate: Record<string, unknown> = {}
+    if (updates.degrees !== undefined) doctorUpdate.degrees = updates.degrees
+    if (updates.affiliation !== undefined) doctorUpdate.affiliation = updates.affiliation
+    if (updates.affiliationBn !== undefined) doctorUpdate.affiliation_bn = updates.affiliationBn
+    if (updates.about !== undefined) doctorUpdate.about = updates.about
+    if (updates.aboutBn !== undefined) doctorUpdate.about_bn = updates.aboutBn
+    if (updates.isOnline !== undefined) doctorUpdate.is_online = updates.isOnline
+    if (updates.languages !== undefined) doctorUpdate.languages = updates.languages
+    if (updates.languagesBn !== undefined) doctorUpdate.languages_bn = updates.languagesBn
+    if (updates.experienceYears !== undefined) doctorUpdate.experience_years = updates.experienceYears
+    if (updates.specialty !== undefined) doctorUpdate.specialty = updates.specialty
+    if (updates.specialtyBn !== undefined) doctorUpdate.specialty_bn = updates.specialtyBn
+    // Admin-only guarded columns (database trigger blocks non-admins!)
+    if (authUser?.role === 'admin') {
+      if (updates.consultationFee !== undefined) doctorUpdate.consultation_fee = updates.consultationFee
+      if (updates.isVerified !== undefined) doctorUpdate.is_verified = updates.isVerified
+      if (updates.status !== undefined) doctorUpdate.status = updates.status
+      if (updates.bmdcRegNumber !== undefined) doctorUpdate.bmdc_reg_number = updates.bmdcRegNumber
+    }
+
+    if (Object.keys(doctorUpdate).length > 0) {
+      const { error } = await supabase.from('doctors').update(doctorUpdate).eq('id', doctorId)
+      if (error) return { success: false, error: error.message }
+    }
+
+    const profileUserId = doc?.userId
+    if (profileUserId) {
+      const profileUpdate: Record<string, unknown> = {}
+      if (updates.name !== undefined) profileUpdate.full_name = updates.name
+      if (updates.nameBn !== undefined) profileUpdate.full_name_bn = updates.nameBn
+      if (updates.phone !== undefined) profileUpdate.phone = updates.phone
+      if (Object.keys(profileUpdate).length > 0) {
+        const { error } = await supabase.from('profiles').update(profileUpdate).eq('id', profileUserId)
+        if (error) return { success: false, error: error.message }
+      }
+    }
+
+    await refreshAllData()
+    return { success: true }
   }
 
-  const updatePatientStatus = (patientId: string, status: 'active' | 'suspended') => {
-    setPatients((prev) => prev.map((p) => (p.id === patientId ? { ...p, status } : p)))
+  // --- Admin Actions ---
+  const addDoctor = async (payload: CreateDoctorPayload): Promise<ActionResult> => {
+    if (!isSupabaseConfigured) return { success: false, error: 'Supabase is not configured.' }
+    const { error } = await supabase.rpc('admin_create_doctor', {
+      p_email: payload.email.trim(),
+      p_password: payload.password,
+      p_full_name: payload.fullName.trim(),
+      p_full_name_bn: (payload.fullNameBn || payload.fullName).trim(),
+      p_bmdc_reg_number: payload.bmdcRegNumber.trim(),
+      p_degrees: payload.degrees.trim(),
+      p_specialty: payload.specialty,
+      p_consultation_fee: payload.consultationFee,
+      p_affiliation: payload.affiliation.trim(),
+      p_gender: payload.gender,
+    })
+    if (error) return { success: false, error: error.message }
+    await refreshAllData()
+    return { success: true }
   }
 
-  const updatePatientProfile = (patientId: string, updates: Partial<PatientProfile>) => {
-    setPatients((prev) => prev.map((p) => (p.id === patientId ? { ...p, ...updates } : p)))
+  const updateDoctor = async (doctorId: string, updates: Partial<Doctor>): Promise<ActionResult> => {
+    return updateDoctorProfile(doctorId, updates)
   }
 
-  const moderateReview = (reviewId: string, status: 'visible' | 'hidden' | 'under_review') => {
-    setReviews((prev) => prev.map((r) => (r.id === reviewId ? { ...r, status } : r)))
+  const toggleDoctorStatus = async (doctorId: string): Promise<ActionResult> => {
+    if (!isSupabaseConfigured) return { success: false, error: 'Supabase is not configured.' }
+    const doc = doctors.find((d) => d.id === doctorId)
+    if (!doc) return { success: false, error: 'Doctor not found.' }
+    const nextStatus = doc.status === 'inactive' ? 'active' : 'inactive'
+    const { error } = await supabase.from('doctors').update({ status: nextStatus }).eq('id', doctorId)
+    if (error) return { success: false, error: error.message }
+    await refreshAllData()
+    return { success: true }
   }
 
-  const resolveDispute = (disputeId: string, notes: string, grantRefund: boolean) => {
-    setDisputes((prev) =>
-      prev.map((d) =>
-        d.id === disputeId
-          ? {
-              ...d,
-              status: grantRefund ? 'RESOLVED' : 'REJECTED',
-              resolutionNotes: notes,
-              refundGranted: grantRefund,
-            }
-          : d
-      )
-    )
+  const toggleDoctorVerification = async (doctorId: string): Promise<ActionResult> => {
+    if (!isSupabaseConfigured) return { success: false, error: 'Supabase is not configured.' }
+    const doc = doctors.find((d) => d.id === doctorId)
+    if (!doc) return { success: false, error: 'Doctor not found.' }
+    const { error } = await supabase
+      .from('doctors')
+      .update({ is_verified: !doc.isVerified })
+      .eq('id', doctorId)
+    if (error) return { success: false, error: error.message }
+    await refreshAllData()
+    return { success: true }
   }
 
-  const processRefund = (transactionId: string, refundReason: string) => {
-    const now = new Date()
-    const formatted = `${now.toISOString().split('T')[0]} ${now.toTimeString().substring(0, 5)}`
-
-    setTransactions((prev) =>
-      prev.map((t) =>
-        t.id === transactionId
-          ? {
-              ...t,
-              status: 'REFUNDED',
-              refundReason,
-              refundedAt: formatted,
-            }
-          : t
-      )
-    )
+  const updatePatientStatus = async (
+    patientId: string,
+    status: 'active' | 'suspended'
+  ): Promise<ActionResult> => {
+    if (!isSupabaseConfigured) return { success: false, error: 'Supabase is not configured.' }
+    const pat = patients.find((p) => p.id === patientId)
+    if (!pat?.userId) return { success: false, error: 'Patient user ID not found.' }
+    const { error } = await supabase
+      .from('profiles')
+      .update({ account_status: status })
+      .eq('id', pat.userId)
+    if (error) return { success: false, error: error.message }
+    await refreshAllData()
+    return { success: true }
   }
 
-  const markNotificationAsRead = (id: string) => {
+  const updatePatientProfile = async (
+    patientId: string,
+    updates: Partial<PatientProfile>
+  ): Promise<ActionResult> => {
+    if (!isSupabaseConfigured) return { success: false, error: 'Supabase is not configured.' }
+    const pat = patients.find((p) => p.id === patientId)
+
+    const patientUpdate: Record<string, unknown> = {}
+    if (updates.age !== undefined) patientUpdate.age = updates.age
+    if (updates.gender !== undefined) patientUpdate.gender = updates.gender
+    if (updates.bloodGroup !== undefined && updates.bloodGroup !== '') {
+      patientUpdate.blood_group = updates.bloodGroup
+    }
+    if (updates.address !== undefined) patientUpdate.address = updates.address
+    if (updates.emergencyContact !== undefined) {
+      patientUpdate.emergency_contact = updates.emergencyContact
+    }
+    if (updates.allergies !== undefined) patientUpdate.allergies = updates.allergies
+    if (updates.chronicConditions !== undefined) {
+      patientUpdate.chronic_conditions = updates.chronicConditions
+    }
+
+    if (Object.keys(patientUpdate).length > 0) {
+      const { error } = await supabase.from('patients').update(patientUpdate).eq('id', patientId)
+      if (error) return { success: false, error: error.message }
+    }
+
+    const userId = pat?.userId || authUser?.id
+    if (userId) {
+      const profileUpdate: Record<string, unknown> = {}
+      if (updates.name !== undefined) profileUpdate.full_name = updates.name
+      if (updates.nameBn !== undefined) profileUpdate.full_name_bn = updates.nameBn
+      if (updates.phone !== undefined) profileUpdate.phone = updates.phone
+      if (updates.preferredLanguage !== undefined) {
+        profileUpdate.preferred_language = updates.preferredLanguage
+      }
+      if (Object.keys(profileUpdate).length > 0) {
+        const { error } = await supabase.from('profiles').update(profileUpdate).eq('id', userId)
+        if (error) return { success: false, error: error.message }
+      }
+    }
+
+    const refreshed = await loadProfileForSession(session)
+    await loadAllData(refreshed)
+    return { success: true }
+  }
+
+  const moderateReview = async (
+    reviewId: string,
+    status: 'visible' | 'hidden' | 'under_review'
+  ): Promise<ActionResult> => {
+    if (!isSupabaseConfigured) return { success: false, error: 'Supabase is not configured.' }
+    const { error } = await supabase.from('reviews').update({ status }).eq('id', reviewId)
+    if (error) return { success: false, error: error.message }
+    await refreshAllData()
+    return { success: true }
+  }
+
+  const resolveDispute = async (
+    disputeId: string,
+    notes: string,
+    grantRefund: boolean
+  ): Promise<ActionResult> => {
+    if (!isSupabaseConfigured) return { success: false, error: 'Supabase is not configured.' }
+    const { error } = await supabase.rpc('admin_resolve_dispute', {
+      p_dispute_id: disputeId,
+      p_notes: notes,
+      p_grant_refund: grantRefund,
+    })
+    if (error) return { success: false, error: error.message }
+    await refreshAllData()
+    return { success: true }
+  }
+
+  const processRefund = async (
+    transactionId: string,
+    refundReason: string
+  ): Promise<ActionResult> => {
+    if (!isSupabaseConfigured) return { success: false, error: 'Supabase is not configured.' }
+    const { error } = await supabase.rpc('admin_process_refund', {
+      p_transaction_id: transactionId,
+      p_refund_reason: refundReason,
+    })
+    if (error) return { success: false, error: error.message }
+    await refreshAllData()
+    return { success: true }
+  }
+
+  // --- Notifications ---
+  const markNotificationAsRead = async (id: string): Promise<ActionResult> => {
+    if (!isSupabaseConfigured) return { success: false, error: 'Supabase is not configured.' }
+    const { error } = await supabase.from('notifications').update({ read: true }).eq('id', id)
+    if (error) return { success: false, error: error.message }
     setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, read: true } : n)))
+    return { success: true }
   }
 
-  const markAllNotificationsAsRead = () => {
+  const markAllNotificationsAsRead = async (): Promise<ActionResult> => {
+    if (!isSupabaseConfigured || !authUser) {
+      return { success: false, error: 'Authentication required.' }
+    }
+    const { error } = await supabase
+      .from('notifications')
+      .update({ read: true })
+      .eq('recipient_id', authUser.id)
+      .eq('read', false)
+    if (error) return { success: false, error: error.message }
     setNotifications((prev) => prev.map((n) => ({ ...n, read: true })))
+    return { success: true }
   }
 
-  const unreadNotificationCount = notifications.filter(
-    (n) => n.recipientRole === currentRole && !n.read
-  ).length
-
-  const resetAllData = () => {
-    localStorage.clear()
-    setDoctors(MOCK_DOCTORS)
-    setPatients(INITIAL_PATIENTS)
-    setAppointments(INITIAL_APPOINTMENTS)
-    setSchedule(INITIAL_SCHEDULE)
-    setBlackoutDates(INITIAL_BLACKOUT_DATES)
-    setTransactions(INITIAL_TRANSACTIONS)
-    setNotifications(INITIAL_NOTIFICATIONS)
-    setReviews(INITIAL_REVIEWS)
-    setDisputes(INITIAL_DISPUTES)
-  }
+  const unreadNotificationCount = notifications.filter((n) => !n.read).length
 
   return (
     <AppContext.Provider
       value={{
+        isSupabaseReady: isSupabaseConfigured,
+        session,
+        authUser,
+        isAuthenticated: Boolean(session && authUser),
+        authLoading,
+        dataLoading,
+        dataError,
         currentRole,
-        setCurrentRole,
         currentPatient,
         currentDoctor,
-        selectDoctor,
+        signIn,
+        signInWithGoogle,
+        signUpPatient,
+        signOut,
+        refreshAllData,
+        specialties,
         doctors,
         patients,
         appointments,
+        doctorSchedules,
         schedule,
         blackoutDates,
         transactions,
@@ -784,16 +1696,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         reviews,
         disputes,
         auditSessions,
+        auditLogs,
         medicalRecords,
+        getScheduleForDoctor,
+        fetchDoctorBookedSlots,
         bookAppointment,
         rescheduleAppointment,
         cancelAppointment,
+        submitReview,
+        createDispute,
+        uploadMedicalRecord,
+        deleteMedicalRecord,
+        getMedicalRecordDownloadUrl,
+        uploadUserAvatar,
         updateSchedule,
         addBlackoutDate,
         removeBlackoutDate,
         doctorDelayAppointments,
+        doctorCancelAppointment,
+        updateAppointmentStatus,
         saveClinicalNotes,
         completeConsultation,
+        respondToReview,
         updateDoctorProfile,
         addDoctor,
         updateDoctor,
@@ -807,7 +1731,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         markNotificationAsRead,
         markAllNotificationsAsRead,
         unreadNotificationCount,
-        resetAllData,
       }}
     >
       {children}

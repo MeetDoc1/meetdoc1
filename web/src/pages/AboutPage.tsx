@@ -5,7 +5,6 @@ import {
   HeartPulseIcon,
   LockIcon,
   VideoIcon,
-  SparklesIcon,
   ArrowRightIcon,
   CheckCircleIcon,
 } from '../components/Icons'
@@ -20,14 +19,8 @@ export const AboutPage = () => {
       <section className="about-hero-section">
         <div className="container">
           <div className="about-hero-content text-center">
-            <span className="section-eyebrow">
-              <SparklesIcon size={16} />
-              <span>{t.aboutPage.eyebrow}</span>
-            </span>
             <h1 className="section-heading">{t.aboutPage.title}</h1>
-            <p className="section-subheading">
-              {t.aboutPage.subtitle}
-            </p>
+            <p className="section-subheading">{t.aboutPage.subtitle}</p>
           </div>
         </div>
       </section>
@@ -116,7 +109,6 @@ export const AboutPage = () => {
       <section className="about-pillars-section">
         <div className="container">
           <div className="section-header text-center">
-            <span className="section-eyebrow">Integrity &amp; Purpose</span>
             <h2 className="section-heading">{t.aboutPage.pillarsHeading}</h2>
           </div>
 
@@ -149,7 +141,7 @@ export const AboutPage = () => {
             <div className="about-cta-content text-center">
               <h2 className="about-cta-title">{t.aboutPage.ctaHeading}</h2>
               <p className="about-cta-desc">{t.aboutPage.ctaDesc}</p>
-              <Link to="/doctors" className="btn btn-white btn-lg">
+              <Link to="/doctors" className="btn btn-primary btn-lg">
                 <span>{t.aboutPage.ctaBtn}</span>
                 <ArrowRightIcon size={18} />
               </Link>

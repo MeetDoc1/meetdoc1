@@ -68,10 +68,10 @@ ValidationResult validateInterval(
   }
 
   final duration = endMins - startMins;
-  if (duration < 30) {
+  if (duration < 20) {
     return const ValidationResult(
       isValid: false,
-      error: 'Interval duration must be at least 30 minutes to fit a consultation slot.',
+      error: 'Interval duration must be at least 20 minutes to fit a consultation slot.',
     );
   }
 
@@ -107,11 +107,11 @@ ValidationResult validateDayIntervals(List<TimeInterval> intervals) {
   return ValidationResult.valid;
 }
 
-/// Automatically generates strict 30-minute consultation slots inside availability intervals.
+/// Automatically generates strict 20-minute consultation slots inside availability intervals.
 /// 
 /// Rules:
-/// - Every slot is exactly 30 minutes.
-/// - No partial appointments (e.g. 10:00–10:45 generates only 10:00–10:30, leaving 15 mins unused).
+/// - Every slot is exactly 20 minutes (per MeetDoc business rules).
+/// - No partial appointments.
 /// - No appointments cross interval boundaries.
 /// - Slots are sorted chronologically and deduplicated.
 List<String> generateSlotsForIntervals(List<TimeInterval> intervals) {
@@ -126,7 +126,7 @@ List<String> generateSlotsForIntervals(List<TimeInterval> intervals) {
     final startMins = timeToMinutes(interval.startTime);
     final endMins = timeToMinutes(interval.endTime);
 
-    for (int t = startMins; t + 30 <= endMins; t += 30) {
+    for (int t = startMins; t + 20 <= endMins; t += 20) {
       slotsSet.add(minutesToTime(t));
     }
   }

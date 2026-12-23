@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
+
 import '../../../state/app_state.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/localization/app_translations.dart';
+import '../../../shared/widgets/doctor_consultation_launcher.dart';
 import '../../../shared/widgets/status_badge.dart';
-import 'doctor_consultation_screen.dart';
+import '../../../utils/appointment_filters.dart';
 
 class DoctorAppointmentsTab extends StatefulWidget {
   final AppState state;
@@ -23,7 +25,9 @@ class _DoctorAppointmentsTabState extends State<DoctorAppointmentsTab> {
 
     final lang = widget.state.language;
     int delayMins = 30;
-    final reasonController = TextEditingController(text: 'Clinical emergency at hospital');
+    final reasonController = TextEditingController(
+      text: 'Clinical emergency at hospital',
+    );
 
     final selectedApts = widget.state.appointments
         .where((a) => _selectedAppointmentIds.contains(a.id))
@@ -60,7 +64,9 @@ class _DoctorAppointmentsTabState extends State<DoctorAppointmentsTab> {
             ),
             decoration: BoxDecoration(
               color: Theme.of(context).cardTheme.color,
-              borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(20),
+              ),
             ),
             child: SingleChildScrollView(
               child: Column(
@@ -72,17 +78,27 @@ class _DoctorAppointmentsTabState extends State<DoctorAppointmentsTab> {
                     children: [
                       Text(
                         AppTranslations.get('schedulePush', lang),
-                        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                        style: const TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 16,
+                        ),
                       ),
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
                         decoration: BoxDecoration(
                           color: AppColors.primary.withValues(alpha: 0.1),
                           borderRadius: BorderRadius.circular(10),
                         ),
                         child: Text(
                           '${selectedApts.length} selected',
-                          style: const TextStyle(fontWeight: FontWeight.bold, color: AppColors.primary, fontSize: 12),
+                          style: const TextStyle(
+                            fontWeight: FontWeight.bold,
+                            color: AppColors.primary,
+                            fontSize: 12,
+                          ),
                         ),
                       ),
                     ],
@@ -90,12 +106,18 @@ class _DoctorAppointmentsTabState extends State<DoctorAppointmentsTab> {
                   const SizedBox(height: 6),
                   Text(
                     AppTranslations.get('pushNotice', lang),
-                    style: const TextStyle(fontSize: 12, color: AppColors.lightTextMuted),
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: AppColors.lightTextMuted,
+                    ),
                   ),
                   const SizedBox(height: 14),
 
                   // Delay duration selector
-                  const Text('Select Delay Increment:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                  const Text(
+                    'Select Delay Increment:',
+                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                  ),
                   const SizedBox(height: 8),
                   Row(
                     children: [15, 30, 60].map((mins) {
@@ -106,7 +128,8 @@ class _DoctorAppointmentsTabState extends State<DoctorAppointmentsTab> {
                           child: ChoiceChip(
                             label: Text('+$mins min'),
                             selected: isSelected,
-                            onSelected: (_) => setModalState(() => delayMins = mins),
+                            onSelected: (_) =>
+                                setModalState(() => delayMins = mins),
                           ),
                         ),
                       );
@@ -130,7 +153,11 @@ class _DoctorAppointmentsTabState extends State<DoctorAppointmentsTab> {
                           Expanded(
                             child: Text(
                               'Warning: Shifted slot exceeds 11:00 PM cutoff! Patient will be offered next-day fallback or refund.',
-                              style: TextStyle(color: Colors.red, fontSize: 11, fontWeight: FontWeight.bold),
+                              style: TextStyle(
+                                color: Colors.red,
+                                fontSize: 11,
+                                fontWeight: FontWeight.bold,
+                              ),
                             ),
                           ),
                         ],
@@ -146,12 +173,20 @@ class _DoctorAppointmentsTabState extends State<DoctorAppointmentsTab> {
                       ),
                       child: Row(
                         children: [
-                          const Icon(Icons.shield_outlined, color: Colors.amber, size: 20),
+                          const Icon(
+                            Icons.shield_outlined,
+                            color: Colors.amber,
+                            size: 20,
+                          ),
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
                               AppTranslations.get('safetyBufferNote', lang),
-                              style: const TextStyle(color: Colors.amber, fontSize: 11, fontWeight: FontWeight.bold),
+                              style: const TextStyle(
+                                color: Colors.amber,
+                                fontSize: 11,
+                                fontWeight: FontWeight.bold,
+                              ),
                             ),
                           ),
                         ],
@@ -159,7 +194,10 @@ class _DoctorAppointmentsTabState extends State<DoctorAppointmentsTab> {
                     ),
 
                   // Before / After Preview List
-                  const Text('Proposed Shift Preview:', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                  const Text(
+                    'Proposed Shift Preview:',
+                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                  ),
                   const SizedBox(height: 8),
                   ...selectedApts.map((a) {
                     final parts = a.time.split(':');
@@ -169,11 +207,15 @@ class _DoctorAppointmentsTabState extends State<DoctorAppointmentsTab> {
                       h += 1;
                       m -= 60;
                     }
-                    final proposed = '${h.toString().padLeft(2, '0')}:${m.toString().padLeft(2, '0')}';
+                    final proposed =
+                        '${h.toString().padLeft(2, '0')}:${m.toString().padLeft(2, '0')}';
 
                     return Container(
                       margin: const EdgeInsets.only(bottom: 6),
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 8,
+                      ),
                       decoration: BoxDecoration(
                         color: AppColors.lightCardAlt,
                         borderRadius: BorderRadius.circular(8),
@@ -181,10 +223,20 @@ class _DoctorAppointmentsTabState extends State<DoctorAppointmentsTab> {
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Text(a.patientName, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                          Text(
+                            a.patientName,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
                           Text(
                             '${a.time} ➔ $proposed',
-                            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.primary),
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.bold,
+                              color: AppColors.primary,
+                            ),
                           ),
                         ],
                       ),
@@ -194,7 +246,9 @@ class _DoctorAppointmentsTabState extends State<DoctorAppointmentsTab> {
 
                   TextField(
                     controller: reasonController,
-                    decoration: const InputDecoration(labelText: 'Clinical Delay Reason'),
+                    decoration: const InputDecoration(
+                      labelText: 'Clinical Delay Reason',
+                    ),
                   ),
                   const SizedBox(height: 18),
 
@@ -213,12 +267,16 @@ class _DoctorAppointmentsTabState extends State<DoctorAppointmentsTab> {
 
                         ScaffoldMessenger.of(context).showSnackBar(
                           SnackBar(
-                            content: Text('Delayed ${selectedApts.length} appointment(s) by +$delayMins mins. Patients notified.'),
+                            content: Text(
+                              'Delayed ${selectedApts.length} appointment(s) by +$delayMins mins. Patients notified.',
+                            ),
                             backgroundColor: AppColors.success,
                           ),
                         );
                       },
-                      child: const Text('Confirm Schedule Push & Notify Patients'),
+                      child: const Text(
+                        'Confirm Schedule Push & Notify Patients',
+                      ),
                     ),
                   ),
                 ],
@@ -235,11 +293,11 @@ class _DoctorAppointmentsTabState extends State<DoctorAppointmentsTab> {
     final lang = widget.state.language;
     final doctorId = widget.state.currentDoctor.id;
 
-    final docAppointments = widget.state.appointments.where((a) {
-      if (a.doctorId != doctorId) return false;
-      if (_selectedStatusFilter == 'ALL') return true;
-      return a.status == _selectedStatusFilter;
-    }).toList();
+    final docAppointments = filterDoctorAppointments(
+      widget.state.appointments,
+      doctorId,
+      statusFilter: _selectedStatusFilter,
+    );
 
     return Column(
       children: [
@@ -256,8 +314,23 @@ class _DoctorAppointmentsTabState extends State<DoctorAppointmentsTab> {
                 items: const [
                   DropdownMenuItem(value: 'ALL', child: Text('All Statuses')),
                   DropdownMenuItem(value: 'UPCOMING', child: Text('Upcoming')),
-                  DropdownMenuItem(value: 'COMPLETED', child: Text('Completed')),
-                  DropdownMenuItem(value: 'CANCELLED', child: Text('Cancelled')),
+                  DropdownMenuItem(
+                    value: 'RESCHEDULED',
+                    child: Text('Rescheduled'),
+                  ),
+                  DropdownMenuItem(
+                    value: 'IN_PROGRESS',
+                    child: Text('In Progress'),
+                  ),
+                  DropdownMenuItem(
+                    value: 'COMPLETED',
+                    child: Text('Completed'),
+                  ),
+                  DropdownMenuItem(
+                    value: 'CANCELLED',
+                    child: Text('Cancelled'),
+                  ),
+                  DropdownMenuItem(value: 'NO_SHOW', child: Text('No-Show')),
                 ],
                 onChanged: (val) {
                   if (val != null) setState(() => _selectedStatusFilter = val);
@@ -284,7 +357,7 @@ class _DoctorAppointmentsTabState extends State<DoctorAppointmentsTab> {
                   itemBuilder: (context, idx) {
                     final apt = docAppointments[idx];
                     final isSelected = _selectedAppointmentIds.contains(apt.id);
-                    final isUpcoming = apt.status == 'UPCOMING';
+                    final isDelayEligible = isDelayEligibleStatus(apt.status);
 
                     return Container(
                       padding: const EdgeInsets.all(12),
@@ -292,13 +365,15 @@ class _DoctorAppointmentsTabState extends State<DoctorAppointmentsTab> {
                         color: Theme.of(context).cardTheme.color,
                         borderRadius: BorderRadius.circular(14),
                         border: Border.all(
-                          color: isSelected ? AppColors.primary : AppColors.lightBorder,
+                          color: isSelected
+                              ? AppColors.primary
+                              : AppColors.lightBorder,
                           width: isSelected ? 2 : 1,
                         ),
                       ),
                       child: Row(
                         children: [
-                          if (isUpcoming)
+                          if (isDelayEligible)
                             Checkbox(
                               value: isSelected,
                               onChanged: (val) {
@@ -316,46 +391,91 @@ class _DoctorAppointmentsTabState extends State<DoctorAppointmentsTab> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Row(
-                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
                                   children: [
                                     Text(
                                       apt.id,
-                                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppColors.primary),
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 13,
+                                        color: AppColors.primary,
+                                      ),
                                     ),
-                                    StatusBadge(status: apt.status, language: lang),
+                                    StatusBadge(
+                                      status: apt.status,
+                                      language: lang,
+                                    ),
                                   ],
                                 ),
                                 const SizedBox(height: 4),
                                 Text(
-                                  lang == 'bn' ? apt.patientNameBn : apt.patientName,
-                                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                                  lang == 'bn'
+                                      ? apt.patientNameBn
+                                      : apt.patientName,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 15,
+                                  ),
                                 ),
                                 Text(
                                   '${apt.date} • ${apt.time} (${apt.durationMinutes}m)',
-                                  style: const TextStyle(fontSize: 12, color: AppColors.lightTextMuted),
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    color: AppColors.lightTextMuted,
+                                  ),
                                 ),
                                 if (apt.isDelayed)
                                   Text(
                                     'Pushed +${apt.delayMinutes} mins (${apt.delayReason ?? "Delay"})',
-                                    style: const TextStyle(fontSize: 11, color: Colors.amber, fontWeight: FontWeight.bold),
+                                    style: const TextStyle(
+                                      fontSize: 11,
+                                      color: Colors.amber,
+                                      fontWeight: FontWeight.bold,
+                                    ),
                                   ),
                               ],
                             ),
                           ),
-                          IconButton(
-                            icon: const Icon(Icons.video_call_rounded, color: AppColors.primary),
-                            onPressed: () {
-                              Navigator.push(
+                          if (apt.status == 'COMPLETED')
+                            IconButton(
+                              tooltip: 'View Consultation Summary',
+                              icon: const Icon(
+                                Icons.description_outlined,
+                                color: AppColors.primary,
+                              ),
+                              onPressed: () => showHistoricalConsultationDialog(
                                 context,
-                                MaterialPageRoute(
-                                  builder: (_) => DoctorConsultationScreen(
-                                    appointment: apt,
-                                    state: widget.state,
+                                apt,
+                                lang,
+                              ),
+                            )
+                          else
+                            Builder(
+                              builder: (context) {
+                                final canStart = widget.state.canDoctorJoinCall(
+                                  apt,
+                                );
+                                return IconButton(
+                                  tooltip: canStart
+                                      ? 'Start / Join Consultation'
+                                      : 'Available 10m before scheduled slot',
+                                  icon: Icon(
+                                    Icons.video_call_rounded,
+                                    color: canStart
+                                        ? AppColors.primary
+                                        : AppColors.lightTextMuted,
                                   ),
-                                ),
-                              );
-                            },
-                          ),
+                                  onPressed: canStart
+                                      ? () => launchDoctorConsultation(
+                                          context,
+                                          widget.state,
+                                          apt,
+                                        )
+                                      : null,
+                                );
+                              },
+                            ),
                         ],
                       ),
                     );

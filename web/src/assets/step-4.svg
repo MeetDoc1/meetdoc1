@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 280" fill="none">
+  <rect width="400" height="280" fill="#eef2e8"/>
+  <!-- Organic Sage Backdrop -->
+  <path d="M68 228c-16-54 22-128 96-142 74-14 156 14 174 84 10 38-12 58-24 58H68Z" fill="#dfe7d6"/>
+  <ellipse cx="204" cy="230" rx="134" ry="8" fill="#d0dbc4" opacity="0.65"/>
+
+  <!-- Main Medical Records & Pulse Panel -->
+  <rect x="114" y="64" width="184" height="154" rx="16" fill="#f9faf7" stroke="#212c61" stroke-width="4"/>
+  <!-- Dark Navy Header Bar -->
+  <path d="M114 80a16 16 0 0 1 16-16h152a16 16 0 0 1 16 16v18H114V80Z" fill="#212c61"/>
+  <circle cx="132" cy="81" r="4" fill="#7bc11e"/>
+  <rect x="144" y="78" width="54" height="6" rx="3" fill="#9fb0d8" opacity="0.75"/>
+
+  <!-- Heart & Pulse Graph Box -->
+  <rect x="132" y="114" width="148" height="58" rx="10" fill="#e7efe0"/>
+  <path d="M142 146h26l9-18 12 32 11-24 8 10h60" stroke="#5e9d0c" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="268" cy="146" r="4.5" fill="#212c61"/>
+
+  <!-- Summary Status Pills Bottom -->
+  <rect x="132" y="184" width="66" height="18" rx="9" fill="#e5eedb"/>
+  <rect x="142" y="191" width="46" height="4.5" rx="2" fill="#212c61" opacity="0.75"/>
+  <rect x="208" y="184" width="72" height="18" rx="9" fill="#e9f5d6"/>
+  <rect x="218" y="191" width="52" height="4.5" rx="2" fill="#5e9d0c"/>
+
+  <!-- Floating Doctor Follow-Up Message Bubble Left -->
+  <g transform="translate(64 114)">
+    <rect x="0" y="0" width="94" height="52" rx="12" fill="#f9faf7" stroke="#212c61" stroke-width="3"/>
+    <circle cx="22" cy="26" r="10" fill="#5e9d0c"/>
+    <circle cx="22" cy="24" r="3.5" fill="#ffffff"/>
+    <path d="M16 32c1-4 11-4 12 0" fill="#ffffff"/>
+    <rect x="40" y="18" width="40" height="5" rx="2.5" fill="#212c61" opacity="0.85"/>
+    <rect x="40" y="29" width="28" height="4.5" rx="2.2" fill="#c3d0b9"/>
+  </g>
+
+  <!-- Encrypted Privacy Shield Badge Top-Right -->
+  <g transform="translate(274 44)">
+    <path d="M24 2L6 9.5v12.5c0 12.2 7.7 23.2 18 27 10.3-3.8 18-14.8 18-27V9.5L24 2Z" fill="#5e9d0c" stroke="#eef2e8" stroke-width="3.5"/>
+    <rect x="17" y="22" width="14" height="11" rx="2.5" fill="#ffffff"/>
+    <path d="M20 22v-3a4 4 0 0 1 8 0v3" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round"/>
+  </g>
+</svg>

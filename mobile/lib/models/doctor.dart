@@ -1,8 +1,13 @@
 class Doctor {
+  /// PostgreSQL public.doctors.id UUID
   final String id;
+  final String? userId;
+  final String? customId;
+  final String? avatarUrl;
   final String name;
   final String nameBn;
   final String degrees;
+  final String? specialtyId;
   final String specialty;
   final String specialtyBn;
   final int experienceYears;
@@ -19,7 +24,7 @@ class Doctor {
   final bool isOnline;
   final String gender;
   bool isVerified;
-  String status; // 'active' | 'inactive'
+  String status; // 'active' | 'inactive' | 'suspended'
   final String bmdcRegNumber;
   final String email;
   final String phone;
@@ -28,9 +33,13 @@ class Doctor {
 
   Doctor({
     required this.id,
+    this.userId,
+    this.customId,
+    this.avatarUrl,
     required this.name,
     required this.nameBn,
     required this.degrees,
+    this.specialtyId,
     required this.specialty,
     required this.specialtyBn,
     required this.experienceYears,
@@ -58,6 +67,7 @@ class Doctor {
   Doctor copyWith({
     String? name,
     String? nameBn,
+    String? avatarUrl,
     String? degrees,
     String? specialty,
     String? specialtyBn,
@@ -84,9 +94,13 @@ class Doctor {
   }) {
     return Doctor(
       id: id,
+      userId: userId,
+      customId: customId,
+      avatarUrl: avatarUrl ?? this.avatarUrl,
       name: name ?? this.name,
       nameBn: nameBn ?? this.nameBn,
       degrees: degrees ?? this.degrees,
+      specialtyId: specialtyId,
       specialty: specialty ?? this.specialty,
       specialtyBn: specialtyBn ?? this.specialtyBn,
       experienceYears: experienceYears ?? this.experienceYears,
@@ -112,4 +126,3 @@ class Doctor {
     );
   }
 }
-

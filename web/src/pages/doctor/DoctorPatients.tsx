@@ -17,6 +17,7 @@ export const DoctorPatients = () => {
 
   // Find all patient IDs that have appointments with currentDoctor
   const assignedPatientIds = useMemo(() => {
+    if (!currentDoctor) return []
     const ids = new Set<string>()
     appointments.forEach((a) => {
       if (a.doctorId === currentDoctor.id) {
@@ -24,7 +25,7 @@ export const DoctorPatients = () => {
       }
     })
     return Array.from(ids)
-  }, [appointments, currentDoctor.id])
+  }, [appointments, currentDoctor])
 
   // Filter patients list to only assigned patients
   const assignedPatients = useMemo(() => {
@@ -47,11 +48,11 @@ export const DoctorPatients = () => {
 
   // Patient's appointments with this doctor
   const patientHistory = useMemo(() => {
-    if (!selectedPatient) return []
+    if (!selectedPatient || !currentDoctor) return []
     return appointments.filter(
       (a) => a.doctorId === currentDoctor.id && a.patientId === selectedPatient.id
     )
-  }, [appointments, currentDoctor.id, selectedPatient])
+  }, [appointments, currentDoctor, selectedPatient])
 
   return (
     <div>
@@ -99,9 +100,11 @@ export const DoctorPatients = () => {
               </thead>
               <tbody>
                 {filteredPatients.map((pat) => {
-                  const visitCount = appointments.filter(
-                    (a) => a.doctorId === currentDoctor.id && a.patientId === pat.id
-                  ).length
+                  const visitCount = currentDoctor
+                    ? appointments.filter(
+                        (a) => a.doctorId === currentDoctor.id && a.patientId === pat.id
+                      ).length
+                    : 0
 
                   return (
                     <tr key={pat.id}>
@@ -209,7 +212,7 @@ export const DoctorPatients = () => {
               {/* Consultation History with this Doctor */}
               <div>
                 <strong style={{ fontSize: '0.92rem', color: 'var(--color-text-title)', display: 'block', marginBottom: '8px' }}>
-                  Consultation History with Dr. {currentDoctor.name}:
+                  Consultation History with {currentDoctor?.name || 'Doctor'}:
                 </strong>
 
                 <div className="responsive-table-wrap">

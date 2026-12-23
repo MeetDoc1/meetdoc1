@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { Link, NavLink } from 'react-router-dom'
+import { Link, NavLink, useLocation } from 'react-router-dom'
 import {
   LogoIcon,
   MenuIcon,
@@ -21,6 +21,32 @@ export const Navbar = (_props: NavbarProps) => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const { t, language, toggleLanguage } = useLanguage()
   const { theme, toggleTheme } = useTheme()
+  const { pathname } = useLocation()
+
+  const handleHomeOrLogoClick = (closeMenu = false) => {
+    if (closeMenu) {
+      setMobileMenuOpen(false)
+    }
+    if (pathname === '/') {
+      window.scrollTo({ top: 0, left: 0, behavior: 'smooth' })
+    }
+  }
+
+  const authAction =
+    pathname === '/login'
+      ? {
+          to: '/register',
+          label: language === 'bn' ? 'নিবন্ধন' : 'Register',
+        }
+      : pathname === '/register'
+        ? {
+            to: '/login',
+            label: language === 'bn' ? 'লগইন' : 'Login',
+          }
+        : {
+            to: '/login',
+            label: language === 'bn' ? 'লগইন / নিবন্ধন' : 'Login / Register',
+          }
 
   useEffect(() => {
     const handleScroll = () => {
@@ -34,7 +60,12 @@ export const Navbar = (_props: NavbarProps) => {
     <header className={`navbar-wrapper ${isScrolled ? 'scrolled' : ''}`}>
       <div className="container nav-container">
         {/* Brand */}
-        <Link to="/" className="nav-brand" aria-label="MeetDoc Home">
+        <Link
+          to="/"
+          className="nav-brand"
+          aria-label="MeetDoc Home"
+          onClick={() => handleHomeOrLogoClick(true)}
+        >
           <LogoIcon size={34} />
           <div className="brand-text">
             <span className="brand-title">
@@ -50,6 +81,7 @@ export const Navbar = (_props: NavbarProps) => {
             to="/"
             end
             className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}
+            onClick={() => handleHomeOrLogoClick()}
           >
             {t.nav.home}
           </NavLink>
@@ -98,22 +130,16 @@ export const Navbar = (_props: NavbarProps) => {
             aria-label={theme === 'dark' ? t.nav.themeToggleLight : t.nav.themeToggleDark}
             title={theme === 'dark' ? t.nav.themeToggleLight : t.nav.themeToggleDark}
           >
-            {theme === 'dark' ? <SunIcon size={18} /> : <MoonIcon size={18} />}
+            {theme === 'dark' ? <SunIcon size={17} /> : <MoonIcon size={17} />}
           </button>
 
-          {/* Dedicated Auth Links */}
+          {/* Single Dynamic Auth Pill */}
           <Link
-            to="/login"
-            className="btn btn-ghost"
+            to={authAction.to}
+            className="btn btn-primary nav-auth-pill"
           >
-            {t.nav.login}
-          </Link>
-          <Link
-            to="/login"
-            className="btn btn-primary"
-          >
-            <span>{t.nav.register}</span>
-            <ArrowRightIcon size={16} />
+            <span>{authAction.label}</span>
+            <ArrowRightIcon size={15} />
           </Link>
         </div>
 
@@ -156,7 +182,7 @@ export const Navbar = (_props: NavbarProps) => {
             <Link
               to="/"
               className="mobile-nav-link"
-              onClick={() => setMobileMenuOpen(false)}
+              onClick={() => handleHomeOrLogoClick(true)}
             >
               {t.nav.home}
             </Link>
@@ -192,18 +218,12 @@ export const Navbar = (_props: NavbarProps) => {
 
           <div className="mobile-actions">
             <Link
-              to="/login"
-              className="btn btn-outline w-full"
-              onClick={() => setMobileMenuOpen(false)}
-            >
-              {t.nav.login}
-            </Link>
-            <Link
-              to="/register"
+              to={authAction.to}
               className="btn btn-primary w-full"
               onClick={() => setMobileMenuOpen(false)}
             >
-              {t.nav.registerAccount}
+              <span>{authAction.label}</span>
+              <ArrowRightIcon size={16} />
             </Link>
           </div>
         </div>

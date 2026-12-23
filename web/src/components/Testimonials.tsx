@@ -10,9 +10,6 @@ export const Testimonials = () => {
         <div className="section-header text-center">
           <span className="section-eyebrow">{t.testimonials.eyebrow}</span>
           <h2 className="section-heading">{t.testimonials.heading}</h2>
-          <p className="section-subheading">
-            {t.testimonials.subheading}
-          </p>
         </div>
 
         <div className="testimonials-grid">
@@ -20,9 +17,8 @@ export const Testimonials = () => {
             <div key={item.author} className="testimonial-card">
               <div className="testimonial-stars">
                 {[...Array(item.rating)].map((_, i) => (
-                  <StarIcon key={i} size={16} className="star-gold" />
+                  <StarIcon key={i} size={15} className="star-gold" />
                 ))}
-                <span className="rating-badge">{t.testimonials.verifiedVisit}</span>
               </div>
 
               <h3 className="testimonial-title">"{item.title}"</h3>
@@ -37,12 +33,8 @@ export const Testimonials = () => {
                     <strong className="patient-name">{item.author}</strong>
                     <CheckCircleIcon size={14} className="text-teal" />
                   </div>
-                  <span className="patient-role">{item.role} • {item.location}</span>
+                  <span className="patient-role">{item.location}</span>
                 </div>
-              </div>
-
-              <div className="testimonial-consult-tag">
-                <span>{item.consultType}</span>
               </div>
             </div>
           ))}

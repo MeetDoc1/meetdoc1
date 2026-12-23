@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 210" fill="none">
+  <rect width="360" height="210" fill="#eef2e8"/>
+  <!-- Organic Sage Backdrop -->
+  <path d="M60 176c-12-44 20-104 86-116 68-12 138 12 158 68 10 32-8 48-20 48H60Z" fill="#dfe7d6"/>
+  <ellipse cx="180" cy="178" rx="122" ry="6.5" fill="#cdd8c1" opacity="0.7"/>
+
+  <!-- Botanical Wellness Frame Card -->
+  <rect x="108" y="34" width="144" height="140" rx="20" fill="#f9faf7" stroke="#212c61" stroke-width="3.8"/>
+
+  <!-- Gentle Floral Leaves Behind Emblem -->
+  <path d="M138 126c-18-8-24-24-18-38 14 2 24 14 18 38Z" fill="#d9e7c8"/>
+  <path d="M222 126c18-8 24-24 18-38-14 2-24 14-18 38Z" fill="#d9e7c8"/>
+
+  <!-- Central Botanical Venus Emblem -->
+  <circle cx="180" cy="88" r="28" fill="#e9f5d6" stroke="#5e9d0c" stroke-width="5"/>
+  <path d="M180 116v38" stroke="#5e9d0c" stroke-width="5" stroke-linecap="round"/>
+  <path d="M164 136h32" stroke="#5e9d0c" stroke-width="5" stroke-linecap="round"/>
+
+  <!-- Subtle Heart Inside Center -->
+  <path d="M180 98s-11-6.8-11-13.8a6 6 0 0 1 11-3.5 6 6 0 0 1 11 3.5c0 7-11 13.8-11 13.8Z" fill="#212c61"/>
+
+  <!-- Care Checklist Badge Bottom-Right -->
+  <rect x="220" y="114" width="66" height="46" rx="12" fill="#212c61"/>
+  <circle cx="238" cy="131" r="6" fill="#7bc11e"/>
+  <path d="M235.5 131l1.8 1.8 3.5-3.5" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="250" y="129" width="24" height="4.5" rx="2" fill="#f9faf7" opacity="0.85"/>
+  <circle cx="238" cy="146" r="6" fill="#7bc11e"/>
+  <rect x="250" y="144" width="20" height="4.5" rx="2" fill="#9fb0d8"/>
+</svg>

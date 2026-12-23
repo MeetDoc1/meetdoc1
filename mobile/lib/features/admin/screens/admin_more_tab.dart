@@ -3,8 +3,6 @@ import '../../../state/app_state.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/localization/app_translations.dart';
 import '../../auth/login_screen.dart';
-import '../../patient/patient_shell.dart';
-import '../../doctor/doctor_shell.dart';
 import 'admin_patients_screen.dart';
 import 'admin_reviews_screen.dart';
 import 'admin_audit_screen.dart';
@@ -162,69 +160,16 @@ class AdminMoreTab extends StatelessWidget {
           ),
           const SizedBox(height: 16),
 
-          // Demo Role Switcher
-          Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: const Color(0xFF6366F1).withValues(alpha: 0.08),
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: const Color(0xFF6366F1).withValues(alpha: 0.3)),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: const [
-                    Icon(Icons.swap_horiz_rounded, color: Color(0xFF6366F1)),
-                    SizedBox(width: 8),
-                    Text('Demo Role Switcher', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton(
-                        onPressed: () {
-                          state.setRole('patient');
-                          Navigator.pushAndRemoveUntil(
-                            context,
-                            MaterialPageRoute(builder: (_) => const PatientShell()),
-                            (r) => false,
-                          );
-                        },
-                        child: const Text('Switch to Patient', style: TextStyle(fontSize: 12)),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: OutlinedButton(
-                        onPressed: () {
-                          state.setRole('doctor');
-                          Navigator.pushAndRemoveUntil(
-                            context,
-                            MaterialPageRoute(builder: (_) => const DoctorShell()),
-                            (r) => false,
-                          );
-                        },
-                        child: const Text('Switch to Doctor', style: TextStyle(fontSize: 12)),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 16),
-
-          // Sign Out
+          // Sign Out (Real Supabase SignOut)
           SizedBox(
             width: double.infinity,
             child: OutlinedButton.icon(
               icon: const Icon(Icons.logout, color: Colors.red),
               label: Text(AppTranslations.get('logout', lang), style: const TextStyle(color: Colors.red)),
               style: OutlinedButton.styleFrom(side: const BorderSide(color: Colors.red)),
-              onPressed: () {
+              onPressed: () async {
+                await state.signOut();
+                if (!context.mounted) return;
                 Navigator.pushAndRemoveUntil(
                   context,
                   MaterialPageRoute(builder: (_) => const LoginScreen()),

@@ -1,22 +1,36 @@
-import { useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { useState, useEffect } from 'react'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import {
   LogoIcon,
   ShieldCheckIcon,
   InfoIcon,
   UserIcon,
   StethoscopeIcon,
+  GoogleIcon,
+  MailIcon,
+  LockIcon,
+  PhoneIcon,
 } from '../components/Icons'
 import { useLanguage } from '../context/useLanguage'
+import { useApp } from '../context/AppContext'
 
 export const RegisterPage = () => {
-  const { t } = useLanguage()
+  const { t, language } = useLanguage()
+  const {
+    isAuthenticated,
+    authUser,
+    signUpPatient,
+    signInWithGoogle,
+    specialties,
+  } = useApp()
+  const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const redirectTarget = searchParams.get('redirect') || '/'
   const bookingId = searchParams.get('book')
 
   const [role, setRole] = useState<'patient' | 'doctor'>('patient')
   const [fullName, setFullName] = useState('')
+  const [phone, setPhone] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
@@ -24,12 +38,44 @@ export const RegisterPage = () => {
   const [specialty, setSpecialty] = useState('Family Medicine & Primary Care')
   const [agreedToTerms, setAgreedToTerms] = useState(false)
   const [showPassword, setShowPassword] = useState(false)
+  const [isSubmitting, setIsSubmitting] = useState(false)
+  const [isGoogleLoading, setIsGoogleLoading] = useState(false)
   const [submittedStatus, setSubmittedStatus] = useState<string | null>(null)
   const [errorStatus, setErrorStatus] = useState<string | null>(null)
 
-  const handleSubmit = (e: React.FormEvent) => {
+  useEffect(() => {
+    if (isAuthenticated && authUser) {
+      const target =
+        authUser.role === 'doctor'
+          ? '/doctor/dashboard'
+          : authUser.role === 'admin'
+            ? '/admin/dashboard'
+            : '/patient/dashboard'
+      navigate(target, { replace: true })
+    }
+  }, [isAuthenticated, authUser, navigate])
+
+  const handleGoogleContinue = async () => {
+    setErrorStatus(null)
+    setSubmittedStatus(null)
+    setIsGoogleLoading(true)
+    const target = redirectTarget !== '/' ? redirectTarget : null
+    const result = await signInWithGoogle(target)
+    if (!result.success) {
+      setIsGoogleLoading(false)
+      setErrorStatus(result.error || 'Google registration failed. Please try again.')
+    }
+  }
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setErrorStatus(null)
+    setSubmittedStatus(null)
+
+    if (password.length < 8) {
+      setErrorStatus('Password must be at least 8 characters long.')
+      return
+    }
 
     if (password !== confirmPassword) {
       setErrorStatus('Passwords do not match. Please re-enter matching passwords.')
@@ -41,36 +87,46 @@ export const RegisterPage = () => {
       return
     }
 
-    /**
-     * ========================================================================
-     * SUPABASE INTEGRATION HOOK
-     * ========================================================================
-     * In Phase 3, this handler registers the user in Supabase:
-     * const { data, error } = await supabase.auth.signUp({
-     *   email,
-     *   password,
-     *   options: {
-     *     data: {
-     *       full_name: fullName,
-     *       role: role,
-     *       license_id: role === 'doctor' ? licenseId : undefined,
-     *       specialty: role === 'doctor' ? specialty : undefined,
-     *     }
-     *   }
-     * })
-     * ========================================================================
-     */
-    setSubmittedStatus(t.auth.mockSubmitNotice)
+    // POLICY ENFORCEMENT: Doctors cannot self-register via public signup;
+    // database trigger `handle_new_user()` forces all public signups to role = 'patient'.
+    if (role === 'doctor') {
+      setSubmittedStatus(
+        'Doctor accounts require BMDC credential verification and are provisioned exclusively by a Platform Administrator via Admin → Doctor Management.'
+      )
+      return
+    }
+
+    setIsSubmitting(true)
+    const result = await signUpPatient({
+      email: email.trim(),
+      password,
+      fullName: fullName.trim(),
+      phone: phone.trim() || undefined,
+      preferredLanguage: language,
+    })
+    setIsSubmitting(false)
+
+    if (!result.success) {
+      setErrorStatus(result.error || 'Registration failed. Please try again.')
+      return
+    }
+
+    if (result.requiresEmailVerification) {
+      setSubmittedStatus(
+        'Patient account created! Please check your email inbox to verify your address, then sign in.'
+      )
+    } else {
+      navigate('/patient/dashboard', { replace: true })
+    }
   }
 
   return (
     <div className="auth-page-wrapper">
       <div className="container auth-container">
         <div className="auth-card register-auth-card">
-          {/* Header */}
-          <div className="auth-card-header text-center">
+          <div className="auth-stage-header">
             <Link to="/" className="auth-brand" aria-label="MeetDoc Home">
-              <LogoIcon size={40} />
+              <LogoIcon size={38} />
               <div className="brand-text">
                 <span className="brand-title">
                   Meet<span className="brand-accent">Doc</span>
@@ -78,212 +134,308 @@ export const RegisterPage = () => {
                 <span className="brand-tag">{t.nav.brandTag}</span>
               </div>
             </Link>
-
-            <h1 className="auth-heading">{t.auth.registerTitle}</h1>
-            <p className="auth-subheading">{t.auth.registerSubtitle}</p>
           </div>
 
-          {/* Role Tab Switcher */}
-          <div className="auth-role-tabs">
-            <button
-              type="button"
-              className={`role-tab ${role === 'patient' ? 'active' : ''}`}
-              onClick={() => {
-                setRole('patient')
-                setErrorStatus(null)
-              }}
-            >
-              <UserIcon size={18} />
-              <span>{t.auth.tabPatient}</span>
-            </button>
-            <button
-              type="button"
-              className={`role-tab ${role === 'doctor' ? 'active' : ''}`}
-              onClick={() => {
-                setRole('doctor')
-                setErrorStatus(null)
-              }}
-            >
-              <StethoscopeIcon size={18} />
-              <span>{t.auth.tabDoctor}</span>
-            </button>
-          </div>
-
-          {/* Readiness Notice */}
-          <div className="supabase-readiness-pill">
-            <InfoIcon size={16} />
-            <div className="readiness-text">
-              <strong>{t.auth.supabaseNoticeTitle}</strong>
-              <p>{t.auth.supabaseNoticeDesc}</p>
-            </div>
-          </div>
-
-          {/* Validation Feedback */}
-          {errorStatus && (
-            <div className="auth-error-banner animate-fadeIn" role="alert">
-              <span>{errorStatus}</span>
-            </div>
-          )}
-
-          {submittedStatus && (
-            <div className="auth-feedback-banner animate-fadeIn" role="status">
-              <ShieldCheckIcon size={18} className="text-teal" />
-              <span>{submittedStatus}</span>
-            </div>
-          )}
-
-          {/* Registration Form */}
-          <form onSubmit={handleSubmit} className="auth-form">
-            <div className="form-group">
-              <label htmlFor="reg-name" className="form-label">
-                {t.auth.nameLabel}
-              </label>
-              <input
-                id="reg-name"
-                type="text"
-                required
-                autoComplete="name"
-                className="form-input"
-                placeholder={role === 'doctor' ? 'Dr. Jane Doe' : 'Jane Doe'}
-                value={fullName}
-                onChange={(e) => setFullName(e.target.value)}
-              />
+          <div className="auth-sheet">
+            <div className="auth-sheet-header">
+              <h1 className="auth-heading">
+                {language === 'bn' ? (
+                  'নতুন অ্যাকাউন্ট'
+                ) : (
+                  <>
+                    <span className="auth-heading-muted">Create your </span>
+                    account
+                  </>
+                )}
+              </h1>
             </div>
 
-            {/* Doctor-Specific Fields */}
+            <div className="auth-role-tabs">
+              <button
+                type="button"
+                className={`role-tab ${role === 'patient' ? 'active' : ''}`}
+                onClick={() => {
+                  setRole('patient')
+                  setErrorStatus(null)
+                  setSubmittedStatus(null)
+                }}
+              >
+                <UserIcon size={16} />
+                <span>{language === 'bn' ? 'রোগী' : 'Patient'}</span>
+              </button>
+              <button
+                type="button"
+                className={`role-tab ${role === 'doctor' ? 'active' : ''}`}
+                onClick={() => {
+                  setRole('doctor')
+                  setErrorStatus(null)
+                  setSubmittedStatus(null)
+                }}
+              >
+                <StethoscopeIcon size={16} />
+                <span>{language === 'bn' ? 'ডাক্তার' : 'Doctor'}</span>
+              </button>
+            </div>
+
             {role === 'doctor' && (
-              <>
-                <div className="form-group">
-                  <label htmlFor="reg-license" className="form-label">
-                    {t.auth.licenseLabel}
-                  </label>
+              <div className="supabase-readiness-pill">
+                <InfoIcon size={16} style={{ flexShrink: 0 }} />
+                <div className="readiness-text">
+                  <span>Doctor accounts are verified and provisioned by Admin.</span>
+                </div>
+              </div>
+            )}
+
+            {errorStatus && (
+              <div className="auth-error-banner animate-fadeIn" role="alert">
+                <span>{errorStatus}</span>
+              </div>
+            )}
+
+            {submittedStatus && (
+              <div className="auth-feedback-banner animate-fadeIn" role="status">
+                <ShieldCheckIcon size={18} style={{ flexShrink: 0 }} />
+                <span>{submittedStatus}</span>
+              </div>
+            )}
+
+            <form onSubmit={(e) => void handleSubmit(e)} className="auth-form">
+              <div className="form-group">
+                <label htmlFor="reg-name" className="sr-only">
+                  {t.auth.nameLabel}
+                </label>
+                <div className="auth-input-wrap">
+                  <span className="auth-input-icon" aria-hidden="true">
+                    <UserIcon size={17} />
+                  </span>
                   <input
-                    id="reg-license"
+                    id="reg-name"
                     type="text"
                     required
-                    className="form-input"
-                    placeholder="e.g. BMDC-A-12345 or State MD License #"
-                    value={licenseId}
-                    onChange={(e) => setLicenseId(e.target.value)}
+                    autoComplete="name"
+                    className="form-input has-left-icon"
+                    placeholder={role === 'doctor' ? 'Dr. Full name' : 'Full name'}
+                    value={fullName}
+                    onChange={(e) => setFullName(e.target.value)}
                   />
+                </div>
+              </div>
+
+              {role === 'patient' && (
+                <div className="form-group">
+                  <label htmlFor="reg-phone" className="sr-only">
+                    Phone Number
+                  </label>
+                  <div className="auth-input-wrap">
+                    <span className="auth-input-icon" aria-hidden="true">
+                      <PhoneIcon size={17} />
+                    </span>
+                    <input
+                      id="reg-phone"
+                      type="tel"
+                      autoComplete="tel"
+                      className="form-input has-left-icon"
+                      placeholder="Phone (optional)"
+                      value={phone}
+                      onChange={(e) => setPhone(e.target.value)}
+                    />
+                  </div>
+                </div>
+              )}
+
+              {role === 'doctor' && (
+                <>
+                  <div className="form-group">
+                    <label htmlFor="reg-license" className="sr-only">
+                      {t.auth.licenseLabel}
+                    </label>
+                    <div className="auth-input-wrap">
+                      <span className="auth-input-icon" aria-hidden="true">
+                        <ShieldCheckIcon size={17} />
+                      </span>
+                      <input
+                        id="reg-license"
+                        type="text"
+                        required
+                        className="form-input has-left-icon"
+                        placeholder="BMDC License ID"
+                        value={licenseId}
+                        onChange={(e) => setLicenseId(e.target.value)}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="form-group">
+                    <label htmlFor="reg-specialty" className="sr-only">
+                      {t.auth.specialtyLabel}
+                    </label>
+                    <select
+                      id="reg-specialty"
+                      className="form-select"
+                      value={specialty}
+                      onChange={(e) => setSpecialty(e.target.value)}
+                    >
+                      {specialties.length > 0 ? (
+                        specialties.map((s) => (
+                          <option key={s.id} value={s.name}>
+                            {s.name}
+                          </option>
+                        ))
+                      ) : (
+                        <>
+                          <option value="Family Medicine & Primary Care">Family Medicine & Primary Care</option>
+                          <option value="Pediatrics (Child Health)">Pediatrics (Child Health)</option>
+                          <option value="Dermatology & Skin Care">Dermatology & Skin Care</option>
+                          <option value="Mental Health & Therapy">Mental Health & Therapy</option>
+                          <option value="Cardiology & Heart Health">Cardiology & Heart Health</option>
+                          <option value="Women’s Health & OB-GYN">Women’s Health & OB-GYN</option>
+                          <option value="Urgent Care & Infections">Urgent Care & Infections</option>
+                          <option value="Neurology">Neurology</option>
+                        </>
+                      )}
+                    </select>
+                  </div>
+                </>
+              )}
+
+              <div className="form-group">
+                <label htmlFor="reg-email" className="sr-only">
+                  {t.auth.emailLabel}
+                </label>
+                <div className="auth-input-wrap">
+                  <span className="auth-input-icon" aria-hidden="true">
+                    <MailIcon size={17} />
+                  </span>
+                  <input
+                    id="reg-email"
+                    type="email"
+                    required
+                    autoComplete="email"
+                    className="form-input has-left-icon"
+                    placeholder="Email address"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                  />
+                </div>
+              </div>
+
+              <div className="form-grid-two">
+                <div className="form-group">
+                  <label htmlFor="reg-password" className="sr-only">
+                    {t.auth.passwordLabel}
+                  </label>
+                  <div className="auth-input-wrap">
+                    <span className="auth-input-icon" aria-hidden="true">
+                      <LockIcon size={17} />
+                    </span>
+                    <input
+                      id="reg-password"
+                      type={showPassword ? 'text' : 'password'}
+                      required
+                      minLength={8}
+                      autoComplete="new-password"
+                      className="form-input has-left-icon has-right-action"
+                      placeholder="Password (8+)"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                    />
+                    <button
+                      type="button"
+                      className="password-toggle-btn"
+                      onClick={() => setShowPassword(!showPassword)}
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    >
+                      {showPassword ? 'Hide' : 'Show'}
+                    </button>
+                  </div>
                 </div>
 
                 <div className="form-group">
-                  <label htmlFor="reg-specialty" className="form-label">
-                    {t.auth.specialtyLabel}
+                  <label htmlFor="reg-confirm-password" className="sr-only">
+                    {t.auth.confirmPasswordLabel}
                   </label>
-                  <select
-                    id="reg-specialty"
-                    className="form-select"
-                    value={specialty}
-                    onChange={(e) => setSpecialty(e.target.value)}
-                  >
-                    <option value="Family Medicine & Primary Care">Family Medicine & Primary Care</option>
-                    <option value="Pediatrics (Child Health)">Pediatrics (Child Health)</option>
-                    <option value="Dermatology & Skin Care">Dermatology & Skin Care</option>
-                    <option value="Mental Health & Therapy">Mental Health & Therapy</option>
-                    <option value="Cardiology & Heart Health">Cardiology & Heart Health</option>
-                    <option value="Women’s Health & OB-GYN">Women’s Health & OB-GYN</option>
-                    <option value="Urgent Care & Infections">Urgent Care & Infections</option>
-                    <option value="Neurology">Neurology</option>
-                  </select>
+                  <div className="auth-input-wrap">
+                    <span className="auth-input-icon" aria-hidden="true">
+                      <LockIcon size={17} />
+                    </span>
+                    <input
+                      id="reg-confirm-password"
+                      type={showPassword ? 'text' : 'password'}
+                      required
+                      minLength={8}
+                      autoComplete="new-password"
+                      className="form-input has-left-icon"
+                      placeholder="Confirm password"
+                      value={confirmPassword}
+                      onChange={(e) => setConfirmPassword(e.target.value)}
+                    />
+                  </div>
                 </div>
+              </div>
+
+              <div className="form-options-row terms-row">
+                <label className="checkbox-label">
+                  <input
+                    type="checkbox"
+                    required
+                    checked={agreedToTerms}
+                    onChange={(e) => setAgreedToTerms(e.target.checked)}
+                  />
+                  <span className="terms-text">
+                    {language === 'bn'
+                      ? 'শর্তাবলী ও গোপনীয়তা নীতিতে সম্মত'
+                      : 'I agree to Terms & Privacy Policy'}
+                  </span>
+                </label>
+              </div>
+
+              <button
+                type="submit"
+                disabled={isSubmitting}
+                className="btn-auth-primary"
+              >
+                <span>{isSubmitting ? 'Creating...' : 'Create Account'}</span>
+              </button>
+            </form>
+
+            {role === 'patient' && (
+              <>
+                <div className="auth-divider" aria-hidden="true">
+                  <span>{language === 'bn' ? 'অথবা' : 'or'}</span>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={isSubmitting || isGoogleLoading}
+                  onClick={() => void handleGoogleContinue()}
+                  className="btn-google"
+                >
+                  <GoogleIcon size={18} />
+                  <span>
+                    {isGoogleLoading
+                      ? language === 'bn'
+                        ? 'সংযোগ হচ্ছে...'
+                        : 'Connecting...'
+                      : language === 'bn'
+                        ? 'গুগল দিয়ে চালিয়ে যান'
+                        : 'Continue with Google'}
+                  </span>
+                </button>
               </>
             )}
 
-            <div className="form-group">
-              <label htmlFor="reg-email" className="form-label">
-                {t.auth.emailLabel}
-              </label>
-              <input
-                id="reg-email"
-                type="email"
-                required
-                autoComplete="email"
-                className="form-input"
-                placeholder="name@example.com"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-              />
+            <div className="auth-footer-prompt text-center">
+              <span>{language === 'bn' ? 'ইতিমধ্যে অ্যাকাউন্ট আছে?' : 'Have an account?'}</span>{' '}
+              <Link
+                to={bookingId ? `/login?redirect=${redirectTarget}&book=${bookingId}` : '/login'}
+                className="auth-accent-link"
+              >
+                {language === 'bn' ? 'লগইন' : 'Sign in'}
+              </Link>
             </div>
-
-            <div className="form-grid-two">
-              <div className="form-group">
-                <label htmlFor="reg-password" className="form-label">
-                  {t.auth.passwordLabel}
-                </label>
-                <div className="password-input-wrap">
-                  <input
-                    id="reg-password"
-                    type={showPassword ? 'text' : 'password'}
-                    required
-                    autoComplete="new-password"
-                    className="form-input"
-                    placeholder="Min 8 characters"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                  />
-                </div>
-              </div>
-
-              <div className="form-group">
-                <label htmlFor="reg-confirm-password" className="form-label">
-                  {t.auth.confirmPasswordLabel}
-                </label>
-                <input
-                  id="reg-confirm-password"
-                  type={showPassword ? 'text' : 'password'}
-                  required
-                  autoComplete="new-password"
-                  className="form-input"
-                  placeholder="Re-enter password"
-                  value={confirmPassword}
-                  onChange={(e) => setConfirmPassword(e.target.value)}
-                />
-              </div>
-            </div>
-
-            <div className="form-options-row">
-              <label className="checkbox-label">
-                <input
-                  type="checkbox"
-                  checked={showPassword}
-                  onChange={(e) => setShowPassword(e.target.checked)}
-                />
-                <span>Show passwords</span>
-              </label>
-            </div>
-
-            <div className="form-options-row terms-row">
-              <label className="checkbox-label">
-                <input
-                  type="checkbox"
-                  required
-                  checked={agreedToTerms}
-                  onChange={(e) => setAgreedToTerms(e.target.checked)}
-                />
-                <span className="terms-text">{t.auth.termsAgreement}</span>
-              </label>
-            </div>
-
-            <button type="submit" className="btn btn-primary btn-block btn-lg">
-              <span>{t.auth.createAccountBtn}</span>
-            </button>
-          </form>
-
-          {/* Switch to Login */}
-          <div className="auth-footer-prompt text-center">
-            <span>{t.auth.haveAccount}</span>{' '}
-            <Link
-              to={bookingId ? `/login?redirect=${redirectTarget}&book=${bookingId}` : '/login'}
-              className="auth-accent-link"
-            >
-              {t.auth.loginLink}
-            </Link>
           </div>
         </div>
       </div>
     </div>
   )
 }
-

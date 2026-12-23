@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from 'react'
+import { useState, useMemo } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import {
   SearchIcon,
@@ -63,20 +63,11 @@ export const PatientFindDoctors = () => {
 
   // State filters (synchronize with ?specialty= query param if present)
   const [searchTerm, setSearchTerm] = useState('')
-  const [selectedSpecialty, setSelectedSpecialty] = useState<string>(() => searchParams.get('specialty') || 'all')
+  const selectedSpecialty = searchParams.get('specialty') || 'all'
   const [selectedFeeMax, setSelectedFeeMax] = useState<number>(2000)
   const [selectedMinRating, setSelectedMinRating] = useState<number>(4.0)
 
-  // Sync state if URL search query changes
-  useEffect(() => {
-    const querySpec = searchParams.get('specialty')
-    if (querySpec) {
-      setSelectedSpecialty(querySpec)
-    }
-  }, [searchParams])
-
   const handleSpecialtyChange = (val: string) => {
-    setSelectedSpecialty(val)
     const newParams = new URLSearchParams(searchParams)
     if (val === 'all') {
       newParams.delete('specialty')
@@ -84,6 +75,10 @@ export const PatientFindDoctors = () => {
       newParams.set('specialty', val)
     }
     setSearchParams(newParams)
+  }
+
+  const setSelectedSpecialty = (val: string) => {
+    handleSpecialtyChange(val)
   }
 
   // Target booking date (defaults to tomorrow's ISO date)
@@ -362,13 +357,7 @@ export const PatientFindDoctors = () => {
 
       {/* Doctors Grid */}
       {filteredDoctors.length > 0 ? (
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fill, minmax(340px, 1fr))',
-            gap: '1.25rem',
-          }}
-        >
+        <div className="dash-doctors-grid">
           {filteredDoctors.map((doc) => {
             const isFullyBooked = isDoctorFullyBookedOnDate(doc.id, selectedDate)
             const initials = doc.name

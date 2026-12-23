@@ -9,26 +9,53 @@ import { useApp } from '../../context/AppContext'
 
 export const DoctorProfile = () => {
   const { language } = useLanguage()
-  const { currentDoctor, updateDoctorProfile } = useApp()
+  const { currentDoctor, updateDoctorProfile, uploadUserAvatar, dataLoading } = useApp()
 
-  const [about, setAbout] = useState(currentDoctor.about)
-  const [aboutBn, setAboutBn] = useState(currentDoctor.aboutBn)
-  const [phone, setPhone] = useState(currentDoctor.phone || '+880 1711-234567')
-  const [email, setEmail] = useState(currentDoctor.email || 'dr.rafiqul@meetdoc.com.bd')
-  const [languages, setLanguages] = useState(currentDoctor.languages.join(', '))
+  const [about, setAbout] = useState(currentDoctor?.about || '')
+  const [aboutBn, setAboutBn] = useState(currentDoctor?.aboutBn || '')
+  const [phone, setPhone] = useState(currentDoctor?.phone || '')
+  const [languages, setLanguages] = useState((currentDoctor?.languages || []).join(', '))
   const [savedSuccess, setSavedSuccess] = useState(false)
+  const [saveError, setSaveError] = useState<string | null>(null)
+  const [isSaving, setIsSaving] = useState(false)
 
-  const handleSavePreferences = (e: React.FormEvent) => {
+  if (dataLoading && !currentDoctor) {
+    return <div className="dashboard-card" style={{ padding: '2rem', textAlign: 'center' }}>Loading doctor profile from Supabase...</div>
+  }
+
+  if (!currentDoctor) {
+    return <div className="dashboard-card" style={{ padding: '2rem', textAlign: 'center' }}>No doctor profile available.</div>
+  }
+
+  const handleSavePreferences = async (e: React.FormEvent) => {
     e.preventDefault()
-    updateDoctorProfile(currentDoctor.id, {
+    setSaveError(null)
+    setIsSaving(true)
+    const res = await updateDoctorProfile(currentDoctor.id, {
       about,
       aboutBn,
       phone,
-      email,
       languages: languages.split(',').map((l) => l.trim()).filter(Boolean),
     })
+    setIsSaving(false)
+    if (!res.success) {
+      setSaveError(res.error || 'Failed to update practice profile.')
+      return
+    }
     setSavedSuccess(true)
     setTimeout(() => setSavedSuccess(false), 2500)
+  }
+
+  const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    if (!file) return
+    setSaveError(null)
+    const res = await uploadUserAvatar(file)
+    if (!res.success) setSaveError(res.error || 'Avatar upload failed.')
+    else {
+      setSavedSuccess(true)
+      setTimeout(() => setSavedSuccess(false), 2500)
+    }
   }
 
   const doctorName = language === 'bn' ? currentDoctor.nameBn : currentDoctor.name
@@ -142,15 +169,31 @@ export const DoctorProfile = () => {
                 />
               </div>
               <div>
-                <label className="form-label" style={{ fontWeight: 600 }}>Professional Email:</label>
+                <label className="form-label" style={{ fontWeight: 600 }}>Professional Email (Locked by Auth):</label>
                 <input
                   type="email"
+                  disabled
                   className="form-input"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
+                  value={currentDoctor.email || ''}
                 />
               </div>
             </div>
+
+            <div>
+              <label className="form-label" style={{ fontWeight: 600 }}>Profile Avatar (Public Supabase Storage):</label>
+              <input
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                className="form-input"
+                onChange={(e) => void handleAvatarUpload(e)}
+              />
+            </div>
+
+            {saveError && (
+              <div role="alert" style={{ padding: '10px 12px', backgroundColor: '#fee2e2', borderRadius: '8px', color: '#991b1b', fontSize: '0.84rem' }}>
+                {saveError}
+              </div>
+            )}
 
             <div>
               <label className="form-label" style={{ fontWeight: 600 }}>Spoken Languages (Comma separated):</label>
@@ -186,8 +229,8 @@ export const DoctorProfile = () => {
           </div>
 
           <div style={{ marginTop: '1.5rem', display: 'flex', justifyContent: 'flex-end' }}>
-            <button type="submit" className="btn btn-primary btn-lg">
-              Save Practice Preferences
+            <button type="submit" disabled={isSaving} className="btn btn-primary btn-lg">
+              {isSaving ? 'Saving to Supabase...' : 'Save Practice Preferences'}
             </button>
           </div>
         </div>

@@ -26,8 +26,9 @@ export const DoctorAppointments = () => {
 
   // Doctor appointments
   const docAppointments = useMemo(() => {
+    if (!currentDoctor) return []
     return appointments.filter((a) => a.doctorId === currentDoctor.id)
-  }, [appointments, currentDoctor.id])
+  }, [appointments, currentDoctor])
 
   // Filtered by tab and search
   const filtered = useMemo(() => {
@@ -97,14 +98,16 @@ export const DoctorAppointments = () => {
     }>
   }, [selectedIds, docAppointments, delayMinutes])
 
-  const handleApplySchedulePush = () => {
-    const res = doctorDelayAppointments(selectedIds, delayMinutes, delayReason)
+  const handleApplySchedulePush = async () => {
+    const res = await doctorDelayAppointments(selectedIds, delayMinutes, delayReason)
     setDelayResultMsg(res.message)
-    setTimeout(() => {
-      setShowDelayModal(false)
-      setSelectedIds([])
-      setDelayResultMsg(null)
-    }, 2000)
+    if (res.success) {
+      setTimeout(() => {
+        setShowDelayModal(false)
+        setSelectedIds([])
+        setDelayResultMsg(null)
+      }, 2000)
+    }
   }
 
   return (

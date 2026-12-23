@@ -1,38 +1,39 @@
 import 'package:flutter/material.dart';
 
 class AppColors {
-  static const Color primary = Color(0xFF0D9488);
-  static const Color primaryDark = Color(0xFF0F766E);
-  static const Color primaryLight = Color(0xFF14B8A6);
-  static const Color primaryContainer = Color(0xFFCCFBF1);
+  // 60-30-10 Unified MeetDoc Logo Palette (#212C61 Navy 30% + #5E9D0C Leaf Green 10% + Neutral 60%)
+  static const Color primary = Color(0xFF497F06);
+  static const Color primaryDark = Color(0xFF3B6804);
+  static const Color primaryLight = Color(0xFF7BC11E);
+  static const Color primaryContainer = Color(0xFFF3F9EB);
 
-  static const Color accent = Color(0xFF0284C7);
-  static const Color accentLight = Color(0xFF38BDF8);
+  static const Color accent = Color(0xFF212C61);
+  static const Color accentLight = Color(0xFF8FA6E3);
 
-  static const Color success = Color(0xFF10B981);
-  static const Color warning = Color(0xFFF59E0B);
-  static const Color danger = Color(0xFFEF4444);
+  static const Color success = Color(0xFF5E9D0C);
+  static const Color warning = Color(0xFFD97706);
+  static const Color danger = Color(0xFFDC2626);
 
-  // Light Mode Colors
-  static const Color lightBg = Color(0xFFF8FAFC);
-  static const Color lightCard = Colors.white;
-  static const Color lightCardAlt = Color(0xFFF1F5F9);
-  static const Color lightBorder = Color(0xFFE2E8F0);
-  static const Color lightTextTitle = Color(0xFF0F172A);
+  // Light Mode Colors (60% Soft Porcelain & Botanical Off-White + Logo Navy Headings)
+  static const Color lightBg = Color(0xFFF2F4EE);
+  static const Color lightCard = Color(0xFFFAFBF8);
+  static const Color lightCardAlt = Color(0xFFEAEFE5);
+  static const Color lightBorder = Color(0xFFD9E0D4);
+  static const Color lightTextTitle = Color(0xFF212C61);
   static const Color lightTextBody = Color(0xFF334155);
-  static const Color lightTextMuted = Color(0xFF64748B);
+  static const Color lightTextMuted = Color(0xFF526077);
 
-  // Dark Mode Colors
-  static const Color darkBg = Color(0xFF0B0F19);
-  static const Color darkCard = Color(0xFF111827);
-  static const Color darkCardAlt = Color(0xFF1F2937);
-  static const Color darkBorder = Color(0xFF374151);
-  static const Color darkTextTitle = Color(0xFFF8FAFC);
+  // Dark Mode Colors (Deep Logo Navy Surfaces)
+  static const Color darkBg = Color(0xFF0B1020);
+  static const Color darkCard = Color(0xFF11182E);
+  static const Color darkCardAlt = Color(0xFF1A2342);
+  static const Color darkBorder = Color(0xFF253055);
+  static const Color darkTextTitle = Color(0xFFF1F5F9);
   static const Color darkTextBody = Color(0xFFCBD5E1);
   static const Color darkTextMuted = Color(0xFF94A3B8);
 
   static const LinearGradient brandGradient = LinearGradient(
-    colors: [Color(0xFF0D9488), Color(0xFF0284C7)],
+    colors: [Color(0xFF5E9D0C), Color(0xFF417304)],
     begin: Alignment.topLeft,
     end: Alignment.bottomRight,
   );
@@ -98,6 +99,7 @@ class AppTheme {
       style: FilledButton.styleFrom(
         backgroundColor: AppColors.primary,
         foregroundColor: Colors.white,
+        minimumSize: const Size(48, 48),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
         textStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
@@ -107,6 +109,7 @@ class AppTheme {
       style: OutlinedButton.styleFrom(
         foregroundColor: AppColors.primary,
         side: const BorderSide(color: AppColors.primary),
+        minimumSize: const Size(48, 48),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
         textStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
@@ -173,6 +176,7 @@ class AppTheme {
       style: FilledButton.styleFrom(
         backgroundColor: AppColors.primaryLight,
         foregroundColor: Colors.black,
+        minimumSize: const Size(48, 48),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
         textStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
@@ -182,6 +186,7 @@ class AppTheme {
       style: OutlinedButton.styleFrom(
         foregroundColor: AppColors.primaryLight,
         side: const BorderSide(color: AppColors.primaryLight),
+        minimumSize: const Size(48, 48),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
         textStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
@@ -189,4 +194,3 @@ class AppTheme {
     ),
   );
 }
-

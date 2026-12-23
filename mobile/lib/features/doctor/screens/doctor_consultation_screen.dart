@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../../models/models.dart';
-import '../../../data/mock_data.dart';
+import '../../../core/supabase/supabase_config.dart';
 import '../../../state/app_state.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/localization/app_translations.dart';
@@ -96,28 +96,37 @@ class _DoctorConsultationScreenState extends State<DoctorConsultationScreen> wit
     });
   }
 
-  void _finishConsultation() {
+  Future<void> _finishConsultation() async {
     final prescription = DigitalPrescription(
-      diagnosis: _diagnosisController.text.trim().isNotEmpty ? _diagnosisController.text.trim() : 'Consultation Evaluation',
+      diagnosis: _diagnosisController.text.trim().isNotEmpty
+          ? _diagnosisController.text.trim()
+          : 'Consultation Evaluation',
       medicines: List.from(_prescribedMeds),
       advice: _adviceController.text.trim(),
-      followUpDate: getRelativeDate(7),
+      followUpDate: SupabaseConfig.clinicDateIso(7),
     );
 
-    widget.state.completeConsultation(
+    final res = await widget.state.completeConsultation(
       appointmentId: widget.appointment.id,
       notes: _soapNotesController.text.trim(),
       prescription: prescription,
     );
 
+    if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Consultation completed and digital prescription generated!'),
-        backgroundColor: AppColors.success,
+      SnackBar(
+        content: Text(
+          res.success
+              ? 'Consultation completed and e-prescription saved in Supabase!'
+              : (res.error ?? 'Failed to complete consultation.'),
+        ),
+        backgroundColor: res.success ? AppColors.success : AppColors.danger,
       ),
     );
 
-    Navigator.pop(context);
+    if (res.success) {
+      Navigator.pop(context);
+    }
   }
 
   @override

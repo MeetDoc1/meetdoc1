@@ -3,109 +3,109 @@
    ========================================================================== */
 
 :root {
-  /* Brand Color Palette */
-  --color-primary: #0284c7;        /* Sky 600 */
-  --color-primary-hover: #0369a1;  /* Sky 700 */
-  --color-primary-light: #f0f9ff;  /* Sky 50 */
-  --color-primary-border: #bae6fd; /* Sky 200 */
+  /* 60-30-10 MeetDoc Logo Palette (#212C61 Navy 30% + #5E9D0C Leaf Green 10% + Neutral 60%) */
+  --color-primary: #497f06;        /* Action Leaf Green (WCAG AA on #FFFFFF) */
+  --color-primary-hover: #3b6804;  /* Deep Leaf Green Hover */
+  --color-primary-light: #f3f9eb;  /* Soft Leaf Mist (5% tint) */
+  --color-primary-border: #cde4ab; /* Botanical Border */
 
-  --color-secondary: #0f766e;      /* Teal 700 */
-  --color-secondary-hover: #115e59;
-  --color-secondary-light: #f0fdf4;
-  --color-teal: #0d9488;           /* Teal 600 */
-  --color-teal-light: #ccfbf1;     /* Teal 100 */
-  --color-sky-light: #e0f2fe;      /* Sky 100 */
+  --color-secondary: #212c61;      /* Exact MeetDoc Logo Navy (30% structure) */
+  --color-secondary-hover: #18214b;
+  --color-secondary-light: #eef1f8;
+  --color-teal: #5e9d0c;           /* Exact MeetDoc Logo Leaf Green */
+  --color-teal-light: #e9f5d6;     /* Leaf Pill Tint */
+  --color-sky-light: #e6ebf5;      /* Pale Navy Mist */
 
-  --color-emerald: #10b981;
-  --color-amber: #f59e0b;
-  --color-rose: #f43f5e;
+  --color-emerald: #5e9d0c;
+  --color-amber: #d97706;
+  --color-rose: #dc2626;
 
-  /* Neutrals (WCAG AAA compliant text) */
-  --color-text-title: #0f172a;     /* Slate 900 */
-  --color-text-body: #334155;      /* Slate 700 (High contrast) */
-  --color-text-muted: #64748b;     /* Slate 500 */
-  --color-text-light: #94a3b8;     /* Slate 400 */
+  /* 60% Neutrals (Soft Porcelain & Botanical Alabaster — Zero Stark White) */
+  --color-text-title: #212c61;     /* Logo Navy for high-authority headings */
+  --color-text-body: #334155;      /* Slate 700 */
+  --color-text-muted: #526077;     /* Slate 600 (>= 5.8:1 AA) */
+  --color-text-light: #64748b;     /* Slate 500 */
 
-  --color-bg-page: #f8fafc;        /* Slate 50 */
-  --color-bg-card: #ffffff;
-  --color-bg-card-alt: #f1f5f9;    /* Slate 100 */
-  --color-border: #e2e8f0;         /* Slate 200 */
-  --color-border-hover: #cbd5e1;   /* Slate 300 */
+  --color-bg-page: #f2f4ee;        /* Soft Sage-Stone Alabaster Canvas */
+  --color-bg-card: #f9faf7;        /* Warm Porcelain Off-White Card */
+  --color-bg-card-alt: #eaefe5;    /* Soft Botanical Mist Surface */
+  --color-border: #d9e0d4;         /* Harmonized Sage-Slate Border */
+  --color-border-hover: #c5cfbe;   /* Soft Sage Hover Border */
 
-  /* Gradients */
-  --gradient-brand: linear-gradient(135deg, #0284c7 0%, #0f766e 100%);
-  --gradient-hero: linear-gradient(180deg, #f0f9ff 0%, #f8fafc 100%);
-  --gradient-card: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
-  --gradient-text: linear-gradient(135deg, #0284c7 0%, #0d9488 100%);
-  --gradient-cta: linear-gradient(135deg, #0284c7 0%, #0f766e 100%);
+  /* Unified MeetDoc Navy + Leaf Atmospheric Tokens */
+  --gradient-brand: linear-gradient(105deg, #5e9d0c 0%, #417304 100%);
+  --gradient-hero: radial-gradient(ellipse 85% 65% at 50% 0%, rgba(94, 157, 12, 0.13) 0%, rgba(33, 44, 97, 0.08) 46%, #f2f4ee 100%);
+  --gradient-card: linear-gradient(180deg, #f9faf7 0%, #f2f4ee 100%);
+  --gradient-text: linear-gradient(95deg, #212c61 0%, #5e9d0c 100%);
+  --gradient-cta: radial-gradient(ellipse 115% 65% at 50% -10%, rgba(94, 157, 12, 0.15) 0%, rgba(33, 44, 97, 0.09) 48%, #f9faf7 85%), #f9faf7;
 
   /* Typography with robust Bengali fallback */
   --font-family: 'Plus Jakarta Sans', 'Hind Siliguri', 'Noto Sans Bengali', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
 
-  /* Shadows */
-  --shadow-sm: 0 1px 2px 0 rgba(15, 23, 42, 0.05);
-  --shadow-md: 0 4px 6px -1px rgba(15, 23, 42, 0.08), 0 2px 4px -2px rgba(15, 23, 42, 0.04);
-  --shadow-lg: 0 10px 25px -5px rgba(15, 23, 42, 0.09), 0 8px 10px -6px rgba(15, 23, 42, 0.04);
-  --shadow-xl: 0 20px 35px -8px rgba(15, 23, 42, 0.12), 0 10px 15px -7px rgba(15, 23, 42, 0.06);
-  --shadow-brand: 0 12px 28px -6px rgba(2, 132, 199, 0.35);
+  /* Subtle Hairline Elevation */
+  --shadow-sm: 0 1px 2px 0 rgba(33, 44, 97, 0.05);
+  --shadow-md: 0 4px 12px -2px rgba(33, 44, 97, 0.07), 0 1px 3px 0 rgba(33, 44, 97, 0.04);
+  --shadow-lg: 0 10px 24px -6px rgba(33, 44, 97, 0.09), 0 4px 8px -4px rgba(33, 44, 97, 0.03);
+  --shadow-xl: 0 16px 32px -10px rgba(33, 44, 97, 0.12), 0 6px 12px -6px rgba(33, 44, 97, 0.04);
+  --shadow-brand: 0 8px 20px -4px rgba(73, 127, 6, 0.32);
 
   /* Radius */
   --radius-sm: 8px;
   --radius-md: 12px;
-  --radius-lg: 18px;
-  --radius-xl: 24px;
+  --radius-lg: 16px;
+  --radius-xl: 20px;
   --radius-full: 9999px;
 
   /* Layout */
-  --nav-height: 76px;
-  --container-max: 1240px;
+  --nav-height: 72px;
+  --container-max: 1220px;
 }
 
 /* ==========================================================================
-   Dark Theme Design Tokens
+   Dark Theme Design Tokens (60-30-10 Navy + Leaf Green)
    ========================================================================== */
 [data-theme="dark"] {
-  --color-primary: #38bdf8;        /* Sky 400 */
-  --color-primary-hover: #0ea5e9;  /* Sky 500 */
-  --color-primary-light: #082f49;  /* Deep Sky */
-  --color-primary-border: #0284c7;
+  --color-primary: #7bc11e;        /* Bright Leaf Green */
+  --color-primary-hover: #8fd435;
+  --color-primary-light: #182909;  /* Deep Leaf Tint */
+  --color-primary-border: #3a6311;
 
-  --color-secondary: #2dd4bf;      /* Teal 400 */
-  --color-secondary-hover: #14b8a6;
-  --color-secondary-light: #042f2e;
-  --color-teal: #2dd4bf;
-  --color-teal-light: #0d3b37;
-  --color-sky-light: #0c3350;
+  --color-secondary: #8fa6e3;      /* Airy Navy Tint */
+  --color-secondary-hover: #adc0f0;
+  --color-secondary-light: #151e3d;
+  --color-teal: #7bc11e;
+  --color-teal-light: #1d330c;
+  --color-sky-light: #192344;
 
-  --color-emerald: #34d399;
+  --color-emerald: #7bc11e;
   --color-amber: #fbbf24;
   --color-rose: #fb7185;
 
   /* Neutrals for high dark-mode contrast */
-  --color-text-title: #f1f5f9;     /* Slate 100 */
-  --color-text-body: #cbd5e1;      /* Slate 300 */
-  --color-text-muted: #94a3b8;     /* Slate 400 */
-  --color-text-light: #64748b;     /* Slate 500 */
+  --color-text-title: #f1f5f9;
+  --color-text-body: #cbd5e1;
+  --color-text-muted: #94a3b8;
+  --color-text-light: #64748b;
 
-  --color-bg-page: #0b1120;        /* Slate 950 */
-  --color-bg-card: #131c31;        /* Midnight Slate */
-  --color-bg-card-alt: #1a253c;    /* Midnight Slate Alt */
-  --color-border: #1e293b;         /* Slate 800 */
-  --color-border-hover: #334155;   /* Slate 700 */
+  --color-bg-page: #0b1020;        /* Deep Logo Navy Canvas */
+  --color-bg-card: #11182e;        /* Elevated Navy Card */
+  --color-bg-card-alt: #1a2342;
+  --color-border: #253055;
+  --color-border-hover: #354373;
 
   /* Gradients */
-  --gradient-brand: linear-gradient(135deg, #0284c7 0%, #0d9488 100%);
-  --gradient-hero: linear-gradient(180deg, #070e1c 0%, #0b1120 100%);
-  --gradient-card: linear-gradient(180deg, #131c31 0%, #0f172a 100%);
-  --gradient-text: linear-gradient(135deg, #38bdf8 0%, #2dd4bf 100%);
-  --gradient-cta: linear-gradient(135deg, #08253b 0%, #08332d 100%);
+  --gradient-brand: linear-gradient(105deg, #5e9d0c 0%, #417304 100%);
+  --gradient-hero: radial-gradient(ellipse 85% 65% at 50% 0%, rgba(94, 157, 12, 0.14) 0%, rgba(33, 44, 97, 0.25) 48%, #0b1020 100%);
+  --gradient-card: linear-gradient(180deg, #11182e 0%, #0d1326 100%);
+  --gradient-text: linear-gradient(95deg, #9db4eb 0%, #8fd435 100%);
+  --gradient-cta: radial-gradient(ellipse 115% 65% at 50% -10%, rgba(94, 157, 12, 0.16) 0%, rgba(33, 44, 97, 0.3) 48%, #11182e 85%), #11182e;
 
   /* Shadows */
-  --shadow-sm: 0 1px 2px 0 rgba(0, 0, 0, 0.4);
-  --shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.45), 0 2px 4px -2px rgba(0, 0, 0, 0.3);
-  --shadow-lg: 0 10px 25px -5px rgba(0, 0, 0, 0.55), 0 8px 10px -6px rgba(0, 0, 0, 0.4);
-  --shadow-xl: 0 20px 35px -8px rgba(0, 0, 0, 0.65), 0 10px 15px -7px rgba(0, 0, 0, 0.5);
-  --shadow-brand: 0 12px 28px -6px rgba(56, 189, 248, 0.25);
+  --shadow-sm: 0 1px 2px 0 rgba(0, 0, 0, 0.38);
+  --shadow-md: 0 4px 10px -2px rgba(0, 0, 0, 0.48);
+  --shadow-lg: 0 10px 24px -6px rgba(0, 0, 0, 0.58);
+  --shadow-xl: 0 16px 32px -10px rgba(0, 0, 0, 0.68);
+  --shadow-brand: 0 8px 20px -4px rgba(94, 157, 12, 0.28);
 }
 
 /* Base Reset */
@@ -203,6 +203,33 @@ img, svg {
     padding-left: 16px;
     padding-right: 16px;
   }
+  .section-header {
+    margin: 0 auto 36px auto;
+  }
+  .section-eyebrow {
+    font-size: 0.7rem;
+    padding: 4px 10px;
+    margin-bottom: 10px;
+  }
+  .section-heading {
+    font-size: 1.55rem;
+    margin-bottom: 10px;
+  }
+  .section-subheading {
+    font-size: 0.94rem;
+    line-height: 1.55;
+  }
+  .btn {
+    min-height: 36px;
+    padding: 7px 14px;
+    font-size: 0.84rem;
+    gap: 6px;
+  }
+  .btn-lg {
+    min-height: 40px;
+    padding: 8px 18px;
+    font-size: 0.88rem;
+  }
 }
 
 .text-center {
@@ -223,15 +250,16 @@ img, svg {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  font-size: 0.82rem;
+  font-size: 0.78rem;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.08em;
-  color: var(--color-teal);
-  background: var(--color-teal-light);
+  color: var(--color-primary);
+  background: var(--color-primary-light);
+  border: 1px solid var(--color-primary-border);
   padding: 6px 14px;
   border-radius: var(--radius-full);
-  margin-bottom: 16px;
+  margin-bottom: 14px;
 }
 
 .section-heading {
@@ -259,57 +287,69 @@ img, svg {
   align-items: center;
   justify-content: center;
   gap: 8px;
+  min-height: 44px;
   font-weight: 600;
-  font-size: 0.95rem;
-  padding: 10px 20px;
-  border-radius: var(--radius-md);
-  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  font-size: 0.94rem;
+  padding: 10px 22px;
+  border-radius: var(--radius-full);
+  transition: transform 0.18s ease, background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease;
   white-space: nowrap;
+  cursor: pointer;
+}
+
+.btn:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
 }
 
 .btn-lg {
-  padding: 14px 28px;
-  font-size: 1.05rem;
-  border-radius: var(--radius-lg);
+  min-height: 48px;
+  padding: 12px 26px;
+  font-size: 0.98rem;
+  border-radius: var(--radius-full);
 }
 
 .btn-primary {
   background: var(--gradient-brand);
   color: #ffffff;
-  box-shadow: 0 4px 14px 0 rgba(2, 132, 199, 0.32);
+  border: none;
+  box-shadow: var(--shadow-brand);
 }
 
 .btn-primary:hover {
-  opacity: 0.96;
-  transform: translateY(-2px);
-  box-shadow: 0 6px 20px 0 rgba(2, 132, 199, 0.42);
+  transform: translateY(-1px);
+  box-shadow: 0 12px 26px -6px rgba(73, 127, 6, 0.45);
 }
 
 .btn-primary:active {
-  transform: translateY(0);
+  opacity: 0.94;
+}
+
+[data-theme="dark"] .btn-primary {
+  color: #ffffff;
+  font-weight: 700;
 }
 
 .btn-secondary {
   background: var(--color-bg-card);
-  color: var(--color-text-title);
-  border: 1px solid var(--color-border);
+  color: var(--color-secondary);
+  border: 1.5px solid var(--color-border);
   box-shadow: var(--shadow-sm);
 }
 
 .btn-secondary:hover {
-  background: var(--color-bg-card-alt);
-  border-color: var(--color-border-hover);
-  transform: translateY(-2px);
+  background: var(--color-secondary-light);
+  border-color: var(--color-secondary);
 }
 
 .btn-outline {
   background: transparent;
-  color: var(--color-primary);
-  border: 1.5px solid var(--color-primary);
+  color: var(--color-secondary);
+  border: 1.5px solid var(--color-secondary);
 }
 
 .btn-outline:hover {
-  background: var(--color-primary-light);
+  background: var(--color-secondary-light);
 }
 
 .btn-ghost {
@@ -324,25 +364,24 @@ img, svg {
 
 .btn-white {
   background: #ffffff;
-  color: #0284c7;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.1);
+  color: #212c61;
+  border: 1px solid #ffffff;
+  box-shadow: var(--shadow-sm);
 }
 
 .btn-white:hover {
-  background: #f8fafc;
-  transform: translateY(-2px);
+  background: #f3f9eb;
+  color: #497f06;
 }
 
 .btn-translucent {
-  background: rgba(255, 255, 255, 0.15);
+  background: rgba(255, 255, 255, 0.14);
   color: #ffffff;
-  border: 1px solid rgba(255, 255, 255, 0.3);
-  backdrop-filter: blur(8px);
+  border: 1px solid rgba(255, 255, 255, 0.35);
 }
 
 .btn-translucent:hover {
-  background: rgba(255, 255, 255, 0.25);
-  transform: translateY(-2px);
+  background: rgba(255, 255, 255, 0.22);
 }
 
 .btn-block,
@@ -386,4 +425,13 @@ img, svg {
 .star-gold {
   color: var(--color-amber);
   fill: var(--color-amber);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

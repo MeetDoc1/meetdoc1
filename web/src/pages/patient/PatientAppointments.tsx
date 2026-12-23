@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react'
+import { useState, useMemo, useEffect } from 'react'
 import {
   CalendarIcon,
   SearchIcon,
@@ -15,6 +15,7 @@ import { StatusBadge } from '../../components/common/StatusBadge'
 import { SlotPicker7Day } from '../../components/common/SlotPicker7Day'
 import { useLanguage } from '../../context/useLanguage'
 import { useApp } from '../../context/AppContext'
+import { createBkashPaymentSession, fetchBkashStatus } from '../../lib/paymentGateway'
 import type { Appointment } from '../../types/models'
 
 export const PatientAppointments = () => {
@@ -42,11 +43,45 @@ export const PatientAppointments = () => {
 
   // Demo Clock Simulator: Allows evaluating the 10-minute "Join Call" active window anytime
   const [demoForceActiveCallWindow, setDemoForceActiveCallWindow] = useState(false)
+  const [bkashReady, setBkashReady] = useState(false)
+  const [payingAptId, setPayingAptId] = useState<string | null>(null)
+  const [paymentActionError, setPaymentActionError] = useState<string | null>(null)
+
+  useEffect(() => {
+    let active = true
+    void fetchBkashStatus().then((s) => {
+      if (active) setBkashReady(s.configured)
+    })
+    return () => {
+      active = false
+    }
+  }, [])
+
+  const handlePayWithBkash = async (apt: Appointment) => {
+    setPaymentActionError(null)
+    setPayingAptId(apt.id)
+    try {
+      const checkout = await createBkashPaymentSession({
+        appointmentId: apt.id,
+        customId: apt.customId,
+        amount: apt.consultationFee,
+        payerReference: currentPatient?.phone || undefined,
+        callbackOrigin: window.location.origin,
+      })
+      window.location.assign(checkout.bkashURL)
+    } catch (err) {
+      setPayingAptId(null)
+      setPaymentActionError(
+        err instanceof Error ? err.message : 'Unable to launch bKash checkout right now.'
+      )
+    }
+  }
 
   // Patient's appointments
   const myAppointments = useMemo(() => {
+    if (!currentPatient) return []
     return appointments.filter((a) => a.patientId === currentPatient.id)
-  }, [appointments, currentPatient.id])
+  }, [appointments, currentPatient])
 
   // Filtered by tab and search
   const filteredAppointments = useMemo(() => {
@@ -111,9 +146,10 @@ export const PatientAppointments = () => {
   }
 
   // Handle Reschedule submit
-  const handleConfirmReschedule = () => {
+  const handleConfirmReschedule = async () => {
     if (!reschedulingApt || !newRescheduleSlot) return
-    const res = rescheduleAppointment(reschedulingApt.id, newRescheduleSlot.date, newRescheduleSlot.time)
+    setRescheduleError(null)
+    const res = await rescheduleAppointment(reschedulingApt.id, newRescheduleSlot.date, newRescheduleSlot.time)
     if (res.success) {
       setReschedulingApt(null)
       setNewRescheduleSlot(null)
@@ -124,14 +160,16 @@ export const PatientAppointments = () => {
   }
 
   // Handle Cancel submit
-  const handleConfirmCancel = () => {
+  const handleConfirmCancel = async () => {
     if (!cancellingApt) return
-    const res = cancelAppointment(cancellingApt.id, cancellationReason)
+    const res = await cancelAppointment(cancellingApt.id, cancellationReason)
     setCancelResult(res)
-    setTimeout(() => {
-      setCancellingApt(null)
-      setCancelResult(null)
-    }, 1200)
+    if (res.success) {
+      setTimeout(() => {
+        setCancellingApt(null)
+        setCancelResult(null)
+      }, 1200)
+    }
   }
 
   return (
@@ -249,6 +287,22 @@ export const PatientAppointments = () => {
 
       {/* Appointments List / Table */}
       <div className="dashboard-card">
+        {paymentActionError && (
+          <div
+            role="alert"
+            style={{
+              padding: '10px 12px',
+              borderRadius: '8px',
+              backgroundColor: '#fee2e2',
+              border: '1px solid #fca5a5',
+              color: '#991b1b',
+              fontSize: '0.84rem',
+              marginBottom: '12px',
+            }}
+          >
+            {paymentActionError}
+          </div>
+        )}
         {filteredAppointments.length > 0 ? (
           <div className="responsive-table-wrap">
             <table className="data-table">
@@ -308,7 +362,29 @@ export const PatientAppointments = () => {
                         <StatusBadge status={apt.status} />
                       </td>
                       <td style={{ textAlign: 'right' }}>
-                        <div style={{ display: 'inline-flex', gap: '6px', alignItems: 'center' }}>
+                        <div style={{ display: 'inline-flex', gap: '6px', alignItems: 'center', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                          {bkashReady &&
+                            apt.paymentStatus === 'PENDING' &&
+                            (apt.status === 'UPCOMING' || apt.status === 'RESCHEDULED') && (
+                              <button
+                                type="button"
+                                className="btn btn-primary"
+                                disabled={payingAptId === apt.id}
+                                onClick={() => void handlePayWithBkash(apt)}
+                                style={{
+                                  padding: '6px 10px',
+                                  fontSize: '0.78rem',
+                                  background: '#e2136e',
+                                  boxShadow: 'none',
+                                }}
+                              >
+                                {payingAptId === apt.id
+                                  ? 'Redirecting...'
+                                  : language === 'bn'
+                                  ? 'বিকাশে পেমেন্ট'
+                                  : 'Pay with bKash'}
+                              </button>
+                            )}
                           {/* Join Call button: active if start time within 10 min window */}
                           {(apt.status === 'UPCOMING' || apt.status === 'RESCHEDULED') && (
                             <button
@@ -700,15 +776,7 @@ export const PatientAppointments = () => {
             </div>
 
             {/* Video Call Grid */}
-            <div
-              style={{
-                padding: '1.5rem',
-                display: 'grid',
-                gridTemplateColumns: '1fr 1fr',
-                gap: '1rem',
-                minHeight: '340px',
-              }}
-            >
+            <div className="dash-video-grid">
               {/* Doctor Video Tile */}
               <div
                 style={{
@@ -784,9 +852,9 @@ export const PatientAppointments = () => {
                     marginBottom: '10px',
                   }}
                 >
-                  {currentPatient.name.substring(0, 2).toUpperCase()}
+                  {(currentPatient?.name || 'PT').substring(0, 2).toUpperCase()}
                 </div>
-                <strong>{currentPatient.name} (You)</strong>
+                <strong>{currentPatient?.name || 'Patient'} (You)</strong>
                 <span style={{ fontSize: '0.78rem', color: '#94a3b8' }}>Patient Stream</span>
                 <div
                   style={{

@@ -62,8 +62,8 @@ MEDICAL_TERMS = [
     "diabetes",
     "covid",
     "influenza",
-    "cancer"
-    
+    "cancer",
+
 # Additional common symptoms
 
 "dizzy", "weak", "weakness", "tired", "tiredness",

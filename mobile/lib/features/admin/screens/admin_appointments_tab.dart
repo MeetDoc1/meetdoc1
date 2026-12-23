@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+
 import '../../../state/app_state.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../shared/widgets/status_badge.dart';
+import '../../../utils/appointment_filters.dart';
 
 class AdminAppointmentsTab extends StatefulWidget {
   final AppState state;
@@ -27,13 +29,11 @@ class _AdminAppointmentsTabState extends State<AdminAppointmentsTab> {
   Widget build(BuildContext context) {
     final lang = widget.state.language;
 
-    final apts = widget.state.appointments.where((a) {
-      if (_selectedStatus != 'ALL' && a.status != _selectedStatus) return false;
-      if (_query.isEmpty) return true;
-      return a.id.toLowerCase().contains(_query.toLowerCase()) ||
-          a.patientName.toLowerCase().contains(_query.toLowerCase()) ||
-          a.doctorName.toLowerCase().contains(_query.toLowerCase());
-    }).toList();
+    final apts = filterAdminAppointments(
+      widget.state.appointments,
+      statusFilter: _selectedStatus,
+      query: _query,
+    );
 
     return Column(
       children: [
@@ -56,16 +56,45 @@ class _AdminAppointmentsTabState extends State<AdminAppointmentsTab> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text('Showing ${apts.length} records', style: const TextStyle(fontSize: 12, color: AppColors.lightTextMuted)),
+                  Text(
+                    'Showing ${apts.length} records',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: AppColors.lightTextMuted,
+                    ),
+                  ),
                   DropdownButton<String>(
                     value: _selectedStatus,
                     underline: const SizedBox(),
                     items: const [
-                      DropdownMenuItem(value: 'ALL', child: Text('All Statuses')),
-                      DropdownMenuItem(value: 'UPCOMING', child: Text('Upcoming')),
-                      DropdownMenuItem(value: 'COMPLETED', child: Text('Completed')),
-                      DropdownMenuItem(value: 'CANCELLED', child: Text('Cancelled')),
-                      DropdownMenuItem(value: 'NO_SHOW', child: Text('No-Show')),
+                      DropdownMenuItem(
+                        value: 'ALL',
+                        child: Text('All Statuses'),
+                      ),
+                      DropdownMenuItem(
+                        value: 'UPCOMING',
+                        child: Text('Upcoming'),
+                      ),
+                      DropdownMenuItem(
+                        value: 'RESCHEDULED',
+                        child: Text('Rescheduled'),
+                      ),
+                      DropdownMenuItem(
+                        value: 'IN_PROGRESS',
+                        child: Text('In Progress'),
+                      ),
+                      DropdownMenuItem(
+                        value: 'COMPLETED',
+                        child: Text('Completed'),
+                      ),
+                      DropdownMenuItem(
+                        value: 'CANCELLED',
+                        child: Text('Cancelled'),
+                      ),
+                      DropdownMenuItem(
+                        value: 'NO_SHOW',
+                        child: Text('No-Show'),
+                      ),
                     ],
                     onChanged: (val) {
                       if (val != null) setState(() => _selectedStatus = val);
@@ -99,7 +128,14 @@ class _AdminAppointmentsTabState extends State<AdminAppointmentsTab> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Text(apt.id, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: AppColors.primary)),
+                        Text(
+                          apt.id,
+                          style: const TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 13,
+                            color: AppColors.primary,
+                          ),
+                        ),
                         StatusBadge(status: apt.status, language: lang),
                       ],
                     ),
@@ -110,17 +146,48 @@ class _AdminAppointmentsTabState extends State<AdminAppointmentsTab> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text('Patient: ${apt.patientName}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                              Text('Doctor: ${apt.doctorName}', style: const TextStyle(fontSize: 12, color: AppColors.lightTextBody)),
-                              Text('${apt.date} • ${apt.time}', style: const TextStyle(fontSize: 11, color: AppColors.lightTextMuted)),
+                              Text(
+                                'Patient: ${apt.patientName}',
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 13,
+                                ),
+                              ),
+                              Text(
+                                'Doctor: ${apt.doctorName}',
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  color: AppColors.lightTextBody,
+                                ),
+                              ),
+                              Text(
+                                '${apt.date} • ${apt.time}',
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  color: AppColors.lightTextMuted,
+                                ),
+                              ),
                             ],
                           ),
                         ),
                         Column(
                           crossAxisAlignment: CrossAxisAlignment.end,
                           children: [
-                            Text('৳${apt.consultationFee}', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: AppColors.primary)),
-                            Text('Platform: ৳${apt.platformFee}', style: const TextStyle(fontSize: 10, color: AppColors.lightTextMuted)),
+                            Text(
+                              '৳${apt.consultationFee}',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                                fontSize: 15,
+                                color: AppColors.primary,
+                              ),
+                            ),
+                            Text(
+                              'Platform: ৳${apt.platformFee}',
+                              style: const TextStyle(
+                                fontSize: 10,
+                                color: AppColors.lightTextMuted,
+                              ),
+                            ),
                           ],
                         ),
                       ],

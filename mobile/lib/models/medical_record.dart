@@ -12,11 +12,22 @@ class RecordInterpretation {
     required this.findingsBn,
     this.medicines = const [],
   });
+
+  Map<String, dynamic> toJson() => {
+        'summary': summary,
+        'summaryBn': summaryBn,
+        'findings': findings,
+        'findingsBn': findingsBn,
+        'medicines': medicines,
+      };
 }
 
 class MedicalRecordItem {
   final String id;
+  final String? customId;
   final String patientId;
+  final String? doctorId;
+  final String? appointmentId;
   final String title;
   final String titleBn;
   final String type; // 'Prescription' | 'Lab Report' | 'Imaging' | 'Clinical Summary'
@@ -29,7 +40,10 @@ class MedicalRecordItem {
 
   MedicalRecordItem({
     required this.id,
+    this.customId,
     required this.patientId,
+    this.doctorId,
+    this.appointmentId,
     required this.title,
     required this.titleBn,
     required this.type,

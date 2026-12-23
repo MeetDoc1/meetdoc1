@@ -62,10 +62,10 @@ export function validateInterval(
   }
 
   const duration = endMins - startMins
-  if (duration < 30) {
+  if (duration < 20) {
     return {
       valid: false,
-      error: 'Interval duration must be at least 30 minutes to accommodate a consultation slot.',
+      error: 'Interval duration must be at least 20 minutes to accommodate a consultation slot.',
     }
   }
 
@@ -103,11 +103,11 @@ export function validateDayIntervals(intervals: TimeInterval[]): { valid: boolea
 }
 
 /**
- * Automatically generates strict 30-minute consultation slots inside availability intervals.
+ * Automatically generates strict 20-minute consultation slots inside availability intervals.
  * 
  * Rules:
- * - Every slot is exactly 30 minutes.
- * - No partial appointments (e.g. 10:00–10:45 generates only 10:00–10:30, leaving 15 mins unused).
+ * - Every slot is exactly 20 minutes (per MeetDoc business rules).
+ * - No partial appointments.
  * - No appointments cross interval boundaries.
  * - Slots are sorted chronologically and deduplicated.
  */
@@ -125,8 +125,8 @@ export function generateSlotsForIntervals(intervals: TimeInterval[]): string[] {
     const startMins = timeToMinutes(interval.startTime)
     const endMins = timeToMinutes(interval.endTime)
 
-    // Fit complete 30-minute slots strictly within [startMins, endMins]
-    for (let t = startMins; t + 30 <= endMins; t += 30) {
+    // Fit complete 20-minute slots strictly within [startMins, endMins]
+    for (let t = startMins; t + 20 <= endMins; t += 20) {
       slotsSet.add(minutesToTime(t))
     }
   }
@@ -135,7 +135,7 @@ export function generateSlotsForIntervals(intervals: TimeInterval[]): string[] {
 }
 
 /**
- * Returns available 30-minute appointment slots for a given schedule day,
+ * Returns available 20-minute appointment slots for a given schedule day,
  * excluding blackout dates and already booked appointment times.
  */
 export function getAvailableSlotsForDay(

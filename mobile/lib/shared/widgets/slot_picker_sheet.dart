@@ -9,12 +9,14 @@ class SlotPickerSheet extends StatefulWidget {
   final Doctor doctor;
   final AppState state;
   final VoidCallback onBookingComplete;
+  final Future<void> Function(String date, String time)? onSlotPicked;
 
   const SlotPickerSheet({
     super.key,
     required this.doctor,
     required this.state,
     required this.onBookingComplete,
+    this.onSlotPicked,
   });
 
   @override
@@ -29,9 +31,11 @@ class _SlotPickerSheetState extends State<SlotPickerSheet> {
   @override
   void initState() {
     super.initState();
-    // Booking window: Tomorrow (+1) through 7 days ahead (+7)
-    _dates = List.generate(7, (i) => DateTime.now().add(Duration(days: i + 1)));
+    // Booking window: Tomorrow (+1) through 7 days ahead (+7) in Asia/Dhaka clinic time
+    final clinicNow = DateTime.now().toUtc().add(const Duration(hours: 6));
+    _dates = List.generate(7, (i) => clinicNow.add(Duration(days: i + 1)));
     _selectedDateIndex = 0;
+    widget.state.fetchDoctorBookedSlots(widget.doctor.id);
   }
 
   String _formatDate(DateTime d) {
@@ -270,7 +274,13 @@ class _SlotPickerSheetState extends State<SlotPickerSheet> {
             child: FilledButton(
               onPressed: _selectedSlot == null
                   ? null
-                  : () {
+                  : () async {
+                      final pickedSlot = _selectedSlot!;
+                      if (widget.onSlotPicked != null) {
+                        Navigator.pop(context);
+                        await widget.onSlotPicked!(selectedDateStr, pickedSlot);
+                        return;
+                      }
                       Navigator.pop(context); // Close slot picker
                       showModalBottomSheet(
                         context: context,
@@ -279,14 +289,16 @@ class _SlotPickerSheetState extends State<SlotPickerSheet> {
                         builder: (_) => BookingPaymentSheet(
                           doctor: widget.doctor,
                           date: selectedDateStr,
-                          time: _selectedSlot!,
+                          time: pickedSlot,
                           state: widget.state,
                           onSuccess: widget.onBookingComplete,
                         ),
                       );
                     },
               child: Text(
-                lang == 'bn' ? 'পেমেন্ট ও বুকিং এগিয়ে নিন' : 'Continue to Payment',
+                widget.onSlotPicked != null
+                    ? (lang == 'bn' ? 'নতুন স্লট নিশ্চিত করুন' : 'Confirm New Slot')
+                    : (lang == 'bn' ? 'পেমেন্ট ও বুকিং এগিয়ে নিন' : 'Continue to Payment'),
                 style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
               ),
             ),

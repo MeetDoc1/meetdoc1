@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
+
 import '../../../models/models.dart';
 import '../../../state/app_state.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../shared/widgets/doctor_consultation_launcher.dart';
 import '../../../shared/widgets/status_badge.dart';
-import 'doctor_consultation_screen.dart';
 
 class DoctorCalendarTab extends StatefulWidget {
   final AppState state;
@@ -34,8 +35,9 @@ class _DoctorCalendarTabState extends State<DoctorCalendarTab> {
     final doctorId = widget.state.currentDoctor.id;
     final selectedDateStr = _formatDate(_selectedDate);
 
-    final allDocAppointments =
-        widget.state.appointments.where((a) => a.doctorId == doctorId).toList();
+    final allDocAppointments = widget.state.appointments
+        .where((a) => a.doctorId == doctorId)
+        .toList();
 
     final dayAppointments = allDocAppointments
         .where((a) => a.date == selectedDateStr)
@@ -59,14 +61,20 @@ class _DoctorCalendarTabState extends State<DoctorCalendarTab> {
                       ButtonSegment(value: 2, label: Text('Agenda')),
                     ],
                     selected: {_viewMode},
-                    onSelectionChanged: (set) => setState(() => _viewMode = set.first),
+                    onSelectionChanged: (set) =>
+                        setState(() => _viewMode = set.first),
                   ),
                   IconButton(
-                    icon: const Icon(Icons.today_rounded, color: AppColors.primary),
+                    icon: const Icon(
+                      Icons.today_rounded,
+                      color: AppColors.primary,
+                    ),
                     tooltip: 'Jump to Tomorrow',
                     onPressed: () {
                       setState(() {
-                        _selectedDate = DateTime.now().add(const Duration(days: 1));
+                        _selectedDate = DateTime.now().add(
+                          const Duration(days: 1),
+                        );
                       });
                     },
                   ),
@@ -82,7 +90,9 @@ class _DoctorCalendarTabState extends State<DoctorCalendarTab> {
                     icon: const Icon(Icons.chevron_left_rounded),
                     onPressed: () {
                       setState(() {
-                        _selectedDate = _selectedDate.subtract(Duration(days: _viewMode == 1 ? 7 : 1));
+                        _selectedDate = _selectedDate.subtract(
+                          Duration(days: _viewMode == 1 ? 7 : 1),
+                        );
                       });
                     },
                   ),
@@ -90,13 +100,18 @@ class _DoctorCalendarTabState extends State<DoctorCalendarTab> {
                     _viewMode == 1
                         ? 'Week of $selectedDateStr'
                         : selectedDateStr,
-                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                    style: const TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 15,
+                    ),
                   ),
                   IconButton(
                     icon: const Icon(Icons.chevron_right_rounded),
                     onPressed: () {
                       setState(() {
-                        _selectedDate = _selectedDate.add(Duration(days: _viewMode == 1 ? 7 : 1));
+                        _selectedDate = _selectedDate.add(
+                          Duration(days: _viewMode == 1 ? 7 : 1),
+                        );
                       });
                     },
                   ),
@@ -116,16 +131,26 @@ class _DoctorCalendarTabState extends State<DoctorCalendarTab> {
     );
   }
 
-  Widget _buildDayView(List<Appointment> appointments, String dateStr, String lang) {
+  Widget _buildDayView(
+    List<Appointment> appointments,
+    String dateStr,
+    String lang,
+  ) {
     if (appointments.isEmpty) {
       return Center(
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            const Icon(Icons.event_available, size: 48, color: AppColors.lightTextMuted),
+            const Icon(
+              Icons.event_available,
+              size: 48,
+              color: AppColors.lightTextMuted,
+            ),
             const SizedBox(height: 8),
             Text(
-              lang == 'bn' ? '$dateStr এ কোনো অ্যাপয়েন্টমেন্ট নেই' : 'No appointments on $dateStr',
+              lang == 'bn'
+                  ? '$dateStr এ কোনো অ্যাপয়েন্টমেন্ট নেই'
+                  : 'No appointments on $dateStr',
               style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
             ),
           ],
@@ -180,9 +205,19 @@ class _DoctorCalendarTabState extends State<DoctorCalendarTab> {
               children: [
                 Text(
                   apt.time,
-                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: AppColors.primary),
+                  style: const TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 14,
+                    color: AppColors.primary,
+                  ),
                 ),
-                Text('${apt.durationMinutes}m', style: const TextStyle(fontSize: 10, color: AppColors.lightTextMuted)),
+                Text(
+                  '${apt.durationMinutes}m',
+                  style: const TextStyle(
+                    fontSize: 10,
+                    color: AppColors.lightTextMuted,
+                  ),
+                ),
               ],
             ),
           ),
@@ -196,7 +231,10 @@ class _DoctorCalendarTabState extends State<DoctorCalendarTab> {
                   children: [
                     Text(
                       lang == 'bn' ? apt.patientNameBn : apt.patientName,
-                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                      style: const TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 14,
+                      ),
                     ),
                     StatusBadge(status: apt.status, language: lang),
                   ],
@@ -206,30 +244,55 @@ class _DoctorCalendarTabState extends State<DoctorCalendarTab> {
                   apt.reasonForVisit,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 12, color: AppColors.lightTextMuted),
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: AppColors.lightTextMuted,
+                  ),
                 ),
                 const SizedBox(height: 2),
                 Text(
                   'Date: ${apt.date}',
-                  style: const TextStyle(fontSize: 11, color: AppColors.primary),
+                  style: const TextStyle(
+                    fontSize: 11,
+                    color: AppColors.primary,
+                  ),
                 ),
               ],
             ),
           ),
-          IconButton(
-            icon: const Icon(Icons.arrow_forward_ios_rounded, size: 14, color: AppColors.lightTextMuted),
-            onPressed: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => DoctorConsultationScreen(
-                    appointment: apt,
-                    state: widget.state,
+          if (apt.status == 'COMPLETED')
+            IconButton(
+              tooltip: 'View Consultation Summary',
+              icon: const Icon(
+                Icons.description_outlined,
+                size: 18,
+                color: AppColors.primary,
+              ),
+              onPressed: () =>
+                  showHistoricalConsultationDialog(context, apt, lang),
+            )
+          else
+            Builder(
+              builder: (context) {
+                final canStart = widget.state.canDoctorJoinCall(apt);
+                return IconButton(
+                  tooltip: canStart
+                      ? 'Open Consultation Room'
+                      : 'Available 10m before scheduled slot',
+                  icon: Icon(
+                    Icons.arrow_forward_ios_rounded,
+                    size: 14,
+                    color: canStart
+                        ? AppColors.primary
+                        : AppColors.lightTextMuted,
                   ),
-                ),
-              );
-            },
-          ),
+                  onPressed: canStart
+                      ? () =>
+                            launchDoctorConsultation(context, widget.state, apt)
+                      : null,
+                );
+              },
+            ),
         ],
       ),
     );

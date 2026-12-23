@@ -70,7 +70,10 @@ export const DoctorSchedule = () => {
   }, [weekOffset])
 
   // Doctor's appointments
-  const doctorApts = appointments.filter((a) => a.doctorId === currentDoctor.id)
+  const doctorApts = useMemo(() => {
+    if (!currentDoctor) return []
+    return appointments.filter((a) => a.doctorId === currentDoctor.id)
+  }, [appointments, currentDoctor])
 
   // Active appointments for visible days
   const appointmentsForWeek = useMemo(() => {
@@ -86,8 +89,8 @@ export const DoctorSchedule = () => {
       dayItem.intervals && dayItem.intervals.length > 0
         ? dayItem.intervals.map((i) => ({ ...i }))
         : dayItem.startTime && dayItem.endTime
-        ? [{ startTime: dayItem.startTime, endTime: dayItem.endTime }]
-        : []
+          ? [{ startTime: dayItem.startTime, endTime: dayItem.endTime }]
+          : []
     setEditingIntervals(existing)
     setModalError(null)
   }
@@ -127,7 +130,7 @@ export const DoctorSchedule = () => {
   }
 
   // Toggle Day Available in schedule
-  const handleToggleDayAvailable = (dayName: string) => {
+  const handleToggleDayAvailable = async (dayName: string) => {
     const updated = schedule.map((s) => {
       if (s.day !== dayName) return s
       const willBeAvailable = !s.isAvailable
@@ -138,16 +141,21 @@ export const DoctorSchedule = () => {
       return {
         ...s,
         isAvailable: willBeAvailable,
-        intervals: willBeAvailable ? ints : s.intervals,
+        intervals: willBeAvailable ? ints : [],
+        slotDurationMinutes: 20,
       }
     })
-    updateSchedule(updated)
-    setSaveSuccessNotice(`Updated availability for ${dayName}.`)
+    const res = await updateSchedule(updated)
+    setSaveSuccessNotice(
+      res.success
+        ? `Updated availability for ${dayName} in Supabase.`
+        : `Failed to update schedule: ${res.error || 'Unknown error'}`
+    )
     setTimeout(() => setSaveSuccessNotice(null), 2500)
   }
 
   // Save Day Hours & Intervals
-  const handleSaveDayHours = (e: React.FormEvent) => {
+  const handleSaveDayHours = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!editingDay) return
 
@@ -170,24 +178,32 @@ export const DoctorSchedule = () => {
         intervals: updatedIntervals,
         startTime: updatedIntervals[0]?.startTime || '07:00',
         endTime: updatedIntervals[updatedIntervals.length - 1]?.endTime || '22:00',
-        slotDurationMinutes: 30,
+        slotDurationMinutes: 20,
       }
     })
 
-    updateSchedule(updated)
+    const res = await updateSchedule(updated)
+    if (!res.success) {
+      setModalError(res.error || 'Failed to save schedule to Supabase.')
+      return
+    }
     setEditingDay(null)
-    setSaveSuccessNotice(`Saved schedule intervals for ${editingDay.day}.`)
+    setSaveSuccessNotice(`Saved schedule intervals for ${editingDay.day} to Supabase.`)
     setTimeout(() => setSaveSuccessNotice(null), 2500)
   }
 
   // Add Blackout Leave
-  const handleAddBlackout = (e: React.FormEvent) => {
+  const handleAddBlackout = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!newBlackoutDate || !newBlackoutReason) return
-    addBlackoutDate(newBlackoutDate, newBlackoutReason)
-    setNewBlackoutDate('')
-    setNewBlackoutReason('')
-    setSaveSuccessNotice('Blackout leave date added successfully.')
+    const res = await addBlackoutDate(newBlackoutDate, newBlackoutReason)
+    if (res.success) {
+      setNewBlackoutDate('')
+      setNewBlackoutReason('')
+      setSaveSuccessNotice('Blackout leave date saved to Supabase.')
+    } else {
+      setSaveSuccessNotice(`Failed to add blackout date: ${res.error || 'Unknown error'}`)
+    }
     setTimeout(() => setSaveSuccessNotice(null), 2500)
   }
 
@@ -401,7 +417,10 @@ export const DoctorSchedule = () => {
                     })
 
                     // Check blackout
-                    const isBlackoutDay = blackoutDates.some((b) => b.doctorId === currentDoctor.id && b.date === d.iso)
+                    const isBlackoutDay = Boolean(
+                      currentDoctor &&
+                      blackoutDates.some((b) => b.doctorId === currentDoctor.id && b.date === d.iso)
+                    )
 
                     return (
                       <div
@@ -422,18 +441,18 @@ export const DoctorSchedule = () => {
                             apt.status === 'COMPLETED'
                               ? '#dcfce7'
                               : apt.status === 'CANCELLED'
-                              ? '#fee2e2'
-                              : apt.status === 'RESCHEDULED'
-                              ? '#fef3c7'
-                              : 'var(--color-sky-light)'
+                                ? '#fee2e2'
+                                : apt.status === 'RESCHEDULED'
+                                  ? '#fef3c7'
+                                  : 'var(--color-sky-light)'
                           const borderC =
                             apt.status === 'COMPLETED'
                               ? '#16a34a'
                               : apt.status === 'CANCELLED'
-                              ? '#ef4444'
-                              : apt.status === 'RESCHEDULED'
-                              ? '#d97706'
-                              : 'var(--color-primary)'
+                                ? '#ef4444'
+                                : apt.status === 'RESCHEDULED'
+                                  ? '#d97706'
+                                  : 'var(--color-primary)'
 
                           return (
                             <button
@@ -544,8 +563,8 @@ export const DoctorSchedule = () => {
                   dayItem.intervals && dayItem.intervals.length > 0
                     ? dayItem.intervals
                     : dayItem.startTime && dayItem.endTime
-                    ? [{ startTime: dayItem.startTime, endTime: dayItem.endTime }]
-                    : []
+                      ? [{ startTime: dayItem.startTime, endTime: dayItem.endTime }]
+                      : []
                 const slots = dayItem.isAvailable ? generateSlotsForIntervals(intervals) : []
 
                 return (
@@ -677,23 +696,25 @@ export const DoctorSchedule = () => {
               </tr>
             </thead>
             <tbody>
-              {blackoutDates.filter((b) => b.doctorId === currentDoctor.id).map((b) => (
-                <tr key={b.id}>
-                  <td><strong>{b.date}</strong></td>
-                  <td>{b.reason}</td>
-                  <td><span className="badge-status badge-cancelled">Blocked</span></td>
-                  <td style={{ textAlign: 'right' }}>
-                    <button
-                      type="button"
-                      className="btn btn-ghost"
-                      onClick={() => removeBlackoutDate(b.id)}
-                      style={{ color: 'var(--color-rose)', padding: '4px 8px' }}
-                    >
-                      <TrashIcon size={16} />
-                    </button>
-                  </td>
-                </tr>
-              ))}
+              {blackoutDates
+                .filter((b) => currentDoctor && b.doctorId === currentDoctor.id)
+                .map((b) => (
+                  <tr key={b.id}>
+                    <td><strong>{b.date}</strong></td>
+                    <td>{b.reason}</td>
+                    <td><span className="badge-status badge-cancelled">Blocked</span></td>
+                    <td style={{ textAlign: 'right' }}>
+                      <button
+                        type="button"
+                        className="btn btn-ghost"
+                        onClick={() => removeBlackoutDate(b.id)}
+                        style={{ color: 'var(--color-rose)', padding: '4px 8px' }}
+                      >
+                        <TrashIcon size={16} />
+                      </button>
+                    </td>
+                  </tr>
+                ))}
             </tbody>
           </table>
         </div>

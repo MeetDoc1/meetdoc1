@@ -15,11 +15,15 @@ export const AdminReviews = () => {
   const [grantRefund, setGrantRefund] = useState(false)
   const [disputeSuccessNotice, setDisputeSuccessNotice] = useState<string | null>(null)
 
-  const handleResolveDispute = (e: React.FormEvent) => {
+  const handleResolveDispute = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!selectedDispute) return
-    resolveDispute(selectedDispute.id, resolutionNotes, grantRefund)
-    setDisputeSuccessNotice(`Dispute ${selectedDispute.id} resolved. Status updated.`)
+    const res = await resolveDispute(selectedDispute.id, resolutionNotes, grantRefund)
+    if (!res.success) {
+      setDisputeSuccessNotice(`Error: ${res.error || 'Failed to resolve dispute.'}`)
+      return
+    }
+    setDisputeSuccessNotice(`Dispute ${selectedDispute.customId || selectedDispute.id} resolved in Supabase.`)
     setTimeout(() => {
       setSelectedDispute(null)
       setDisputeSuccessNotice(null)

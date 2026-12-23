@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 280" fill="none">
+  <rect width="400" height="280" fill="#eef2e8"/>
+  <!-- Organic Sage Backdrop Blobs -->
+  <path d="M84 228c-16-44 10-96 64-106 38-7 52-46 108-42 56 4 92 66 72 148H84Z" fill="#dfe7d6"/>
+  <ellipse cx="202" cy="230" rx="132" ry="8" fill="#d0dbc4" opacity="0.65"/>
+
+  <!-- Digital Tablet Body -->
+  <rect x="130" y="54" width="136" height="174" rx="14" fill="#212c61"/>
+  <!-- Tablet Screen -->
+  <rect x="140" y="66" width="116" height="142" rx="6" fill="#f9faf7"/>
+  <!-- Home Button Dot -->
+  <circle cx="198" cy="218" r="4" fill="#3b4d8f"/>
+
+  <!-- Medical Header On Prescription Sheet -->
+  <circle cx="164" cy="90" r="11" fill="#d4decb"/>
+  <path d="M164 85v10M159 90h10" stroke="#f9faf7" stroke-width="2.6" stroke-linecap="round"/>
+  <rect x="184" y="83" width="52" height="6" rx="3" fill="#cdd7c4"/>
+  <rect x="184" y="94" width="36" height="5" rx="2.5" fill="#dde5d5"/>
+
+  <!-- Subtle Horizontal Divider -->
+  <line x1="152" y1="112" x2="244" y2="112" stroke="#e2ead8" stroke-width="2"/>
+
+  <!-- Clinical Summary Graphic Bars -->
+  <rect x="152" y="124" width="50" height="5.5" rx="2.5" fill="#cdd7c4"/>
+  <rect x="152" y="137" width="82" height="5.5" rx="2.5" fill="#c3d0b9"/>
+  <rect x="152" y="149" width="38" height="5.5" rx="2.5" fill="#cdd7c4"/>
+  <rect x="196" y="149" width="40" height="5.5" rx="2.5" fill="#cdd7c4"/>
+  <rect x="152" y="161" width="70" height="5.5" rx="2.5" fill="#cdd7c4"/>
+
+  <!-- Signature Line Bottom -->
+  <line x1="152" y1="184" x2="244" y2="184" stroke="#e2ead8" stroke-width="2"/>
+  <rect x="152" y="193" width="44" height="5" rx="2.5" fill="#c3d0b9"/>
+
+  <!-- Scalloped / Crisp Leaf-Green Verified Check Seal -->
+  <circle cx="258" cy="64" r="24" fill="#5e9d0c" stroke="#eef2e8" stroke-width="4"/>
+  <path d="M248 64.5l6.8 6.8 13.5-13.8" stroke="#ffffff" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Navy Prescription Bottle Foreground -->
+  <g transform="translate(238 144)">
+    <!-- Cap -->
+    <rect x="5" y="0" width="38" height="12" rx="3" fill="#c3d0b9"/>
+    <rect x="8" y="12" width="32" height="6" fill="#18214b"/>
+    <!-- Bottle Body -->
+    <rect x="2" y="16" width="44" height="68" rx="9" fill="#212c61"/>
+    <!-- Label -->
+    <rect x="2" y="31" width="44" height="32" fill="#d4decb"/>
+    <rect x="8" y="38" width="22" height="4.5" rx="2" fill="#9fb095"/>
+    <rect x="8" y="47" width="30" height="4" rx="2" fill="#b4c3aa"/>
+  </g>
+
+  <!-- Two-Tone Capsules Foreground -->
+  <g transform="translate(290 214)">
+    <rect x="0" y="0" width="26" height="12" rx="6" fill="#5e9d0c"/>
+    <path d="M0 6a6 6 0 0 1 6-6h7v12H6a6 6 0 0 1-6-6Z" fill="#eef2e8" stroke="#d4decb" stroke-width="1"/>
+  </g>
+  <g transform="translate(306 196) rotate(40)">
+    <rect x="0" y="0" width="26" height="12" rx="6" fill="#c3d0b9"/>
+    <path d="M0 6a6 6 0 0 1 6-6h7v12H6a6 6 0 0 1-6-6Z" fill="#5e9d0c"/>
+  </g>
+</svg>

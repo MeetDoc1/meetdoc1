@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 210" fill="none">
+  <rect width="360" height="210" fill="#eef2e8"/>
+  <!-- Organic Sage Backdrop -->
+  <path d="M62 176c-12-44 18-106 86-118 64-11 134 10 154 68 11 32-8 50-20 50H62Z" fill="#dfe7d6"/>
+  <ellipse cx="180" cy="178" rx="120" ry="6.5" fill="#cdd8c1" opacity="0.7"/>
+
+  <!-- Botanical Skincare Serum Bottle Left -->
+  <g transform="translate(88 78)">
+    <rect x="14" y="0" width="22" height="12" rx="3" fill="#212c61"/>
+    <rect x="18" y="-12" width="14" height="14" rx="7" fill="#5e9d0c"/>
+    <rect x="4" y="14" width="42" height="82" rx="12" fill="#f9faf7" stroke="#212c61" stroke-width="3.2"/>
+    <rect x="4" y="34" width="42" height="36" fill="#e5eedb"/>
+    <circle cx="25" cy="52" r="9" fill="#5e9d0c" opacity="0.9"/>
+    <path d="M25 46v12M19 52h12" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round"/>
+  </g>
+
+  <!-- Central Calm Skin Moisture Droplet -->
+  <path d="M186 42c0 0-38 42-38 72a38 38 0 0 0 76 0c0-30-38-72-38-72Z" fill="#e9f5d6" stroke="#5e9d0c" stroke-width="4"/>
+  <path d="M167 118a20 20 0 0 0 18 16" stroke="#5e9d0c" stroke-width="3.5" stroke-linecap="round" opacity="0.7"/>
+
+  <!-- Dermatologist Magnifier Inspection Lens Overlapping Right -->
+  <g transform="translate(182 72)">
+    <circle cx="42" cy="42" r="32" fill="#f9faf7" fill-opacity="0.75" stroke="#212c61" stroke-width="6"/>
+    <!-- Highlight sheen -->
+    <path d="M26 28a20 20 0 0 1 20-6" stroke="#ffffff" stroke-width="3.5" stroke-linecap="round"/>
+    <!-- Check inside lens -->
+    <circle cx="42" cy="42" r="14" fill="#5e9d0c"/>
+    <path d="M36 42.5l4.2 4.2 8-8.5" stroke="#ffffff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <!-- Handle -->
+    <path d="M66 66l24 24" stroke="#212c61" stroke-width="8.5" stroke-linecap="round"/>
+  </g>
+
+  <!-- Subtle Floating Leaf Sparkles -->
+  <circle cx="144" cy="54" r="4.5" fill="#7bc11e"/>
+  <circle cx="282" cy="58" r="5" fill="#a8c97f"/>
+</svg>

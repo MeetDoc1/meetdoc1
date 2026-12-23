@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Outlet, NavLink, useNavigate, useLocation, Link } from 'react-router-dom'
+import { Outlet, NavLink, useNavigate, Link } from 'react-router-dom'
 import {
   LogoIcon,
   LayoutDashboardIcon,
@@ -24,6 +24,7 @@ import {
   MenuIcon,
   CloseIcon,
   ArrowRightIcon,
+  AlertCircleIcon,
   type IconProps,
 } from '../components/Icons'
 import { useLanguage } from '../context/useLanguage'
@@ -35,32 +36,30 @@ export const DashboardLayout = () => {
   const { t, language, setLanguage } = useLanguage()
   const { theme, toggleTheme } = useTheme()
   const {
+    authUser,
     currentRole,
-    setCurrentRole,
     currentPatient,
     currentDoctor,
     unreadNotificationCount,
+    signOut,
+    dataLoading,
+    dataError,
+    refreshAllData,
   } = useApp()
   const navigate = useNavigate()
-  const location = useLocation()
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false)
+  const [signingOut, setSigningOut] = useState(false)
 
-  // Determine active role from path if user navigated directly
-  let activeRole: Role = currentRole
-  if (location.pathname.startsWith('/doctor')) activeRole = 'doctor'
-  else if (location.pathname.startsWith('/admin')) activeRole = 'admin'
-  else if (location.pathname.startsWith('/patient')) activeRole = 'patient'
+  const activeRole: Role = authUser?.role ?? currentRole
 
-  const handleRoleSwitch = (newRole: Role) => {
-    setCurrentRole(newRole)
-    if (newRole === 'patient') navigate('/patient/dashboard')
-    else if (newRole === 'doctor') navigate('/doctor/dashboard')
-    else navigate('/admin/dashboard')
-    setMobileSidebarOpen(false)
-  }
-
-  const handleSignOut = () => {
-    navigate('/login')
+  const handleSignOut = async () => {
+    setSigningOut(true)
+    try {
+      await signOut()
+      navigate('/login', { replace: true })
+    } finally {
+      setSigningOut(false)
+    }
   }
 
   interface NavItem {
@@ -70,7 +69,6 @@ export const DashboardLayout = () => {
     badge?: number
   }
 
-  // Navigation configurations
   const patientNav: NavItem[] = [
     { to: '/patient/dashboard', label: t.dashboard.overview, icon: LayoutDashboardIcon },
     { to: '/patient/find-doctors', label: t.dashboard.findDoctors, icon: SearchIcon },
@@ -115,17 +113,18 @@ export const DashboardLayout = () => {
   const activeNav =
     activeRole === 'doctor' ? doctorNav : activeRole === 'admin' ? adminNav : patientNav
 
-  // Display user info
   const userName =
     activeRole === 'doctor'
       ? language === 'bn'
-        ? currentDoctor.nameBn
-        : currentDoctor.name
+        ? currentDoctor?.nameBn || authUser?.fullNameBn || 'Doctor'
+        : currentDoctor?.name || authUser?.fullName || 'Doctor'
       : activeRole === 'admin'
-      ? 'System Administrator'
+      ? language === 'bn'
+        ? authUser?.fullNameBn || 'সিস্টেম অ্যাডমিনিস্ট্রেটর'
+        : authUser?.fullName || 'System Administrator'
       : language === 'bn'
-      ? currentPatient.nameBn
-      : currentPatient.name
+      ? currentPatient?.nameBn || authUser?.fullNameBn || 'রোগী'
+      : currentPatient?.name || authUser?.fullName || 'Patient'
 
   const userRoleTitle =
     activeRole === 'doctor'
@@ -136,7 +135,6 @@ export const DashboardLayout = () => {
 
   return (
     <div className="dashboard-root">
-      {/* Mobile Backdrop */}
       {mobileSidebarOpen && (
         <div
           className="modal-overlay"
@@ -145,7 +143,6 @@ export const DashboardLayout = () => {
         />
       )}
 
-      {/* Sidebar */}
       <aside className={`dashboard-sidebar ${mobileSidebarOpen ? 'open' : ''}`}>
         <div className="dashboard-sidebar-header">
           <Link to="/" className="sidebar-brand">
@@ -179,7 +176,6 @@ export const DashboardLayout = () => {
           )}
         </div>
 
-        {/* Navigation list */}
         <nav className="dashboard-nav">
           {activeNav.map((item) => {
             const Icon = item.icon
@@ -201,15 +197,23 @@ export const DashboardLayout = () => {
           })}
         </nav>
 
-        {/* Sidebar Footer User Card */}
         <div className="sidebar-footer">
           <div className="user-snippet-card">
-            <div className="user-avatar-circle">
-              {userName.substring(0, 1).toUpperCase()}
-            </div>
+            {authUser?.avatarUrl ? (
+              <img
+                src={authUser.avatarUrl}
+                alt={userName}
+                className="user-avatar-circle"
+                style={{ objectFit: 'cover' }}
+              />
+            ) : (
+              <div className="user-avatar-circle">
+                {userName.substring(0, 1).toUpperCase()}
+              </div>
+            )}
             <div className="user-snippet-details">
               <div className="user-snippet-name">{userName}</div>
-              <div className="user-snippet-role">{userRoleTitle}</div>
+              <div className="user-snippet-role">{authUser?.email || userRoleTitle}</div>
             </div>
           </div>
 
@@ -225,7 +229,8 @@ export const DashboardLayout = () => {
             <button
               type="button"
               className="btn btn-ghost"
-              onClick={handleSignOut}
+              disabled={signingOut}
+              onClick={() => void handleSignOut()}
               style={{ fontSize: '0.8rem', padding: '6px 10px', color: 'var(--color-rose)' }}
               title={t.dashboard.signOut}
             >
@@ -235,9 +240,7 @@ export const DashboardLayout = () => {
         </div>
       </aside>
 
-      {/* Main Container */}
       <div className="dashboard-main-wrapper">
-        {/* Top Header */}
         <header className="dashboard-header">
           <div className="header-left">
             <button
@@ -250,39 +253,31 @@ export const DashboardLayout = () => {
             </button>
             <h1 className="header-page-title">
               {activeRole === 'doctor'
-                ? language === 'bn' ? 'চিকিৎসক কন্ট্রোল প্যানেল' : 'Doctor Clinical Workspace'
+                ? language === 'bn'
+                  ? 'চিকিৎসক কন্ট্রোল প্যানেল'
+                  : 'Doctor Clinical Workspace'
                 : activeRole === 'admin'
-                ? language === 'bn' ? 'অ্যাডমিন প্ল্যাটফর্ম কনসোল' : 'MeetDoc Admin Console'
-                : language === 'bn' ? 'রোগী স্বাস্থ্য পোর্টাল' : 'Patient Health Portal'}
+                ? language === 'bn'
+                  ? 'অ্যাডমিন প্ল্যাটফর্ম কনসোল'
+                  : 'MeetDoc Admin Console'
+                : language === 'bn'
+                ? 'রোগী স্বাস্থ্য পোর্টাল'
+                : 'Patient Health Portal'}
             </h1>
           </div>
 
           <div className="header-right">
-            {/* Quick Demo Role Switcher */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <span
-                style={{
-                  fontSize: '0.78rem',
-                  color: 'var(--color-text-muted)',
-                  fontWeight: 600,
-                  display: 'none',
-                }}
-              >
-                {t.dashboard.switchRole}:
-              </span>
-              <select
-                className="demo-role-select"
-                value={activeRole}
-                onChange={(e) => handleRoleSwitch(e.target.value as Role)}
-                aria-label="Switch Demo User Role"
-              >
-                <option value="patient">👤 {t.dashboard.rolePatient}</option>
-                <option value="doctor">🩺 {t.dashboard.roleDoctor}</option>
-                <option value="admin">🛡️ {t.dashboard.roleAdmin}</option>
-              </select>
-            </div>
+            <button
+              type="button"
+              className="btn btn-ghost"
+              disabled={dataLoading}
+              onClick={() => void refreshAllData()}
+              style={{ fontSize: '0.78rem', padding: '5px 10px' }}
+              title="Sync latest data from Supabase"
+            >
+              {dataLoading ? 'Syncing...' : '↻ Refresh'}
+            </button>
 
-            {/* Language Switch */}
             <button
               type="button"
               className="icon-btn-header"
@@ -296,7 +291,6 @@ export const DashboardLayout = () => {
               </span>
             </button>
 
-            {/* Theme Toggle */}
             <button
               type="button"
               className="icon-btn-header"
@@ -307,7 +301,6 @@ export const DashboardLayout = () => {
               {theme === 'dark' ? <SunIcon size={18} /> : <MoonIcon size={18} />}
             </button>
 
-            {/* Notifications Shortcut */}
             <Link
               to={
                 activeRole === 'doctor'
@@ -324,7 +317,6 @@ export const DashboardLayout = () => {
               {unreadNotificationCount > 0 && <span className="badge-dot"></span>}
             </Link>
 
-            {/* Public Home link */}
             <Link
               to="/"
               className="btn btn-secondary"
@@ -342,8 +334,27 @@ export const DashboardLayout = () => {
           </div>
         </header>
 
-        {/* Content body */}
         <main className="dashboard-content">
+          {dataError && (
+            <div
+              role="alert"
+              style={{
+                padding: '12px 16px',
+                marginBottom: '1rem',
+                borderRadius: '10px',
+                backgroundColor: '#fee2e2',
+                border: '1px solid #fca5a5',
+                color: '#991b1b',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '10px',
+                fontSize: '0.88rem',
+              }}
+            >
+              <AlertCircleIcon size={18} />
+              <span>{dataError}</span>
+            </div>
+          )}
           <Outlet />
         </main>
       </div>
