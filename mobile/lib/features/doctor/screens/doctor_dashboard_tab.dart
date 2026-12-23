@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
+
 import '../../../state/app_state.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/localization/app_translations.dart';
+import '../../../shared/widgets/doctor_consultation_launcher.dart';
 import '../../../shared/widgets/status_badge.dart';
-import 'doctor_consultation_screen.dart';
+import '../../../utils/appointment_filters.dart';
 
 class DoctorDashboardTab extends StatelessWidget {
   final AppState state;
@@ -20,9 +22,16 @@ class DoctorDashboardTab extends StatelessWidget {
     final lang = state.language;
     final doctor = state.currentDoctor;
 
-    final docAppointments = state.appointments.where((a) => a.doctorId == doctor.id).toList();
-    final upcoming = docAppointments.where((a) => a.status == 'UPCOMING').toList();
-    final completed = docAppointments.where((a) => a.status == 'COMPLETED').toList();
+    final docAppointments = state.appointments
+        .where((a) => a.doctorId == doctor.id)
+        .toList();
+    final upcoming = filterDoctorUpcomingAppointments(
+      docAppointments,
+      doctor.id,
+    );
+    final completed = docAppointments
+        .where((a) => a.status == 'COMPLETED')
+        .toList();
 
     int totalEarnings = 0;
     for (final a in completed) {
@@ -57,7 +66,11 @@ class DoctorDashboardTab extends StatelessWidget {
                   backgroundColor: Colors.white,
                   child: Text(
                     doctor.name.substring(4, 5),
-                    style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: AppColors.primary),
+                    style: const TextStyle(
+                      fontSize: 22,
+                      fontWeight: FontWeight.bold,
+                      color: AppColors.primary,
+                    ),
                   ),
                 ),
                 const SizedBox(width: 14),
@@ -70,17 +83,28 @@ class DoctorDashboardTab extends StatelessWidget {
                           Flexible(
                             child: Text(
                               lang == 'bn' ? doctor.nameBn : doctor.name,
-                              style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.bold),
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 17,
+                                fontWeight: FontWeight.bold,
+                              ),
                             ),
                           ),
                           const SizedBox(width: 4),
-                          const Icon(Icons.verified, color: Colors.white, size: 16),
+                          const Icon(
+                            Icons.verified,
+                            color: Colors.white,
+                            size: 16,
+                          ),
                         ],
                       ),
                       const SizedBox(height: 2),
                       Text(
                         '${doctor.specialty} • ${doctor.bmdcRegNumber}',
-                        style: TextStyle(color: Colors.white.withValues(alpha: 0.9), fontSize: 12),
+                        style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.9),
+                          fontSize: 12,
+                        ),
                       ),
                     ],
                   ),
@@ -140,9 +164,16 @@ class DoctorDashboardTab extends StatelessWidget {
               decoration: BoxDecoration(
                 color: Theme.of(context).cardTheme.color,
                 borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: AppColors.primary.withValues(alpha: 0.4), width: 1.5),
+                border: Border.all(
+                  color: AppColors.primary.withValues(alpha: 0.4),
+                  width: 1.5,
+                ),
                 boxShadow: [
-                  BoxShadow(color: AppColors.primary.withValues(alpha: 0.08), blurRadius: 10, offset: const Offset(0, 4)),
+                  BoxShadow(
+                    color: AppColors.primary.withValues(alpha: 0.08),
+                    blurRadius: 10,
+                    offset: const Offset(0, 4),
+                  ),
                 ],
               ),
               child: Column(
@@ -151,22 +182,40 @@ class DoctorDashboardTab extends StatelessWidget {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text(nextPatient.id, style: const TextStyle(fontWeight: FontWeight.bold, color: AppColors.primary, fontSize: 13)),
+                      Text(
+                        nextPatient.id,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.bold,
+                          color: AppColors.primary,
+                          fontSize: 13,
+                        ),
+                      ),
                       StatusBadge(status: nextPatient.status, language: lang),
                     ],
                   ),
                   const SizedBox(height: 10),
                   Text(
-                    lang == 'bn' ? nextPatient.patientNameBn : nextPatient.patientName,
-                    style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                    lang == 'bn'
+                        ? nextPatient.patientNameBn
+                        : nextPatient.patientName,
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
                   Text(
                     'Reason: ${nextPatient.reasonForVisit}',
-                    style: const TextStyle(fontSize: 12, color: AppColors.lightTextMuted),
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: AppColors.lightTextMuted,
+                    ),
                   ),
                   const SizedBox(height: 12),
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
                     decoration: BoxDecoration(
                       color: AppColors.lightCardAlt,
                       borderRadius: BorderRadius.circular(8),
@@ -174,26 +223,48 @@ class DoctorDashboardTab extends StatelessWidget {
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Text('${nextPatient.date} • ${nextPatient.time}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-                        Text('Doctor Share: ৳${nextPatient.doctorShare}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: AppColors.primary)),
+                        Text(
+                          '${nextPatient.date} • ${nextPatient.time}',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        Text(
+                          'Doctor Share: ৳${nextPatient.doctorShare}',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                            color: AppColors.primary,
+                          ),
+                        ),
                       ],
                     ),
                   ),
                   const SizedBox(height: 12),
                   SizedBox(
                     width: double.infinity,
-                    child: FilledButton.icon(
-                      icon: const Icon(Icons.video_call_rounded),
-                      label: Text(lang == 'bn' ? 'পরামর্শ শুরু করুন' : 'Open Consultation Room'),
-                      onPressed: () {
-                        Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) => DoctorConsultationScreen(
-                              appointment: nextPatient,
-                              state: state,
-                            ),
+                    child: Builder(
+                      builder: (context) {
+                        final canStart = state.canDoctorJoinCall(nextPatient);
+                        return FilledButton.icon(
+                          icon: const Icon(Icons.video_call_rounded),
+                          label: Text(
+                            canStart
+                                ? (lang == 'bn'
+                                      ? 'পরামর্শ শুরু করুন'
+                                      : 'Open Consultation Room')
+                                : (lang == 'bn'
+                                      ? 'নির্ধারিত সময়ের ১০ মি. পূর্বে সক্রিয় হবে'
+                                      : 'Available 10m Prior to Slot'),
                           ),
+                          onPressed: canStart
+                              ? () => launchDoctorConsultation(
+                                  context,
+                                  state,
+                                  nextPatient,
+                                )
+                              : null,
                         );
                       },
                     ),
@@ -209,7 +280,10 @@ class DoctorDashboardTab extends StatelessWidget {
                 borderRadius: BorderRadius.circular(16),
               ),
               child: const Center(
-                child: Text('No upcoming visits queued for today.', style: TextStyle(color: AppColors.lightTextMuted)),
+                child: Text(
+                  'No upcoming visits queued for today.',
+                  style: TextStyle(color: AppColors.lightTextMuted),
+                ),
               ),
             ),
 
@@ -246,7 +320,12 @@ class DoctorDashboardTab extends StatelessWidget {
     );
   }
 
-  Widget _buildKpiCard({required String title, required String value, required IconData icon, required Color color}) {
+  Widget _buildKpiCard({
+    required String title,
+    required String value,
+    required IconData icon,
+    required Color color,
+  }) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       decoration: BoxDecoration(
@@ -263,8 +342,22 @@ class DoctorDashboardTab extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Text(value, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: color)),
-                Text(title, style: const TextStyle(fontSize: 11, color: AppColors.lightTextMuted), maxLines: 1),
+                Text(
+                  value,
+                  style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 18,
+                    color: color,
+                  ),
+                ),
+                Text(
+                  title,
+                  style: const TextStyle(
+                    fontSize: 11,
+                    color: AppColors.lightTextMuted,
+                  ),
+                  maxLines: 1,
+                ),
               ],
             ),
           ),

@@ -14,6 +14,9 @@ This directory contains the production-ready PostgreSQL migrations for the centr
 | `04_storage.sql` | **Supabase Storage Buckets** | Configures `avatars` (public) and `medical_vault` (private) with storage RLS policies. Idempotent (`DROP POLICY IF EXISTS`). |
 | `05_seed.sql` | **Seed Data & Fictional Records** | Bilingual medical specialties, BMDC doctors, multi-interval 20-min weekly schedules, appointments, reviews, and notifications with dynamic Auth user ID resolution. |
 | `06_integration_fixes.sql` | **Integration Fixes, Hardening & Realtime** | Fixes SQL bugs in `reschedule_appointment`, `cancel_appointment_patient`, and `admin_create_doctor`; adds `get_public_doctors`, `get_doctor_booked_slots`, `update_appointment_status`, `admin_resolve_dispute`, and `admin_process_refund`; hardens RLS; enforces `Asia/Dhaka` timezone & honest payment statuses; enables Realtime. |
+| `07_oauth_profile_metadata.sql` | **OAuth Profile Metadata** | Extracts Google OAuth profile metadata (`full_name`, `avatar_url`) in `handle_new_user()` while strictly enforcing `role = 'patient'` for public/OAuth signups. |
+| `08_bkash_payment_settlement.sql` | **bKash Payment Settlement** | Adds payment settlement support for verified bKash transactions. |
+| `09_doctor_applications.sql` | **Doctor Applications & Admin Approval** | Creates `public.doctor_applications` table with RLS & Realtime, updates `handle_new_user()` for pending doctor signups, and adds `submit_doctor_application`, `admin_approve_doctor_application`, and `admin_reject_doctor_application` RPCs. |
 
 ---
 

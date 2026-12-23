@@ -243,14 +243,7 @@ export const DoctorConsultation = () => {
       )}
 
       {/* Main Grid: Video + Chat on Left, Clinical Notes & Rx on Right */}
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'minmax(360px, 460px) 1fr',
-          gap: '1.5rem',
-          alignItems: 'start',
-        }}
-      >
+      <div className="dash-split-consult-grid">
         {/* Left Column: Video Screen & Patient Chat */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
           {/* Simulated Video Call Box */}

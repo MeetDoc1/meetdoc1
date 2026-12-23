@@ -357,13 +357,7 @@ export const PatientFindDoctors = () => {
 
       {/* Doctors Grid */}
       {filteredDoctors.length > 0 ? (
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fill, minmax(340px, 1fr))',
-            gap: '1.25rem',
-          }}
-        >
+        <div className="dash-doctors-grid">
           {filteredDoctors.map((doc) => {
             const isFullyBooked = isDoctorFullyBookedOnDate(doc.id, selectedDate)
             const initials = doc.name

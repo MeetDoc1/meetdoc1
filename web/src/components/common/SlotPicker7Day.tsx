@@ -141,15 +141,7 @@ export const SlotPicker7Day: React.FC<SlotPicker7DayProps> = ({
           </span>
         </div>
 
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(7, 1fr)',
-            gap: '8px',
-            overflowX: 'auto',
-            paddingBottom: '4px',
-          }}
-        >
+        <div className="slot-days-grid">
           {availableDates.map((d) => {
             const isSelected = d.iso === activeDate
             return (

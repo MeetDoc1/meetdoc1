@@ -148,7 +148,7 @@ export const DoctorDashboard = () => {
       </div>
 
       {/* Two Column Layout: Next Appointment Card & Today's Schedule Overview */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: '1.5rem', marginBottom: '1.75rem' }}>
+      <div className="dash-two-col-grid">
         {/* Next Patient Card */}
         <div className="dashboard-card">
           <div className="dashboard-card-header">

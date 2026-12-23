@@ -1,0 +1,327 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:meetdoc_mobile/features/admin/screens/admin_appointments_tab.dart';
+import 'package:meetdoc_mobile/features/doctor/screens/doctor_appointments_tab.dart';
+import 'package:meetdoc_mobile/features/doctor/screens/doctor_dashboard_tab.dart';
+import 'package:meetdoc_mobile/features/patient/screens/patient_appointments_tab.dart';
+import 'package:meetdoc_mobile/features/patient/screens/patient_home_tab.dart';
+import 'package:meetdoc_mobile/models/models.dart';
+import 'package:meetdoc_mobile/shared/widgets/booking_payment_sheet.dart';
+import 'package:meetdoc_mobile/state/app_state.dart';
+import 'package:meetdoc_mobile/utils/appointment_filters.dart';
+
+class _TestAppState extends AppState {
+  String? lastSubmittedPaymentMethod;
+  List<Appointment> testAppointments;
+
+  _TestAppState({this.testAppointments = const []});
+
+  @override
+  List<Appointment> get appointments => testAppointments;
+
+  @override
+  PatientProfile get currentPatient => PatientProfile(
+    id: 'pat-1',
+    name: 'Test Patient',
+    nameBn: 'টেস্ট রোগী',
+    phone: '01700000000',
+    email: 'patient@example.com',
+    age: 30,
+    gender: 'Male',
+    bloodGroup: 'O+',
+    address: 'Dhaka',
+    emergencyContact: EmergencyContact(
+      name: 'Contact',
+      relationship: 'Sibling',
+      phone: '01711111111',
+    ),
+    allergies: const [],
+    chronicConditions: const [],
+    joinedDate: '2026-01-01',
+    status: 'active',
+  );
+
+  @override
+  Doctor get currentDoctor => _sampleDoctor();
+
+  @override
+  bool canJoinCall(Appointment apt) => true;
+
+  @override
+  Future<ActionResult> bookAppointment({
+    required Doctor doctor,
+    required String date,
+    required String time,
+    required String paymentMethod,
+    required String reasonForVisit,
+    List<String> symptoms = const [],
+  }) async {
+    lastSubmittedPaymentMethod = paymentMethod;
+    return const ActionResult(success: true, message: 'Booked');
+  }
+}
+
+Doctor _sampleDoctor() => Doctor(
+  id: 'doc-1',
+  name: 'Dr. Test Doctor',
+  nameBn: 'ডা. টেস্ট ডাক্তার',
+  degrees: 'MBBS, FCPS',
+  specialty: 'Medicine',
+  specialtyBn: 'মেডিসিন',
+  experienceYears: 8,
+  affiliation: 'Dhaka Medical',
+  affiliationBn: 'ঢাকা মেডিকেল',
+  rating: 4.9,
+  reviewCount: 12,
+  languages: const ['English', 'Bengali'],
+  languagesBn: const ['ইংরেজি', 'বাংলা'],
+  consultationFee: 800,
+  nextAvailable: 'Tomorrow 10:00 AM',
+  nextAvailableBn: 'আগামীকাল সকাল ১০:০০',
+  isOnline: true,
+  gender: 'Male',
+  isVerified: true,
+  status: 'active',
+  bmdcRegNumber: 'A-12345',
+  email: 'doc@example.com',
+  phone: '01800000000',
+  about: 'Experienced physician.',
+  aboutBn: 'অভিজ্ঞ চিকিৎসক।',
+);
+
+Appointment _makeAppointment(
+  String id,
+  String status, {
+  String patientId = 'pat-1',
+  String doctorId = 'doc-1',
+}) {
+  return Appointment(
+    id: id,
+    patientId: patientId,
+    patientName: 'Patient $id',
+    patientNameBn: 'রোগী $id',
+    patientPhone: '01700000001',
+    doctorId: doctorId,
+    doctorName: 'Dr. Test Doctor',
+    doctorNameBn: 'ডা. টেস্ট ডাক্তার',
+    doctorSpecialty: 'Medicine',
+    doctorSpecialtyBn: 'মেডিসিন',
+    date: '2026-12-10',
+    time: '10:00',
+    consultationFee: 800,
+    doctorShare: 600,
+    platformFee: 200,
+    status: status,
+    paymentStatus: 'PENDING',
+    reasonForVisit: 'Checkup ($status)',
+    createdAt: '2026-12-03',
+    meetingRoomId: 'meetdoc-$id',
+  );
+}
+
+void main() {
+  group('P0-5: BookingPaymentSheet payment method mapping', () {
+    testWidgets(
+      'selecting Card submits Visa/Mastercard while keeping Card label',
+      (WidgetTester tester) async {
+        final state = _TestAppState();
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: SingleChildScrollView(
+                child: BookingPaymentSheet(
+                  doctor: _sampleDoctor(),
+                  date: '2026-12-10',
+                  time: '10:00',
+                  state: state,
+                  onSuccess: () {},
+                ),
+              ),
+            ),
+          ),
+        );
+
+        expect(find.text('Card'), findsOneWidget);
+        await tester.tap(find.text('Card'));
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byType(FilledButton));
+        await tester.pumpAndSettle();
+
+        expect(state.lastSubmittedPaymentMethod, 'Visa/Mastercard');
+      },
+    );
+  });
+
+  group('P0-6: Appointment status filtering helpers', () {
+    final sampleAppointments = [
+      _makeAppointment('APT-UP', 'UPCOMING'),
+      _makeAppointment('APT-RES', 'RESCHEDULED'),
+      _makeAppointment('APT-INP', 'IN_PROGRESS'),
+      _makeAppointment('APT-CMP', 'COMPLETED'),
+      _makeAppointment('APT-CAN', 'CANCELLED'),
+      _makeAppointment('APT-NOS', 'NO_SHOW'),
+      _makeAppointment(
+        'APT-OTH',
+        'UPCOMING',
+        patientId: 'pat-other',
+        doctorId: 'doc-other',
+      ),
+    ];
+
+    test(
+      'patient upcoming filter includes UPCOMING, RESCHEDULED, IN_PROGRESS',
+      () {
+        final upcoming = filterPatientUpcomingAppointments(
+          sampleAppointments,
+          'pat-1',
+        );
+        expect(upcoming.map((a) => a.id).toList(), [
+          'APT-UP',
+          'APT-RES',
+          'APT-INP',
+        ]);
+      },
+    );
+
+    test('doctor filters include RESCHEDULED, IN_PROGRESS, and NO_SHOW', () {
+      final docUpcoming = filterDoctorUpcomingAppointments(
+        sampleAppointments,
+        'doc-1',
+      );
+      expect(docUpcoming.map((a) => a.id).toList(), [
+        'APT-UP',
+        'APT-RES',
+        'APT-INP',
+      ]);
+
+      expect(
+        filterDoctorAppointments(
+          sampleAppointments,
+          'doc-1',
+          statusFilter: 'RESCHEDULED',
+        ).map((a) => a.id),
+        ['APT-RES'],
+      );
+      expect(
+        filterDoctorAppointments(
+          sampleAppointments,
+          'doc-1',
+          statusFilter: 'IN_PROGRESS',
+        ).map((a) => a.id),
+        ['APT-INP'],
+      );
+      expect(
+        filterDoctorAppointments(
+          sampleAppointments,
+          'doc-1',
+          statusFilter: 'NO_SHOW',
+        ).map((a) => a.id),
+        ['APT-NOS'],
+      );
+    });
+
+    test('admin filter supports RESCHEDULED and IN_PROGRESS', () {
+      expect(
+        filterAdminAppointments(
+          sampleAppointments,
+          statusFilter: 'RESCHEDULED',
+        ).map((a) => a.id),
+        ['APT-RES'],
+      );
+      expect(
+        filterAdminAppointments(
+          sampleAppointments,
+          statusFilter: 'IN_PROGRESS',
+        ).map((a) => a.id),
+        ['APT-INP'],
+      );
+    });
+  });
+
+  group('P0-6: Role UI screens expose RESCHEDULED and IN_PROGRESS', () {
+    final appointments = [
+      _makeAppointment('APT-RES', 'RESCHEDULED'),
+      _makeAppointment('APT-INP', 'IN_PROGRESS'),
+      _makeAppointment('APT-NOS', 'NO_SHOW'),
+    ];
+
+    testWidgets(
+      'PatientHomeTab & PatientAppointmentsTab include RESCHEDULED and IN_PROGRESS',
+      (WidgetTester tester) async {
+        final state = _TestAppState(testAppointments: appointments);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: PatientHomeTab(state: state, onTabChange: (_) {}),
+            ),
+          ),
+        );
+        expect(find.text('Dr. Test Doctor'), findsOneWidget);
+        expect(find.text('Rescheduled'), findsOneWidget);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(body: PatientAppointmentsTab(state: state)),
+          ),
+        );
+        expect(find.text('Upcoming (2)'), findsOneWidget);
+        expect(find.text('Dr. Test Doctor'), findsNWidgets(2));
+        expect(find.text('Rescheduled'), findsOneWidget);
+        expect(find.text('In Progress'), findsOneWidget);
+        expect(find.text('APT-RES'), findsOneWidget);
+        expect(find.text('APT-INP'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'DoctorDashboardTab & DoctorAppointmentsTab show RESCHEDULED, IN_PROGRESS, NO_SHOW',
+      (WidgetTester tester) async {
+        final state = _TestAppState(testAppointments: appointments);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: DoctorDashboardTab(state: state, onTabChange: (_) {}),
+            ),
+          ),
+        );
+        expect(find.text('2'), findsOneWidget);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(body: DoctorAppointmentsTab(state: state)),
+          ),
+        );
+        expect(find.text('APT-RES'), findsOneWidget);
+        expect(find.text('APT-INP'), findsOneWidget);
+
+        await tester.tap(find.byType(DropdownButton<String>));
+        await tester.pumpAndSettle();
+        expect(find.text('Rescheduled').last, findsOneWidget);
+        expect(find.text('In Progress').last, findsOneWidget);
+        expect(find.text('No-Show').last, findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'AdminAppointmentsTab filter exposes RESCHEDULED and IN_PROGRESS',
+      (WidgetTester tester) async {
+        final state = _TestAppState(testAppointments: appointments);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(body: AdminAppointmentsTab(state: state)),
+          ),
+        );
+
+        await tester.tap(find.byType(DropdownButton<String>));
+        await tester.pumpAndSettle();
+        expect(find.text('Rescheduled').last, findsOneWidget);
+        expect(find.text('In Progress').last, findsOneWidget);
+      },
+    );
+  });
+}

@@ -57,6 +57,7 @@ export type DbNotificationCategory =
   | 'reminder'
   | 'system'
 export type DbAuditSessionStatus = 'PENDING' | 'ACTIVE' | 'ENDED'
+export type DbDoctorApplicationStatus = 'PENDING' | 'APPROVED' | 'REJECTED'
 
 export interface DbTimeInterval {
   startTime: string
@@ -385,6 +386,27 @@ export interface DbAuditSessionRow {
   created_at: string
 }
 
+export interface DbDoctorApplicationRow {
+  id: string
+  user_id: string
+  full_name: string
+  full_name_bn: string | null
+  email: string
+  phone: string | null
+  bmdc_reg_number: string
+  degrees: string
+  specialty: string
+  affiliation: string
+  gender: DbDoctorGender
+  consultation_fee: number
+  status: DbDoctorApplicationStatus
+  rejection_reason: string | null
+  reviewed_by: string | null
+  reviewed_at: string | null
+  created_at: string
+  updated_at: string
+}
+
 export interface DbBookedSlotRow {
   appointment_date: string
   start_time: string
@@ -443,4 +465,28 @@ export interface RpcAdminCreateDoctorParams {
   p_consultation_fee: number
   p_affiliation: string
   p_gender: DbDoctorGender
+}
+
+export interface RpcSubmitDoctorApplicationParams {
+  p_user_id: string
+  p_email: string
+  p_full_name: string
+  p_bmdc_reg_number: string
+  p_specialty: string
+  p_phone: string | null
+  p_degrees: string
+  p_affiliation: string
+  p_gender: DbDoctorGender
+  p_consultation_fee: number
+  p_full_name_bn: string | null
+}
+
+export interface RpcAdminApproveDoctorApplicationParams {
+  p_application_id: string
+  p_consultation_fee: number | null
+}
+
+export interface RpcAdminRejectDoctorApplicationParams {
+  p_application_id: string
+  p_reason: string | null
 }

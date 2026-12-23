@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import {
   CloseIcon,
   VideoIcon,
@@ -10,7 +10,12 @@ import {
 import type { Doctor } from '../../types/doctor'
 import { useLanguage } from '../../context/useLanguage'
 import { useApp } from '../../context/AppContext'
-import { isPaymentGatewayConfigured } from '../../lib/paymentGateway'
+import {
+  createBkashPaymentSession,
+  fetchBkashStatus,
+  isPaymentGatewayConfigured,
+  type BkashGatewayStatus,
+} from '../../lib/paymentGateway'
 import { formatTime12Hour } from '../../utils/scheduleUtils'
 
 interface BookingPaymentModalProps {
@@ -37,6 +42,24 @@ export const BookingPaymentModal: React.FC<BookingPaymentModalProps> = ({
   const [phoneNumber, setPhoneNumber] = useState(currentPatient?.phone || '')
   const [error, setError] = useState<string | null>(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
+  const [bkashStatus, setBkashStatus] = useState<BkashGatewayStatus>({
+    provider: 'bKash',
+    configured: false,
+    settlementConfigured: false,
+    mode: 'sandbox',
+  })
+
+  useEffect(() => {
+    let active = true
+    void fetchBkashStatus().then((status) => {
+      if (active) setBkashStatus(status)
+    })
+    return () => {
+      active = false
+    }
+  }, [])
+
+  const isBkashReady = paymentMethod === 'bKash' && bkashStatus.configured
 
   const commonSymptoms = [
     'Fever',
@@ -73,6 +96,27 @@ export const BookingPaymentModal: React.FC<BookingPaymentModalProps> = ({
     setIsSubmitting(false)
 
     if (res.success && (res.customId || res.appointmentId)) {
+      if (isBkashReady && res.appointmentId) {
+        try {
+          setIsSubmitting(true)
+          const checkout = await createBkashPaymentSession({
+            appointmentId: res.appointmentId,
+            customId: res.customId,
+            amount: doctor.consultationFee,
+            payerReference: phoneNumber.trim() || currentPatient?.phone || undefined,
+            callbackOrigin: window.location.origin,
+          })
+          window.location.assign(checkout.bkashURL)
+          return
+        } catch (bkashErr) {
+          setIsSubmitting(false)
+          setError(
+            `${bkashErr instanceof Error ? bkashErr.message : 'Unable to launch bKash checkout.'} ` +
+              `Your slot (${res.customId || res.appointmentId}) is reserved with payment status PENDING.`
+          )
+          return
+        }
+      }
       onSuccess(res.customId || res.appointmentId || '', res.paymentNotice)
     } else {
       setError(res.error || 'Failed to complete booking.')
@@ -174,26 +218,50 @@ export const BookingPaymentModal: React.FC<BookingPaymentModalProps> = ({
               </div>
             </div>
 
-            {/* Honest payment gateway status notice */}
-            {!isPaymentGatewayConfigured && (
+            {/* Payment gateway status notice */}
+            {isBkashReady ? (
               <div
                 style={{
                   padding: '10px 12px',
                   borderRadius: '8px',
-                  backgroundColor: '#fef3c7',
-                  border: '1px solid #f59e0b',
-                  color: '#92400e',
+                  backgroundColor: '#fdf2f8',
+                  border: '1px solid #f472b6',
+                  color: '#9d174d',
                   fontSize: '0.8rem',
                   display: 'flex',
                   gap: '8px',
                   alignItems: 'flex-start',
                 }}
               >
-                <AlertCircleIcon size={16} style={{ flexShrink: 0, marginTop: '2px' }} />
+                <ShieldCheckIcon size={16} style={{ flexShrink: 0, marginTop: '2px' }} />
                 <span>
-                  <strong>Payment Gateway Not Connected:</strong> Confirming will reserve this slot in Supabase with <code>payment_status = PENDING</code>. No real charge will be simulated until a live bKash/Nagad/SSLCommerz gateway is configured.
+                  <strong>
+                    bKash Tokenized Checkout ({bkashStatus.mode === 'live' ? 'Live' : 'Sandbox'}):
+                  </strong>{' '}
+                  Confirming reserves your slot and redirects you to bKash to authorize ৳{doctor.consultationFee}. Your booking is marked <code>PAID</code> automatically upon verification.
                 </span>
               </div>
+            ) : (
+              !isPaymentGatewayConfigured && (
+                <div
+                  style={{
+                    padding: '10px 12px',
+                    borderRadius: '8px',
+                    backgroundColor: '#fef3c7',
+                    border: '1px solid #f59e0b',
+                    color: '#92400e',
+                    fontSize: '0.8rem',
+                    display: 'flex',
+                    gap: '8px',
+                    alignItems: 'flex-start',
+                  }}
+                >
+                  <AlertCircleIcon size={16} style={{ flexShrink: 0, marginTop: '2px' }} />
+                  <span>
+                    <strong>Payment Gateway Not Connected:</strong> Confirming will reserve this slot in Supabase with <code>payment_status = PENDING</code>. Add your bKash credentials in Vercel Environment Variables to enable live/sandbox bKash checkout.
+                  </span>
+                </div>
+              )
             )}
 
             {error && (
@@ -303,7 +371,11 @@ export const BookingPaymentModal: React.FC<BookingPaymentModalProps> = ({
             </button>
             <button type="submit" className="btn btn-primary" disabled={isSubmitting}>
               {isSubmitting
-                ? 'Booking in Supabase...'
+                ? isBkashReady
+                  ? 'Redirecting to bKash...'
+                  : 'Booking in Supabase...'
+                : isBkashReady
+                ? `Pay with bKash (${doctor.currency}${doctor.consultationFee})`
                 : isPaymentGatewayConfigured
                 ? `Pay & Book (${doctor.currency}${doctor.consultationFee})`
                 : `Reserve Slot (Pending Payment)`}

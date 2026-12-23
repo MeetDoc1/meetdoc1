@@ -1,25 +1,24 @@
 import { Link } from 'react-router-dom'
-import {
-  StethoscopeIcon,
-  HeartPulseIcon,
-  PrescriptionIcon,
-  VideoIcon,
-  ShieldCheckIcon,
-  UserIcon,
-  ArrowRightIcon,
-  SparklesIcon,
-} from './Icons'
+import spec1Img from '../assets/spec-1.svg'
+import spec2Img from '../assets/spec-2.svg'
+import spec3Img from '../assets/spec-3.svg'
+import spec4Img from '../assets/spec-4.svg'
+import spec5Img from '../assets/spec-5.svg'
+import spec6Img from '../assets/spec-6.svg'
+import spec7Img from '../assets/spec-7.svg'
+import spec8Img from '../assets/spec-8.svg'
+import { ArrowRightIcon } from './Icons'
 import { useLanguage } from '../context/useLanguage'
 
-const SPECIALTY_ICONS = [
-  StethoscopeIcon,
-  HeartPulseIcon,
-  SparklesIcon,
-  UserIcon,
-  ShieldCheckIcon,
-  PrescriptionIcon,
-  HeartPulseIcon,
-  VideoIcon,
+const SPECIALTY_CONFIG = [
+  { image: spec1Img, filter: 'Urgent Care' },
+  { image: spec2Img, filter: 'Primary Care' },
+  { image: spec3Img, filter: 'Dermatology' },
+  { image: spec4Img, filter: 'Mental Health' },
+  { image: spec5Img, filter: 'Pediatrics' },
+  { image: spec6Img, filter: 'Primary Care' },
+  { image: spec7Img, filter: 'Women’s Health' },
+  { image: spec8Img, filter: 'Cardiology' },
 ]
 
 export const Specialties = () => {
@@ -31,34 +30,32 @@ export const Specialties = () => {
         <div className="section-header text-center">
           <span className="section-eyebrow">{t.specialties.eyebrow}</span>
           <h2 className="section-heading">{t.specialties.heading}</h2>
-          <p className="section-subheading">
-            {t.specialties.subheading}
-          </p>
         </div>
 
         <div className="specialties-grid">
           {t.specialties.items.map((spec, idx) => {
-            const IconComp = SPECIALTY_ICONS[idx] || StethoscopeIcon
+            const config = SPECIALTY_CONFIG[idx] || SPECIALTY_CONFIG[0]
             return (
-              <div key={spec.title} className="specialty-card">
-                {spec.popular && <span className="popular-pill">{t.specialties.popularTag}</span>}
-                <div className="specialty-icon-wrapper">
-                  <IconComp size={24} />
+              <Link
+                key={spec.title}
+                to={`/doctors?specialty=${encodeURIComponent(config.filter)}`}
+                className="specialty-card"
+              >
+                <div className="specialty-media-frame">
+                  <img
+                    src={config.image}
+                    alt={spec.title}
+                    className="specialty-media-img"
+                    loading="lazy"
+                  />
                 </div>
-                <h3 className="specialty-card-title">{spec.title}</h3>
-                <p className="specialty-card-desc">{spec.description}</p>
-                <div className="specialty-card-footer">
-                  <span className="specialty-wait">{spec.wait}</span>
-                  <Link
-                    to={`/doctors?specialty=${encodeURIComponent(spec.title)}`}
-                    className="specialty-link"
-                    aria-label={`${t.specialties.consultBtn} - ${spec.title}`}
-                  >
-                    <span>{t.specialties.consultBtn}</span>
-                    <ArrowRightIcon size={14} />
-                  </Link>
+                <div className="specialty-card-bottom">
+                  <h3 className="specialty-card-title">{spec.title}</h3>
+                  <span className="specialty-link" aria-hidden="true">
+                    <ArrowRightIcon size={16} />
+                  </span>
                 </div>
-              </div>
+              </Link>
             )
           })}
         </div>

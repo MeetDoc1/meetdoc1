@@ -3,7 +3,9 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import {
   LogoIcon,
   ArrowRightIcon,
-  AlertCircleIcon,
+  GoogleIcon,
+  MailIcon,
+  LockIcon,
 } from '../components/Icons'
 import { useLanguage } from '../context/useLanguage'
 import { useApp } from '../context/AppContext'
@@ -17,24 +19,30 @@ function dashboardPathForRole(role: Role): string {
 
 export const LoginPage = () => {
   const { t, language } = useLanguage()
-  const { isSupabaseReady, isAuthenticated, authUser, signIn } = useApp()
+  const { isAuthenticated, authUser, signIn, signInWithGoogle } = useApp()
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const redirectParam = searchParams.get('redirect')
+  const oauthError = searchParams.get('error_description') || searchParams.get('error')
 
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
-  const [rememberMe, setRememberMe] = useState(true)
   const [showPassword, setShowPassword] = useState(false)
   const [isLoading, setIsLoading] = useState(false)
-  const [errorMessage, setErrorMessage] = useState<string | null>(null)
+  const [isGoogleLoading, setIsGoogleLoading] = useState(false)
+  const [errorMessage, setErrorMessage] = useState<string | null>(oauthError)
 
-  // Redirect already-authenticated users straight to their dashboard
+  // Redirect authenticated users (manual login or returning Google OAuth session)
   useEffect(() => {
     if (isAuthenticated && authUser) {
-      navigate(dashboardPathForRole(authUser.role), { replace: true })
+      const defaultTarget = dashboardPathForRole(authUser.role)
+      const safeRedirect =
+        redirectParam && redirectParam.startsWith(`/${authUser.role}`)
+          ? redirectParam
+          : defaultTarget
+      navigate(safeRedirect, { replace: true })
     }
-  }, [isAuthenticated, authUser, navigate])
+  }, [isAuthenticated, authUser, navigate, redirectParam])
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -56,21 +64,30 @@ export const LoginPage = () => {
 
     const defaultTarget = dashboardPathForRole(result.role)
     const safeRedirect =
-      redirectParam &&
-      redirectParam.startsWith(`/${result.role}`)
+      redirectParam && redirectParam.startsWith(`/${result.role}`)
         ? redirectParam
         : defaultTarget
 
     navigate(safeRedirect, { replace: true })
   }
 
+  const handleGoogleContinue = async () => {
+    setErrorMessage(null)
+    setIsGoogleLoading(true)
+    const result = await signInWithGoogle(redirectParam)
+    if (!result.success) {
+      setIsGoogleLoading(false)
+      setErrorMessage(result.error || 'Google sign-in failed. Please try again.')
+    }
+  }
+
   return (
     <div className="auth-page-wrapper">
       <div className="container auth-container">
         <div className="auth-card">
-          <div className="auth-card-header text-center">
+          <div className="auth-stage-header">
             <Link to="/" className="auth-brand" aria-label="MeetDoc Home">
-              <LogoIcon size={40} />
+              <LogoIcon size={38} />
               <div className="brand-text">
                 <span className="brand-title">
                   Meet<span className="brand-accent">Doc</span>
@@ -78,142 +95,131 @@ export const LoginPage = () => {
                 <span className="brand-tag">{t.nav.brandTag}</span>
               </div>
             </Link>
-
-            <h1 className="auth-heading">{t.auth.loginTitle}</h1>
-            <p className="auth-subheading">
-              {language === 'bn'
-                ? 'আপনার মিটডক অ্যাকাউন্টে প্রবেশ করতে ইমেইল ও পাসওয়ার্ড দিন।'
-                : 'Sign in with your MeetDoc account. You will be routed automatically to your Patient, Doctor, or Admin dashboard.'}
-            </p>
           </div>
 
-          {!isSupabaseReady && (
-            <div
-              role="alert"
-              style={{
-                padding: '12px 14px',
-                backgroundColor: '#fef3c7',
-                border: '1px solid #f59e0b',
-                borderRadius: '8px',
-                color: '#92400e',
-                fontSize: '0.84rem',
-                marginBottom: '1rem',
-                display: 'flex',
-                gap: '8px',
-                alignItems: 'flex-start',
-              }}
-            >
-              <AlertCircleIcon size={18} style={{ flexShrink: 0, marginTop: '2px' }} />
-              <span>
-                Supabase credentials are not configured in <code>web/.env</code>. Add{' '}
-                <code>VITE_SUPABASE_URL</code> and <code>VITE_SUPABASE_ANON_KEY</code> to enable authentication.
-              </span>
-            </div>
-          )}
-
-          {errorMessage && (
-            <div
-              style={{
-                padding: '10px 14px',
-                backgroundColor: '#fee2e2',
-                border: '1px solid #fca5a5',
-                borderRadius: '8px',
-                color: '#991b1b',
-                fontSize: '0.85rem',
-                marginBottom: '1rem',
-              }}
-              role="alert"
-            >
-              {errorMessage}
-            </div>
-          )}
-
-          <form onSubmit={(e) => void handleLogin(e)} className="auth-form">
-            <div className="form-group">
-              <label htmlFor="login-email" className="form-label">
-                {t.auth.emailLabel}
-              </label>
-              <input
-                id="login-email"
-                type="email"
-                required
-                autoComplete="email"
-                placeholder="you@example.com"
-                className="form-input"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-              />
+          <div className="auth-sheet">
+            <div className="auth-sheet-header">
+              <h1 className="auth-heading">
+                {language === 'bn' ? (
+                  'মিটডক-এ স্বাগতম'
+                ) : (
+                  <>
+                    <span className="auth-heading-muted">Welcome </span>
+                    back
+                  </>
+                )}
+              </h1>
             </div>
 
-            <div className="form-group">
-              <div className="label-with-link">
-                <label htmlFor="login-password" className="form-label">
+            {errorMessage && (
+              <div className="auth-error-banner animate-fadeIn" role="alert">
+                {errorMessage}
+              </div>
+            )}
+
+            <form onSubmit={(e) => void handleLogin(e)} className="auth-form">
+              <div className="form-group">
+                <label htmlFor="login-email" className="sr-only">
+                  {t.auth.emailLabel}
+                </label>
+                <div className="auth-input-wrap">
+                  <span className="auth-input-icon" aria-hidden="true">
+                    <MailIcon size={17} />
+                  </span>
+                  <input
+                    id="login-email"
+                    type="email"
+                    required
+                    autoComplete="email"
+                    placeholder={language === 'bn' ? 'ইমেইল' : 'Email address'}
+                    className="form-input has-left-icon"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                  />
+                </div>
+              </div>
+
+              <div className="form-group">
+                <label htmlFor="login-password" className="sr-only">
                   {t.auth.passwordLabel}
                 </label>
+                <div className="auth-input-wrap">
+                  <span className="auth-input-icon" aria-hidden="true">
+                    <LockIcon size={17} />
+                  </span>
+                  <input
+                    id="login-password"
+                    type={showPassword ? 'text' : 'password'}
+                    required
+                    autoComplete="current-password"
+                    placeholder={language === 'bn' ? 'পাসওয়ার্ড' : 'Password'}
+                    className="form-input has-left-icon has-right-action"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    className="password-toggle-btn"
+                    onClick={() => setShowPassword(!showPassword)}
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  >
+                    {showPassword ? 'Hide' : 'Show'}
+                  </button>
+                </div>
               </div>
-              <div className="password-input-wrap">
-                <input
-                  id="login-password"
-                  type={showPassword ? 'text' : 'password'}
-                  required
-                  autoComplete="current-password"
-                  placeholder="Enter your password"
-                  className="form-input"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                />
-                <button
-                  type="button"
-                  className="password-toggle-btn"
-                  onClick={() => setShowPassword(!showPassword)}
-                  aria-label={showPassword ? 'Hide password' : 'Show password'}
-                >
-                  {showPassword ? 'Hide' : 'Show'}
-                </button>
-              </div>
-            </div>
 
-            <div className="form-options-row">
-              <label className="checkbox-label">
-                <input
-                  type="checkbox"
-                  checked={rememberMe}
-                  onChange={(e) => setRememberMe(e.target.checked)}
-                />
-                <span>{t.auth.rememberMe}</span>
-              </label>
+              <button
+                type="submit"
+                disabled={isLoading || isGoogleLoading}
+                className="btn-auth-primary"
+              >
+                <span>
+                  {isLoading
+                    ? language === 'bn'
+                      ? 'লগইন হচ্ছে...'
+                      : 'Signing in...'
+                    : language === 'bn'
+                      ? 'লগইন'
+                      : 'Sign In'}
+                </span>
+                <ArrowRightIcon size={17} />
+              </button>
+            </form>
+
+            <div className="auth-divider" aria-hidden="true">
+              <span>{language === 'bn' ? 'অথবা' : 'or'}</span>
             </div>
 
             <button
-              type="submit"
-              disabled={isLoading || !isSupabaseReady}
-              className="btn btn-primary btn-block btn-lg"
-              style={{ gap: '8px' }}
+              type="button"
+              disabled={isLoading || isGoogleLoading}
+              onClick={() => void handleGoogleContinue()}
+              className="btn-google"
             >
+              <GoogleIcon size={18} />
               <span>
-                {isLoading
+                {isGoogleLoading
                   ? language === 'bn'
-                    ? 'যাচাই করা হচ্ছে...'
-                    : 'Signing in...'
+                    ? 'সংযোগ হচ্ছে...'
+                    : 'Connecting...'
                   : language === 'bn'
-                  ? 'লগইন করুন'
-                  : 'Sign In'}
+                    ? 'গুগল দিয়ে চালিয়ে যান'
+                    : 'Continue with Google'}
               </span>
-              <ArrowRightIcon size={18} />
             </button>
-          </form>
 
-          <div className="auth-footer-prompt text-center" style={{ marginTop: '1.25rem' }}>
-            <span>{t.auth.noAccount}</span>{' '}
-            <Link to="/register" className="auth-accent-link">
-              {t.auth.registerLink}
-            </Link>
-          </div>
+            <div className="auth-footer-prompt text-center">
+              <span>{language === 'bn' ? 'নতুন ব্যবহারকারী?' : 'New here?'}</span>{' '}
+              <Link to="/register" className="auth-accent-link">
+                {language === 'bn' ? 'অ্যাকাউন্ট তৈরি করুন' : 'Create account'}
+              </Link>
+            </div>
 
-          <div className="auth-footer-prompt text-center" style={{ marginTop: '0.75rem' }}>
-            <Link to="/" className="auth-accent-link">
-              ← {t.dashboard.backToHome}
-            </Link>
+            <div className="auth-footer-prompt text-center" style={{ marginTop: '0.5rem' }}>
+              <Link to="/" className="auth-back-link">
+                ← {t.dashboard.backToHome}
+              </Link>
+            </div>
           </div>
         </div>
       </div>

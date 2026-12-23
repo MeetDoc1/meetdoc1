@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+
 import '../../core/theme/app_theme.dart';
 
 class BrandLogo extends StatelessWidget {
@@ -15,6 +16,8 @@ class BrandLogo extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final effectiveDark =
+        isDark || Theme.of(context).brightness == Brightness.dark;
     return Row(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.center,
@@ -22,23 +25,24 @@ class BrandLogo extends StatelessWidget {
         Container(
           width: size,
           height: size,
+          padding: EdgeInsets.all(size * 0.08),
           decoration: BoxDecoration(
-            gradient: AppColors.brandGradient,
-            borderRadius: BorderRadius.circular(size * 0.28),
+            color: const Color(0xFFF9FAF7),
+            borderRadius: BorderRadius.circular(size * 0.26),
+            border: Border.all(
+              color: const Color(0xFF212C61).withValues(alpha: 0.1),
+            ),
             boxShadow: [
               BoxShadow(
-                color: AppColors.primary.withValues(alpha: 0.3),
-                blurRadius: 8,
-                offset: const Offset(0, 3),
+                color: Colors.black.withValues(alpha: 0.06),
+                blurRadius: 6,
+                offset: const Offset(0, 2),
               ),
             ],
           ),
-          child: Center(
-            child: Icon(
-              Icons.medical_services_rounded,
-              color: Colors.white,
-              size: size * 0.58,
-            ),
+          child: Image.asset(
+            'assets/images/meetdoc-mark.png',
+            fit: BoxFit.contain,
           ),
         ),
         if (showText) ...[
@@ -52,7 +56,9 @@ class BrandLogo extends StatelessWidget {
                     fontSize: size * 0.6,
                     fontWeight: FontWeight.w800,
                     letterSpacing: -0.5,
-                    color: isDark ? Colors.white : AppColors.lightTextTitle,
+                    color: effectiveDark
+                        ? Colors.white
+                        : AppColors.lightTextTitle,
                   ),
                 ),
                 TextSpan(
@@ -61,7 +67,9 @@ class BrandLogo extends StatelessWidget {
                     fontSize: size * 0.6,
                     fontWeight: FontWeight.w800,
                     letterSpacing: -0.5,
-                    color: AppColors.primary,
+                    color: effectiveDark
+                        ? AppColors.primaryLight
+                        : AppColors.primary,
                   ),
                 ),
               ],

@@ -15,6 +15,157 @@ class AdminDoctorsTab extends StatefulWidget {
 class _AdminDoctorsTabState extends State<AdminDoctorsTab> {
   final _searchController = TextEditingController();
   String _searchQuery = '';
+  int _selectedSegment = 0; // 0 = Active Doctors, 1 = Pending Requests
+
+  String _initialForName(String name) {
+    final trimmed = name.trim();
+    if (trimmed.isEmpty) return 'D';
+    final cleaned = trimmed.replaceFirst(
+      RegExp(r'^Dr\.?\s*', caseSensitive: false),
+      '',
+    );
+    return (cleaned.isNotEmpty ? cleaned[0] : trimmed[0]).toUpperCase();
+  }
+
+  void _showApproveApplicationDialog(DoctorApplicationItem app) {
+    final feeController = TextEditingController(text: '${app.consultationFee}');
+    final messenger = ScaffoldMessenger.of(context);
+
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Approve Doctor Request'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              app.fullName,
+              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'BMDC: ${app.bmdcRegNumber} • ${app.specialty}',
+              style: const TextStyle(
+                fontSize: 12.5,
+                color: AppColors.lightTextMuted,
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: feeController,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(
+                labelText: 'Consultation Fee (৳)',
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () async {
+              final fee =
+                  int.tryParse(feeController.text.trim()) ??
+                  app.consultationFee;
+              Navigator.pop(ctx);
+              final res = await widget.state.approveDoctorApplication(
+                app.id,
+                consultationFee: fee,
+              );
+              if (!mounted) return;
+              if (res.success) {
+                setState(() {});
+                messenger.showSnackBar(
+                  SnackBar(
+                    content: Text('${app.fullName} approved and activated!'),
+                    backgroundColor: AppColors.success,
+                  ),
+                );
+              } else {
+                messenger.showSnackBar(
+                  SnackBar(
+                    content: Text(res.error ?? 'Failed to approve application.'),
+                    backgroundColor: AppColors.danger,
+                  ),
+                );
+              }
+            },
+            child: const Text('Approve & Activate'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showRejectApplicationDialog(DoctorApplicationItem app) {
+    final reasonController = TextEditingController();
+    final messenger = ScaffoldMessenger.of(context);
+
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Reject Doctor Request'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Rejecting ${app.fullName} (BMDC: ${app.bmdcRegNumber})',
+              style: const TextStyle(fontSize: 13),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: reasonController,
+              maxLines: 3,
+              decoration: const InputDecoration(
+                labelText: 'Reason (optional)',
+                hintText: 'e.g. BMDC number could not be verified',
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: AppColors.danger),
+            onPressed: () async {
+              final reason = reasonController.text.trim();
+              Navigator.pop(ctx);
+              final res = await widget.state.rejectDoctorApplication(
+                app.id,
+                reason: reason,
+              );
+              if (!mounted) return;
+              if (res.success) {
+                setState(() {});
+                messenger.showSnackBar(
+                  SnackBar(
+                    content: Text('${app.fullName} request rejected.'),
+                    backgroundColor: AppColors.warning,
+                  ),
+                );
+              } else {
+                messenger.showSnackBar(
+                  SnackBar(
+                    content: Text(res.error ?? 'Failed to reject application.'),
+                    backgroundColor: AppColors.danger,
+                  ),
+                );
+              }
+            },
+            child: const Text('Reject'),
+          ),
+        ],
+      ),
+    );
+  }
 
   @override
   void dispose() {
@@ -200,6 +351,17 @@ class _AdminDoctorsTabState extends State<AdminDoctorsTab> {
   @override
   Widget build(BuildContext context) {
     final lang = widget.state.language;
+    final applications = widget.state.doctorApplications;
+    final pendingCount =
+        applications.where((a) => a.status == 'PENDING').length;
+    final filteredApps = applications.where((app) {
+      if (_searchQuery.isEmpty) return true;
+      final q = _searchQuery.toLowerCase();
+      return app.fullName.toLowerCase().contains(q) ||
+          app.email.toLowerCase().contains(q) ||
+          app.bmdcRegNumber.toLowerCase().contains(q) ||
+          app.specialty.toLowerCase().contains(q);
+    }).toList();
     final doctors = widget.state.doctors.where((d) {
       if (_searchQuery.isEmpty) return true;
       return d.name.toLowerCase().contains(_searchQuery.toLowerCase()) ||
@@ -217,6 +379,63 @@ class _AdminDoctorsTabState extends State<AdminDoctorsTab> {
       ),
       body: Column(
         children: [
+          // Segment Toggle: Active Doctors vs Pending Requests
+          Container(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
+            color: Theme.of(context).cardTheme.color,
+            child: Row(
+              children: [
+                Expanded(
+                  child: ChoiceChip(
+                    selected: _selectedSegment == 0,
+                    label: Center(
+                      child: Text(
+                        'Active Doctors (${widget.state.doctors.length})',
+                      ),
+                    ),
+                    onSelected: (_) => setState(() => _selectedSegment = 0),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: ChoiceChip(
+                    selected: _selectedSegment == 1,
+                    label: Center(
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Text('Pending Requests'),
+                          if (pendingCount > 0) ...[
+                            const SizedBox(width: 6),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 7,
+                                vertical: 1,
+                              ),
+                              decoration: BoxDecoration(
+                                color: AppColors.danger,
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: Text(
+                                '$pendingCount',
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                    onSelected: (_) => setState(() => _selectedSegment = 1),
+                  ),
+                ),
+              ],
+            ),
+          ),
+
           // Search & Filter header
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
@@ -225,13 +444,172 @@ class _AdminDoctorsTabState extends State<AdminDoctorsTab> {
               controller: _searchController,
               onChanged: (val) => setState(() => _searchQuery = val),
               decoration: InputDecoration(
-                hintText: 'Search by doctor name, BMDC, or specialty...',
+                hintText: _selectedSegment == 0
+                    ? 'Search by doctor name, BMDC, or specialty...'
+                    : 'Search requests by name, email, or BMDC...',
                 prefixIcon: const Icon(Icons.search, size: 20),
                 contentPadding: const EdgeInsets.symmetric(vertical: 8),
               ),
             ),
           ),
 
+          if (_selectedSegment == 1)
+            Expanded(
+              child: filteredApps.isEmpty
+                  ? const Center(
+                      child: Padding(
+                        padding: EdgeInsets.all(24),
+                        child: Text(
+                          'No doctor registration requests yet.\nNew doctor signups from Web or Mobile will appear here.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: AppColors.lightTextMuted),
+                        ),
+                      ),
+                    )
+                  : ListView.separated(
+                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 90),
+                      itemCount: filteredApps.length,
+                      separatorBuilder: (_, _) => const SizedBox(height: 10),
+                      itemBuilder: (context, idx) {
+                        final app = filteredApps[idx];
+                        final isPending = app.status == 'PENDING';
+                        final statusColor = isPending
+                            ? AppColors.warning
+                            : app.status == 'APPROVED'
+                                ? AppColors.success
+                                : AppColors.danger;
+
+                        return Container(
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            color: Theme.of(context).cardTheme.color,
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: AppColors.lightBorder),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  CircleAvatar(
+                                    radius: 22,
+                                    backgroundColor:
+                                        statusColor.withValues(alpha: 0.18),
+                                    child: Text(
+                                      _initialForName(app.fullName),
+                                      style: TextStyle(
+                                        color: statusColor,
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          app.fullName,
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.bold,
+                                            fontSize: 15,
+                                          ),
+                                        ),
+                                        Text(
+                                          'BMDC: ${app.bmdcRegNumber} • Fee: ৳${app.consultationFee}',
+                                          style: const TextStyle(
+                                            fontSize: 12,
+                                            color: AppColors.primary,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                        Text(
+                                          '${app.specialty} (${app.degrees})',
+                                          style: const TextStyle(
+                                            fontSize: 11.5,
+                                            color: AppColors.lightTextMuted,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 3,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color:
+                                          statusColor.withValues(alpha: 0.14),
+                                      borderRadius: BorderRadius.circular(999),
+                                    ),
+                                    child: Text(
+                                      app.status,
+                                      style: TextStyle(
+                                        color: statusColor,
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 8),
+                              Text(
+                                '${app.email}${app.phone.isNotEmpty ? ' • ${app.phone}' : ''}',
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  color: AppColors.lightTextMuted,
+                                ),
+                              ),
+                              Text(
+                                '${app.affiliation} • Submitted ${app.createdAt}',
+                                style: const TextStyle(
+                                  fontSize: 11.5,
+                                  color: AppColors.lightTextMuted,
+                                ),
+                              ),
+                              if (app.rejectionReason != null &&
+                                  app.rejectionReason!.isNotEmpty) ...[
+                                const SizedBox(height: 6),
+                                Text(
+                                  'Reason: ${app.rejectionReason}',
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    color: AppColors.danger,
+                                  ),
+                                ),
+                              ],
+                              if (isPending) ...[
+                                const Divider(height: 18),
+                                Row(
+                                  mainAxisAlignment: MainAxisAlignment.end,
+                                  children: [
+                                    OutlinedButton(
+                                      style: OutlinedButton.styleFrom(
+                                        foregroundColor: AppColors.danger,
+                                      ),
+                                      onPressed: () =>
+                                          _showRejectApplicationDialog(app),
+                                      child: const Text('Reject'),
+                                    ),
+                                    const SizedBox(width: 10),
+                                    FilledButton(
+                                      onPressed: () =>
+                                          _showApproveApplicationDialog(app),
+                                      child: const Text('Approve'),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+            )
+          else
           // Doctors List
           Expanded(
             child: ListView.separated(
@@ -257,7 +635,7 @@ class _AdminDoctorsTabState extends State<AdminDoctorsTab> {
                             radius: 24,
                             backgroundColor: AppColors.primary,
                             child: Text(
-                              doc.name.substring(4, 5),
+                              _initialForName(doc.name),
                               style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
                             ),
                           ),

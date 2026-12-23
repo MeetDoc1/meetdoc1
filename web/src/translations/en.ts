@@ -95,104 +95,104 @@ export const en: TranslationSchema = {
     eyebrow: 'Simple & Seamless',
     heading: 'How MeetDoc Works',
     subheading:
-      'Getting professional medical care shouldn’t require waiting hours in a clinic. Experience modern healthcare in 4 straightforward steps.',
+      'Quality medical care in four straightforward steps.',
     steps: [
       {
         stepNumber: '01',
-        title: 'Choose Your Specialist',
+        title: 'Choose a Specialist',
         description:
-          'Search through board-certified physicians, therapists, and specialists. Filter by availability, language, and verified patient reviews.',
-        badgeText: 'Over 30 Specialties',
-        highlights: ['Vetted credentials', 'Real patient ratings', 'Filter by language'],
+          'Browse verified doctors by specialty, language, and ratings.',
+        badgeText: '30+ Specialties',
+        highlights: ['Vetted credentials', 'Patient ratings', 'By language'],
       },
       {
         stepNumber: '02',
-        title: 'Connect in HD Video',
+        title: 'Join HD Video Call',
         description:
-          'Join your private, secure virtual exam room in under 15 minutes. No extra software needed—join directly from any phone, tablet, or browser.',
+          'Connect in a private exam room from any device in under 15 minutes.',
         badgeText: 'Zero Waiting Rooms',
-        highlights: ['HIPAA encrypted', 'Crystal-clear audio/video', 'Device agnostic'],
+        highlights: ['HIPAA encrypted', 'Clear video', 'Any device'],
       },
       {
         stepNumber: '03',
-        title: 'Receive Care & Prescriptions',
+        title: 'Care & Prescriptions',
         description:
-          'Discuss your symptoms, receive an accurate medical diagnosis, and have official e-prescriptions routed straight to your local pharmacy.',
-        badgeText: 'Instant Pharmacy Routing',
-        highlights: ['E-prescriptions', 'Doctor medical notes', 'Personal care roadmap'],
+          'Get an expert diagnosis and instant digital e-prescription.',
+        badgeText: 'Instant E-Rx',
+        highlights: ['E-prescriptions', 'Doctor notes', 'Care plan'],
       },
       {
         stepNumber: '04',
-        title: 'Continuous Follow-Up',
+        title: 'Ongoing Follow-Up',
         description:
-          'Access your encrypted health records, review consultation notes, and send follow-up questions to your provider anytime.',
-        badgeText: 'Ongoing Support',
-        highlights: ['Direct chat follow-up', 'Exportable clinical notes', 'Care team sync'],
+          'Access encrypted health records and message your doctor anytime.',
+        badgeText: 'Continuous Care',
+        highlights: ['Chat follow-up', 'Clinical notes', 'Care sync'],
       },
     ],
   },
   specialties: {
-    eyebrow: 'Comprehensive Virtual Clinic',
-    heading: 'Browse Healthcare by Specialty',
+    eyebrow: 'Clinical Care',
+    heading: 'Browse by Specialty',
     subheading:
-      'Connect with certified clinicians across more than 30 clinical areas from the privacy of your home.',
+      'Connect with certified clinicians across key medical specialties.',
     consultBtn: 'Consult',
-    popularTag: 'Most Requested',
+    popularTag: 'Popular',
     items: [
       {
-        title: 'Urgent Care & Infections',
+        title: 'Urgent Care',
         description:
-          'Immediate care for flu, colds, sore throat, sinus infections, UTIs, and fever.',
-        wait: 'Avg wait: 7 mins',
+          'Immediate care for flu, colds, fever, and infections.',
+        wait: '',
         popular: true,
       },
       {
-        title: 'Primary & Preventive Care',
+        title: 'Primary Care',
         description:
-          'Routine wellness consultations, chronic condition management, and lab reviews.',
-        wait: 'Avg wait: 12 mins',
+          'Routine checkups, lab reviews, and ongoing care.',
+        wait: '',
         popular: true,
       },
       {
-        title: 'Dermatology & Skin',
+        title: 'Dermatology',
         description:
-          'Expert evaluation for acne, rashes, eczema, skin lesions, and hair loss.',
-        wait: 'Same-day appointments',
+          'Expert evaluation for acne, rashes, and skin care.',
+        wait: '',
         popular: true,
       },
       {
-        title: 'Mental Health & Therapy',
+        title: 'Mental Health',
         description:
-          'Confidential counseling for anxiety, depression, burnout, and emotional wellness.',
-        wait: 'Book in advance or 24/7',
+          'Confidential therapy for anxiety, stress, and wellness.',
+        wait: '',
         popular: true,
       },
       {
-        title: 'Pediatrics (Children)',
+        title: 'Pediatrics',
         description:
-          'Gentle, experienced pediatric doctors for childhood fevers, coughs, and allergies.',
-        wait: 'Avg wait: 10 mins',
+          'Dedicated pediatric care for infants and children.',
+        wait: '',
         popular: false,
       },
       {
-        title: 'Prescriptions & Refills',
+        title: 'Prescriptions',
         description:
-          'Fast, secure renewal of ongoing maintenance medications sent to your pharmacy.',
-        wait: 'Instant e-delivery',
+          'Fast, secure e-prescriptions and refills.',
+        wait: '',
         popular: false,
       },
       {
         title: 'Women’s Health',
         description:
-          'Compassionate care for reproductive wellness, family planning, and hormone health.',
-        wait: 'Avg wait: 15 mins',
+          'Reproductive wellness and hormone consultations.',
+        wait: '',
         popular: false,
       },
       {
-        title: 'Cardiology & Heart Health',
+        title: 'Cardiology',
         description:
-          'Specialist consultations for blood pressure, cholesterol, and preventive cardiology.',
-        wait: 'Specialist scheduling',
+          'Heart, blood pressure, and specialist care.',
+        wait: '',
         popular: false,
       },
     ],
@@ -201,44 +201,44 @@ export const en: TranslationSchema = {
     eyebrow: 'Why Patients Trust MeetDoc',
     heading: 'Modern Telehealth Built Around You',
     subheading:
-      'We combined top-tier medical expertise with modern technology to deliver the fastest, safest, and most convenient healthcare experience possible.',
+      'Fast, private medical care designed around your schedule.',
     verifiedStandard: 'Verified clinical standard',
     items: [
       {
         title: 'Board-Certified Physicians',
         description:
-          'Every doctor on MeetDoc goes through thorough background verification, license verification, and rigorous clinical vetting.',
-        badge: '100% Verified',
+          'Every doctor passes strict license checks and clinical vetting.',
+        badge: 'Verified',
       },
       {
         title: '24/7 On-Demand Access',
         description:
-          'Whether it is midnight or a holiday weekend, consult a physician in under 15 minutes without booking weeks in advance.',
-        badge: 'Zero Wait Rooms',
+          'Consult an available physician anytime without booking weeks ahead.',
+        badge: 'Always Open',
       },
       {
-        title: 'Direct-to-Pharmacy Prescriptions',
+        title: 'Digital Prescriptions',
         description:
-          'Medications and refills are digitally routed immediately to your designated pharmacy for convenient same-day pickup or delivery.',
-        badge: 'Instant E-Routing',
+          'E-prescriptions and refills routed straight to your pharmacy.',
+        badge: 'Instant E-Rx',
       },
       {
-        title: 'HIPAA & HITRUST Compliant',
+        title: 'Private & Encrypted',
         description:
-          'All video sessions, clinical notes, and patient records are safeguarded with end-to-end 256-bit encryption and strict medical privacy.',
-        badge: 'Military-Grade Security',
+          'Video visits and health records protected with 256-bit encryption.',
+        badge: 'HIPAA Safe',
       },
       {
-        title: 'Comprehensive Follow-Up Care',
+        title: 'Follow-Up Support',
         description:
-          'Receive detailed consultation summaries, track health vitals, and send follow-up questions to your physician after your appointment.',
-        badge: 'Continuous Support',
+          'Review visit notes and message your doctor after appointments.',
+        badge: 'Ongoing Care',
       },
       {
-        title: 'Clear, Transparent Pricing',
+        title: 'Transparent Pricing',
         description:
-          'No surprise out-of-network bills or hidden facility fees. See exact consultation fees before speaking with your doctor.',
-        badge: 'No Hidden Costs',
+          'See exact consultation fees upfront with zero hidden charges.',
+        badge: 'Upfront Fees',
       },
     ],
   },
@@ -246,51 +246,51 @@ export const en: TranslationSchema = {
     items: [
       {
         number: '1,200+',
-        label: 'Licensed Providers',
-        description: 'Board-certified across 30+ medical specialties',
+        label: 'Licensed Doctors',
+        description: '',
       },
       {
         number: '< 15 min',
-        label: 'Average Wait Time',
-        description: 'Instant connect for on-demand virtual urgent care',
+        label: 'Avg. Connect Time',
+        description: '',
       },
       {
         number: '98.7%',
         label: 'Patient Satisfaction',
-        description: 'Rated 4.9/5 stars across 28,000+ verified reviews',
+        description: '',
       },
       {
         number: '250,000+',
         label: 'Completed Visits',
-        description: 'Trusted by families and professionals nationwide',
+        description: '',
       },
     ],
   },
   testimonials: {
-    eyebrow: 'Real Patient Stories',
-    heading: 'Loved by Over 250,000 Patients',
+    eyebrow: 'Patient Stories',
+    heading: 'Trusted by Patients',
     subheading:
-      'See how MeetDoc is making healthcare faster, friendlier, and more accessible every day.',
+      'Real feedback from MeetDoc consultations.',
     verifiedVisit: 'Verified Visit',
     items: [
       {
         author: 'Marcus Vance',
-        role: 'Working Parent',
+        role: 'Parent',
         location: 'Austin, TX',
         rating: 5,
-        title: 'Lifesaver on a Sunday night',
+        title: 'Fast help late at night',
         comment:
-          'My 4-year-old had a sudden 102°F fever and rash on a Sunday evening. Within 9 minutes we were talking to an incredible pediatrician who calmed our nerves, diagnosed an ear infection, and sent antibiotics to our 24h pharmacy.',
+          'Spoke with a pediatrician in minutes and had our prescription sent right away.',
         consultType: 'Pediatrics Visit',
       },
       {
-        author: 'Dr. Rebecca Miller, PhD',
-        role: 'Research Scientist',
+        author: 'Dr. Rebecca Miller',
+        role: 'Researcher',
         location: 'Seattle, WA',
         rating: 5,
-        title: 'Thorough, respectful, and so efficient',
+        title: 'Thorough and attentive',
         comment:
-          'As a healthcare researcher, I have high standards for clinical communication. The MeetDoc physician took the time to review my full symptom history and explain my treatment options clearly. No rushed 5-minute dismissive visit.',
+          'My physician reviewed every symptom carefully and explained my options clearly.',
         consultType: 'Primary Care Consult',
       },
       {
@@ -298,48 +298,38 @@ export const en: TranslationSchema = {
         role: 'Software Architect',
         location: 'Denver, CO',
         rating: 5,
-        title: 'No more wasting 3 hours at urgent care clinics',
+        title: 'No waiting rooms',
         comment:
-          'I woke up with severe strep symptoms while on a business trip. Connected with a MeetDoc physician from my hotel room, got diagnosed, and picked up my prescription downstairs 30 minutes later. Flawless experience.',
+          'Joined a quick video visit while traveling and picked up my medication nearby.',
         consultType: 'Urgent Care Visit',
       },
     ],
   },
   faq: {
-    eyebrow: 'Got Questions?',
-    heading: 'Frequently Asked Questions',
+    eyebrow: 'FAQ',
+    heading: 'Common Questions',
     subheading:
-      'Everything you need to know about online consultations, prescriptions, and privacy.',
+      'Quick answers about consultations, prescriptions, and privacy.',
     items: [
       {
-        question: 'What health conditions can MeetDoc doctors treat online?',
+        question: 'What conditions can MeetDoc doctors treat?',
         answer:
-          'Our physicians can diagnose and manage a wide spectrum of non-emergency medical conditions, including colds, flu, allergies, sinus infections, bronchitis, sore throats, skin rashes, UTIs, pink eye, migraine headaches, minor injuries, anxiety, depression, and routine chronic condition follow-ups.',
+          'Common non-emergency illnesses, skin concerns, allergies, mental health, and chronic follow-ups.',
       },
       {
-        question: 'Can MeetDoc physicians prescribe medication and refills?',
+        question: 'Can MeetDoc physicians issue prescriptions?',
         answer:
-          'Yes. When medically appropriate, our licensed doctors can issue electronic prescriptions directly to your local pharmacy of choice (e.g., Walgreens, CVS, Walmart, or independent pharmacies). Please note that strict federal and state regulations prohibit prescribing DEA-controlled substances (such as narcotics, certain sedatives, or stimulant medications) via telemedicine.',
+          'Yes. Verified doctors send digital e-prescriptions after your visit when medically appropriate.',
       },
       {
-        question: 'How fast can I speak to a doctor?',
+        question: 'When can I speak with a doctor?',
         answer:
-          'On-demand urgent care consultations connect in an average of under 15 minutes, 24 hours a day, 7 days a week. You can also schedule an appointment in advance with a specific specialist at a time that works best for your calendar.',
+          'Start an on-demand consultation 24/7 or schedule a visit in advance.',
       },
       {
-        question: 'Is my consultation secure and HIPAA-compliant?',
+        question: 'Is my health information private and secure?',
         answer:
-          'Absolutely. All video visits, chat sessions, and medical records on MeetDoc adhere to rigorous HIPAA security standards. Our platform uses end-to-end 256-bit encryption, and your sensitive health information is never sold or shared with third parties.',
-      },
-      {
-        question: 'Can I receive a doctor’s note for my employer or school?',
-        answer:
-          'Yes. If your clinician determines that your condition requires time off to recover, they can issue an official digital doctor’s excuse note that you can download immediately from your patient portal.',
-      },
-      {
-        question: 'What should I do if I have a life-threatening emergency?',
-        answer:
-          'MeetDoc is designed for non-emergency medical concerns. If you are experiencing chest pain, severe shortness of breath, sudden numbness, uncontrolled bleeding, or any life-threatening emergency, please call 911 or visit the nearest hospital emergency department immediately.',
+          'Yes. All video consultations and health records are protected with end-to-end encryption.',
       },
     ],
   },

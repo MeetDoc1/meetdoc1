@@ -16,6 +16,7 @@ import type {
   AuditSession,
   AuditLogItem,
   MedicalRecordItem,
+  DoctorApplicationItem,
 } from '../types/models'
 import type { Doctor } from '../types/doctor'
 import type {
@@ -34,12 +35,14 @@ import type {
   DbNotificationRow,
   DbAuditLogRow,
   DbAuditSessionRow,
+  DbDoctorApplicationRow,
   DbBookedSlotRow,
   DbPaymentMethod,
   DbMedicalRecordType,
   DbDayOfWeek,
   DbDoctorGender,
   DbPrescription,
+  RpcSubmitDoctorApplicationParams,
 } from '../types/database'
 import { supabase, isSupabaseConfigured, getClinicDateIso } from '../lib/supabase'
 import {
@@ -97,6 +100,21 @@ export interface CreateDoctorPayload {
   gender: DbDoctorGender
 }
 
+export interface DoctorSignUpPayload {
+  email: string
+  password: string
+  fullName: string
+  fullNameBn?: string
+  phone?: string
+  bmdcRegNumber: string
+  specialty: string
+  degrees?: string
+  affiliation?: string
+  gender?: DbDoctorGender
+  consultationFee?: number
+  preferredLanguage?: 'en' | 'bn'
+}
+
 interface AppContextType {
   // Supabase & Auth state
   isSupabaseReady: boolean
@@ -114,6 +132,7 @@ interface AppContextType {
 
   // Auth Actions
   signIn: (email: string, password: string) => Promise<{ success: boolean; role?: Role; error?: string }>
+  signInWithGoogle: (redirectPath?: string | null) => Promise<{ success: boolean; error?: string }>
   signUpPatient: (params: {
     email: string
     password: string
@@ -121,12 +140,14 @@ interface AppContextType {
     phone?: string
     preferredLanguage?: 'en' | 'bn'
   }) => Promise<{ success: boolean; requiresEmailVerification?: boolean; error?: string }>
+  signUpDoctor: (params: DoctorSignUpPayload) => Promise<ActionResult>
   signOut: () => Promise<void>
   refreshAllData: () => Promise<void>
 
-  // Database collections (all 14 tables)
+  // Database collections
   specialties: SpecialtyItem[]
   doctors: Doctor[]
+  doctorApplications: DoctorApplicationItem[]
   patients: PatientProfile[]
   appointments: Appointment[]
   doctorSchedules: Record<string, DoctorScheduleDay[]>
@@ -213,6 +234,8 @@ interface AppContextType {
 
   // Admin Actions
   addDoctor: (payload: CreateDoctorPayload) => Promise<ActionResult>
+  approveDoctorApplication: (applicationId: string, consultationFee?: number) => Promise<ActionResult>
+  rejectDoctorApplication: (applicationId: string, reason?: string) => Promise<ActionResult>
   updateDoctor: (doctorId: string, updates: Partial<Doctor>) => Promise<ActionResult>
   toggleDoctorStatus: (doctorId: string) => Promise<ActionResult>
   toggleDoctorVerification: (doctorId: string) => Promise<ActionResult>
@@ -396,14 +419,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [authUser, setAuthUser] = useState<AuthUserProfile | null>(null)
   const [authLoading, setAuthLoading] = useState<boolean>(isSupabaseConfigured)
   const [dataLoading, setDataLoading] = useState<boolean>(false)
-  const [dataError, setDataError] = useState<string | null>(
-    isSupabaseConfigured
-      ? null
-      : 'Supabase is not configured. Please set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in web/.env.'
-  )
+  const [dataError, setDataError] = useState<string | null>(null)
 
   const [specialties, setSpecialties] = useState<SpecialtyItem[]>([])
   const [doctors, setDoctors] = useState<Doctor[]>([])
+  const [doctorApplications, setDoctorApplications] = useState<DoctorApplicationItem[]>([])
   const [patients, setPatients] = useState<PatientProfile[]>([])
   const [appointments, setAppointments] = useState<Appointment[]>([])
   const [doctorSchedules, setDoctorSchedules] = useState<Record<string, DoctorScheduleDay[]>>({})
@@ -418,6 +438,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const clearPrivateCollections = useCallback(() => {
     setPatients([])
+    setDoctorApplications([])
     setAppointments([])
     setTransactions([])
     setNotifications([])
@@ -453,6 +474,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
 
     const mapped = mapProfile(data as DbProfileRow)
+    if (mapped.accountStatus !== 'active') {
+      setAuthUser(null)
+      return null
+    }
     setAuthUser(mapped)
     return mapped
   }, [])
@@ -460,9 +485,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const loadAllData = useCallback(
     async (activeProfile: AuthUserProfile | null) => {
       if (!isSupabaseConfigured) {
-        setDataError(
-          'Supabase is not configured. Please set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in web/.env.'
-        )
+        setDataError(null)
         return
       }
 
@@ -601,6 +624,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           auditSessionsRes,
           recordsRes,
           auditLogsRes,
+          doctorAppsRes,
         ] = await Promise.all([
           supabase
             .from('patients')
@@ -643,6 +667,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 .order('created_at', { ascending: false })
                 .limit(100)
             : Promise.resolve({ data: [] as DbAuditLogRow[], error: null }),
+          activeProfile.role === 'admin'
+            ? supabase
+                .from('doctor_applications')
+                .select('*')
+                .order('created_at', { ascending: false })
+            : Promise.resolve({ data: [] as DbDoctorApplicationRow[], error: null }),
         ])
 
         if (patientsRes.data) {
@@ -774,6 +804,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             }))
           )
         }
+        if (doctorAppsRes.data) {
+          setDoctorApplications(
+            (doctorAppsRes.data as DbDoctorApplicationRow[]).map((app) => ({
+              id: app.id,
+              userId: app.user_id,
+              fullName: app.full_name,
+              fullNameBn: app.full_name_bn || app.full_name,
+              email: app.email,
+              phone: app.phone || '',
+              bmdcRegNumber: app.bmdc_reg_number,
+              degrees: app.degrees,
+              specialty: app.specialty,
+              affiliation: app.affiliation,
+              gender: app.gender,
+              consultationFee: app.consultation_fee,
+              status: app.status,
+              rejectionReason: app.rejection_reason || undefined,
+              reviewedBy: app.reviewed_by || undefined,
+              reviewedAt: app.reviewed_at ? formatTimestamp(app.reviewed_at) : undefined,
+              createdAt: formatTimestamp(app.created_at),
+            }))
+          )
+        }
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Unexpected database error'
         setDataError(msg)
@@ -849,6 +902,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         void loadAllData(authUser)
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'disputes' }, () => {
+        void loadAllData(authUser)
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'doctor_applications' }, () => {
         void loadAllData(authUser)
       })
       .on(
@@ -929,16 +985,98 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (error || !data.session) {
       return { success: false, error: error?.message || 'Invalid credentials.' }
     }
-    setSession(data.session)
-    const profile = await loadProfileForSession(data.session)
-    if (!profile) {
+
+    const { data: rawProfile, error: profError } = await supabase
+      .from('profiles')
+      .select('*')
+      .eq('id', data.session.user.id)
+      .maybeSingle()
+
+    if (profError || !rawProfile) {
       return {
         success: false,
-        error: 'Account authenticated, but no profile record was found in public.profiles.',
+        error: profError?.message || 'Account authenticated, but no profile record was found in public.profiles.',
       }
     }
+
+    const profile = mapProfile(rawProfile as DbProfileRow)
+    if (profile.accountStatus !== 'active') {
+      let statusMessage = 'Your account is currently inactive. Please contact platform administration.'
+      if (profile.accountStatus === 'suspended') {
+        statusMessage = 'Your account has been suspended by platform administration.'
+      } else {
+        const { data: appRow } = await supabase
+          .from('doctor_applications')
+          .select('status, rejection_reason')
+          .eq('user_id', profile.id)
+          .maybeSingle()
+
+        if (appRow?.status === 'PENDING') {
+          statusMessage =
+            'Your doctor registration request is currently pending Admin approval. You can sign in as soon as an administrator approves your credentials.'
+        } else if (appRow?.status === 'REJECTED') {
+          statusMessage = appRow.rejection_reason
+            ? `Your doctor registration request was declined: ${appRow.rejection_reason}`
+            : 'Your doctor registration request was declined by platform administration.'
+        }
+      }
+      await supabase.auth.signOut()
+      setSession(null)
+      setAuthUser(null)
+      return { success: false, error: statusMessage }
+    }
+
+    setSession(data.session)
+    setAuthUser(profile)
     await loadAllData(profile)
     return { success: true, role: profile.role }
+  }
+
+  const signInWithGoogle = async (
+    redirectPath?: string | null
+  ): Promise<{ success: boolean; error?: string }> => {
+    if (!isSupabaseConfigured) {
+      return {
+        success: false,
+        error: 'Supabase is not configured. Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY to web/.env.',
+      }
+    }
+
+    const rawUrl = (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.trim().replace(/\/+$/, '') || ''
+    const rawKey = (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined)?.trim() || ''
+    if (rawUrl && rawKey && typeof fetch === 'function') {
+      try {
+        const res = await fetch(`${rawUrl}/auth/v1/settings`, {
+          headers: { apikey: rawKey },
+        })
+        if (res.ok) {
+          const settings = (await res.json()) as { external?: { google?: boolean } }
+          if (settings?.external?.google === false) {
+            return {
+              success: false,
+              error:
+                'Google sign-in is not enabled on this Supabase project yet. Enable Google under Authentication -> Sign In / Providers in Supabase Dashboard, or sign in with email & password.',
+            }
+          }
+        }
+      } catch {
+        // Proceed to standard OAuth redirect if settings probe is unreachable
+      }
+    }
+
+    const safeTarget =
+      redirectPath && redirectPath.startsWith('/')
+        ? `/login?redirect=${encodeURIComponent(redirectPath)}`
+        : '/login'
+    const redirectTo = `${window.location.origin}${safeTarget}`
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider: 'google',
+      options: { redirectTo },
+    })
+    if (error) {
+      return { success: false, error: error.message }
+    }
+    return { success: true }
   }
 
   const signUpPatient = async (params: {
@@ -975,6 +1113,76 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return { success: true, requiresEmailVerification: false }
     }
     return { success: true, requiresEmailVerification: true }
+  }
+
+  const signUpDoctor = async (params: DoctorSignUpPayload): Promise<ActionResult> => {
+    if (!isSupabaseConfigured) {
+      return {
+        success: false,
+        error: 'Supabase is not configured. Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY to web/.env.',
+      }
+    }
+
+    const { data, error } = await supabase.auth.signUp({
+      email: params.email.trim(),
+      password: params.password,
+      options: {
+        data: {
+          full_name: params.fullName.trim(),
+          phone: params.phone?.trim() || null,
+          preferred_language: params.preferredLanguage || 'en',
+          signup_intent: 'doctor',
+        },
+      },
+    })
+
+    if (error) {
+      return { success: false, error: error.message }
+    }
+
+    if (!data.user) {
+      return { success: false, error: 'Unable to create applicant account. Please try again.' }
+    }
+
+    if (Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+      return {
+        success: false,
+        error: 'An account with this email already exists. Please sign in or use a different email address.',
+      }
+    }
+
+    const rpcParams: RpcSubmitDoctorApplicationParams = {
+      p_user_id: data.user.id,
+      p_email: params.email.trim(),
+      p_full_name: params.fullName.trim(),
+      p_bmdc_reg_number: params.bmdcRegNumber.trim(),
+      p_specialty: params.specialty.trim(),
+      p_phone: params.phone?.trim() || null,
+      p_degrees: (params.degrees || 'MBBS').trim() || 'MBBS',
+      p_affiliation: (params.affiliation || 'Independent Practice').trim() || 'Independent Practice',
+      p_gender: params.gender || 'male',
+      p_consultation_fee:
+        params.consultationFee && params.consultationFee > 0 ? Math.round(params.consultationFee) : 800,
+      p_full_name_bn: (params.fullNameBn || params.fullName).trim(),
+    }
+
+    const { error: rpcError } = await supabase.rpc('submit_doctor_application', rpcParams)
+
+    if (data.session) {
+      await supabase.auth.signOut()
+      setSession(null)
+      setAuthUser(null)
+    }
+
+    if (rpcError) {
+      return { success: false, error: rpcError.message }
+    }
+
+    return {
+      success: true,
+      message:
+        'Your doctor registration request has been submitted! An administrator will review your BMDC credentials and approve your account.',
+    }
   }
 
   const signOut = async (): Promise<void> => {
@@ -1467,6 +1675,34 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return { success: true }
   }
 
+  const approveDoctorApplication = async (
+    applicationId: string,
+    consultationFee?: number
+  ): Promise<ActionResult> => {
+    if (!isSupabaseConfigured) return { success: false, error: 'Supabase is not configured.' }
+    const { error } = await supabase.rpc('admin_approve_doctor_application', {
+      p_application_id: applicationId,
+      p_consultation_fee: consultationFee && consultationFee > 0 ? Math.round(consultationFee) : null,
+    })
+    if (error) return { success: false, error: error.message }
+    await refreshAllData()
+    return { success: true }
+  }
+
+  const rejectDoctorApplication = async (
+    applicationId: string,
+    reason?: string
+  ): Promise<ActionResult> => {
+    if (!isSupabaseConfigured) return { success: false, error: 'Supabase is not configured.' }
+    const { error } = await supabase.rpc('admin_reject_doctor_application', {
+      p_application_id: applicationId,
+      p_reason: reason?.trim() || null,
+    })
+    if (error) return { success: false, error: error.message }
+    await refreshAllData()
+    return { success: true }
+  }
+
   const updateDoctor = async (doctorId: string, updates: Partial<Doctor>): Promise<ActionResult> => {
     return updateDoctorProfile(doctorId, updates)
   }
@@ -1638,11 +1874,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         currentPatient,
         currentDoctor,
         signIn,
+        signInWithGoogle,
         signUpPatient,
+        signUpDoctor,
         signOut,
         refreshAllData,
         specialties,
         doctors,
+        doctorApplications,
         patients,
         appointments,
         doctorSchedules,
@@ -1677,6 +1916,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         respondToReview,
         updateDoctorProfile,
         addDoctor,
+        approveDoctorApplication,
+        rejectDoctorApplication,
         updateDoctor,
         toggleDoctorStatus,
         toggleDoctorVerification,

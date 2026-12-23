@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 210" fill="none">
+  <rect width="360" height="210" fill="#eef2e8"/>
+  <!-- Organic Sage Backdrop -->
+  <path d="M58 176c-14-44 18-104 86-116 66-12 140 12 160 68 10 32-8 48-20 48H58Z" fill="#dfe7d6"/>
+  <ellipse cx="180" cy="178" rx="124" ry="6.5" fill="#cdd8c1" opacity="0.7"/>
+
+  <!-- Clinical ECG Monitor Screen -->
+  <rect x="86" y="42" width="184" height="128" rx="16" fill="#212c61"/>
+  <rect x="96" y="52" width="164" height="90" rx="9" fill="#172047"/>
+
+  <!-- Monitor Grid Dots Subtle -->
+  <path d="M104 82h148M104 112h148" stroke="#2c3b7a" stroke-width="1.2" stroke-dasharray="4 4"/>
+
+  <!-- Live Glowing ECG Heartbeat Wave -->
+  <path d="M102 98h30l10-22 13 42 14-50 11 36 8-6h64" stroke="#7bc11e" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="246" cy="98" r="4.5" fill="#ffffff"/>
+
+  <!-- Monitor Bottom Status Row -->
+  <circle cx="110" cy="156" r="5" fill="#7bc11e"/>
+  <rect x="122" y="153" width="44" height="6" rx="3" fill="#9fb0d8" opacity="0.75"/>
+  <rect x="218" y="152" width="38" height="8" rx="4" fill="#3b4d8f"/>
+
+  <!-- Prominent Anatomical/Clinical Heart Seal Floating Top-Right -->
+  <circle cx="264" cy="70" r="28" fill="#f9faf7" stroke="#212c61" stroke-width="3.2"/>
+  <path d="M264 85s-15-9.5-15-18.8a8.2 8.2 0 0 1 15-4.8 8.2 8.2 0 0 1 15 4.8c0 9.3-15 18.8-15 18.8Z" fill="#5e9d0c"/>
+  <path d="M254 70h5l2.5-5 3.5 9 2.5-5 2.5 1h4" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Monitor Stand Base -->
+  <rect x="158" y="170" width="40" height="7" fill="#303e7d"/>
+  <rect x="136" y="174" width="84" height="6" rx="3" fill="#212c61"/>
+</svg>

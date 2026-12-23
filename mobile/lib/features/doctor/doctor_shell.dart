@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
+
 import '../../state/app_state_provider.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/localization/app_translations.dart';
 import '../../shared/widgets/brand_logo.dart';
-import '../../shared/widgets/demo_clock_dialog.dart';
 import 'screens/doctor_dashboard_tab.dart';
 import 'screens/doctor_calendar_tab.dart';
 import 'screens/doctor_schedule_screen.dart';
@@ -27,7 +27,10 @@ class _DoctorShellState extends State<DoctorShell> {
     final lang = state.language;
 
     final tabs = [
-      DoctorDashboardTab(state: state, onTabChange: (i) => setState(() => _currentIndex = i)),
+      DoctorDashboardTab(
+        state: state,
+        onTabChange: (i) => setState(() => _currentIndex = i),
+      ),
       DoctorCalendarTab(state: state),
       DoctorAppointmentsTab(state: state),
       DoctorPatientsTab(state: state),
@@ -44,7 +47,9 @@ class _DoctorShellState extends State<DoctorShell> {
 
     return Scaffold(
       appBar: AppBar(
-        title: _currentIndex == 0 ? const BrandLogo(size: 28) : Text(titles[_currentIndex]),
+        title: _currentIndex == 0
+            ? const BrandLogo(size: 28)
+            : Text(titles[_currentIndex]),
         actions: [
           // Availability Routine Editor shortcut
           IconButton(
@@ -53,19 +58,9 @@ class _DoctorShellState extends State<DoctorShell> {
             onPressed: () {
               Navigator.push(
                 context,
-                MaterialPageRoute(builder: (_) => DoctorScheduleScreen(state: state)),
-              );
-            },
-          ),
-
-          // Demo Clock simulator trigger
-          IconButton(
-            tooltip: 'Simulate Demo Clock',
-            icon: const Icon(Icons.timer_outlined, color: AppColors.primary, size: 22),
-            onPressed: () {
-              showDialog(
-                context: context,
-                builder: (_) => DemoClockDialog(state: state),
+                MaterialPageRoute(
+                  builder: (_) => DoctorScheduleScreen(state: state),
+                ),
               );
             },
           ),
@@ -80,10 +75,7 @@ class _DoctorShellState extends State<DoctorShell> {
           ),
         ],
       ),
-      body: IndexedStack(
-        index: _currentIndex,
-        children: tabs,
-      ),
+      body: IndexedStack(index: _currentIndex, children: tabs),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _currentIndex,
         onDestinationSelected: (idx) => setState(() => _currentIndex = idx),
@@ -118,4 +110,3 @@ class _DoctorShellState extends State<DoctorShell> {
     );
   }
 }
-

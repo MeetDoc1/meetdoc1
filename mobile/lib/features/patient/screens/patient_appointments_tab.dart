@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+
 import '../../../models/models.dart';
 import '../../../state/app_state.dart';
 import '../../../core/theme/app_theme.dart';
@@ -6,6 +7,7 @@ import '../../../core/localization/app_translations.dart';
 import '../../../shared/widgets/status_badge.dart';
 import '../../../shared/widgets/consultation_room_view.dart';
 import '../../../shared/widgets/slot_picker_sheet.dart';
+import '../../../utils/appointment_filters.dart';
 
 class PatientAppointmentsTab extends StatefulWidget {
   final AppState state;
@@ -16,7 +18,8 @@ class PatientAppointmentsTab extends StatefulWidget {
   State<PatientAppointmentsTab> createState() => _PatientAppointmentsTabState();
 }
 
-class _PatientAppointmentsTabState extends State<PatientAppointmentsTab> with SingleTickerProviderStateMixin {
+class _PatientAppointmentsTabState extends State<PatientAppointmentsTab>
+    with SingleTickerProviderStateMixin {
   late TabController _tabController;
 
   @override
@@ -55,17 +58,19 @@ class _PatientAppointmentsTabState extends State<PatientAppointmentsTab> with Si
             Container(
               padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
-                color: isOver24h ? Colors.green.withValues(alpha: 0.1) : Colors.red.withValues(alpha: 0.1),
+                color: isOver24h
+                    ? Colors.green.withValues(alpha: 0.1)
+                    : Colors.red.withValues(alpha: 0.1),
                 borderRadius: BorderRadius.circular(8),
               ),
               child: Text(
                 isOver24h
                     ? (lang == 'bn'
-                        ? 'নীতিমালা: ২৪ ঘণ্টার বেশি পূর্বে বাতিল করায় ৮০% রিফান্ড (৳${(apt.consultationFee * 0.8).round()}) প্রদান করা হবে।'
-                        : 'Policy: Cancelling >24 hours prior offers an 80% partial refund (৳${(apt.consultationFee * 0.8).round()}).')
+                          ? 'নীতিমালা: ২৪ ঘণ্টার বেশি পূর্বে বাতিল করায় ৮০% রিফান্ড (৳${(apt.consultationFee * 0.8).round()}) প্রদান করা হবে।'
+                          : 'Policy: Cancelling >24 hours prior offers an 80% partial refund (৳${(apt.consultationFee * 0.8).round()}).')
                     : (lang == 'bn'
-                        ? 'সতর্কতা: ২৪ ঘণ্টার কম সময়ে বাতিল করায় কোনো রিফান্ড প্রযোজ্য নয়।'
-                        : 'Warning: Cancelling less than 24 hours prior forfeits the consultation fee.'),
+                          ? 'সতর্কতা: ২৪ ঘণ্টার কম সময়ে বাতিল করায় কোনো রিফান্ড প্রযোজ্য নয়।'
+                          : 'Warning: Cancelling less than 24 hours prior forfeits the consultation fee.'),
                 style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w600,
@@ -77,8 +82,12 @@ class _PatientAppointmentsTabState extends State<PatientAppointmentsTab> with Si
             TextField(
               controller: reasonController,
               decoration: InputDecoration(
-                labelText: lang == 'bn' ? 'বাতিলের কারণ' : 'Reason for Cancellation',
-                hintText: lang == 'bn' ? 'জরুরি কারণ উল্লেখ করুন' : 'e.g. Schedule emergency',
+                labelText: lang == 'bn'
+                    ? 'বাতিলের কারণ'
+                    : 'Reason for Cancellation',
+                hintText: lang == 'bn'
+                    ? 'জরুরি কারণ উল্লেখ করুন'
+                    : 'e.g. Schedule emergency',
               ),
             ),
           ],
@@ -101,10 +110,14 @@ class _PatientAppointmentsTabState extends State<PatientAppointmentsTab> with Si
                 SnackBar(
                   content: Text(
                     res.success
-                        ? (lang == 'bn' ? 'অ্যাপয়েন্টমেন্ট বাতিল করা হয়েছে' : 'Appointment cancelled in Supabase.')
+                        ? (lang == 'bn'
+                              ? 'অ্যাপয়েন্টমেন্ট বাতিল করা হয়েছে'
+                              : 'Appointment cancelled in Supabase.')
                         : (res.error ?? 'Cancellation failed.'),
                   ),
-                  backgroundColor: res.success ? AppColors.success : AppColors.danger,
+                  backgroundColor: res.success
+                      ? AppColors.success
+                      : AppColors.danger,
                 ),
               );
             },
@@ -125,14 +138,21 @@ class _PatientAppointmentsTabState extends State<PatientAppointmentsTab> with Si
       showDialog(
         context: context,
         builder: (_) => AlertDialog(
-          title: Text(lang == 'bn' ? 'পুনর্নির্ধারণ সম্ভব নয়' : 'Rescheduling Not Permitted'),
+          title: Text(
+            lang == 'bn'
+                ? 'পুনর্নির্ধারণ সম্ভব নয়'
+                : 'Rescheduling Not Permitted',
+          ),
           content: Text(
             lang == 'bn'
                 ? 'অ্যাপয়েন্টমেন্ট শুরুর অন্তত ২৪ ঘণ্টা পূর্বে পুনর্নির্ধারণ করা আবশ্যক।'
                 : 'Rescheduling is permitted only at least 1 calendar day (24h) in advance.',
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(context), child: const Text('OK')),
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('OK'),
+            ),
           ],
         ),
       );
@@ -165,11 +185,13 @@ class _PatientAppointmentsTabState extends State<PatientAppointmentsTab> with Si
               content: Text(
                 res.success
                     ? (lang == 'bn'
-                        ? 'অ্যাপয়েন্টমেন্ট পুনর্নির্ধারিত হয়েছে ($newDate, $newTime)'
-                        : 'Rescheduled in Supabase to $newDate at $newTime (৳300 fee pending).')
+                          ? 'অ্যাপয়েন্টমেন্ট পুনর্নির্ধারিত হয়েছে ($newDate, $newTime)'
+                          : 'Rescheduled in Supabase to $newDate at $newTime (৳300 fee pending).')
                     : (res.error ?? 'Reschedule failed.'),
               ),
-              backgroundColor: res.success ? AppColors.success : AppColors.danger,
+              backgroundColor: res.success
+                  ? AppColors.success
+                  : AppColors.danger,
             ),
           );
         },
@@ -182,9 +204,10 @@ class _PatientAppointmentsTabState extends State<PatientAppointmentsTab> with Si
     final lang = widget.state.language;
     final patientId = widget.state.currentPatient.id;
 
-    final upcomingList = widget.state.appointments
-        .where((a) => a.patientId == patientId && a.status == 'UPCOMING')
-        .toList();
+    final upcomingList = filterPatientUpcomingAppointments(
+      widget.state.appointments,
+      patientId,
+    );
 
     final completedList = widget.state.appointments
         .where((a) => a.patientId == patientId && a.status == 'COMPLETED')
@@ -211,10 +234,22 @@ class _PatientAppointmentsTabState extends State<PatientAppointmentsTab> with Si
             isScrollable: true,
             tabAlignment: TabAlignment.start,
             tabs: [
-              Tab(text: '${AppTranslations.get('status_UPCOMING', lang)} (${upcomingList.length})'),
-              Tab(text: '${AppTranslations.get('status_COMPLETED', lang)} (${completedList.length})'),
-              Tab(text: '${AppTranslations.get('status_CANCELLED', lang)} (${cancelledList.length})'),
-              Tab(text: '${AppTranslations.get('status_NO_SHOW', lang)} (${noShowList.length})'),
+              Tab(
+                text:
+                    '${AppTranslations.get('status_UPCOMING', lang)} (${upcomingList.length})',
+              ),
+              Tab(
+                text:
+                    '${AppTranslations.get('status_COMPLETED', lang)} (${completedList.length})',
+              ),
+              Tab(
+                text:
+                    '${AppTranslations.get('status_CANCELLED', lang)} (${cancelledList.length})',
+              ),
+              Tab(
+                text:
+                    '${AppTranslations.get('status_NO_SHOW', lang)} (${noShowList.length})',
+              ),
             ],
           ),
         ),
@@ -235,7 +270,10 @@ class _PatientAppointmentsTabState extends State<PatientAppointmentsTab> with Si
     );
   }
 
-  Widget _buildAppointmentList(List<Appointment> list, {bool isUpcoming = false}) {
+  Widget _buildAppointmentList(
+    List<Appointment> list, {
+    bool isUpcoming = false,
+  }) {
     final lang = widget.state.language;
 
     if (list.isEmpty) {
@@ -243,10 +281,16 @@ class _PatientAppointmentsTabState extends State<PatientAppointmentsTab> with Si
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            const Icon(Icons.event_busy_rounded, size: 48, color: AppColors.lightTextMuted),
+            const Icon(
+              Icons.event_busy_rounded,
+              size: 48,
+              color: AppColors.lightTextMuted,
+            ),
             const SizedBox(height: 10),
             Text(
-              lang == 'bn' ? 'কোনো অ্যাপয়েন্টমেন্ট পাওয়া যায়নি' : 'No appointments in this category',
+              lang == 'bn'
+                  ? 'কোনো অ্যাপয়েন্টমেন্ট পাওয়া যায়নি'
+                  : 'No appointments in this category',
               style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
             ),
           ],
@@ -261,6 +305,12 @@ class _PatientAppointmentsTabState extends State<PatientAppointmentsTab> with Si
       itemBuilder: (context, idx) {
         final apt = list[idx];
         final canJoin = widget.state.canJoinCall(apt);
+        final isExpired = !canJoin && widget.state.isJoinWindowExpired(apt);
+        final joinLabel = canJoin
+            ? AppTranslations.get('joinCall', lang)
+            : isExpired
+            ? (lang == 'bn' ? 'সময় শেষ' : 'Window Closed')
+            : (lang == 'bn' ? '১০ মি. পূর্বে সক্রিয়' : '10m Prior');
 
         return Container(
           padding: const EdgeInsets.all(16),
@@ -284,7 +334,11 @@ class _PatientAppointmentsTabState extends State<PatientAppointmentsTab> with Si
                 children: [
                   Text(
                     apt.id,
-                    style: const TextStyle(fontWeight: FontWeight.bold, color: AppColors.primary, fontSize: 13),
+                    style: const TextStyle(
+                      fontWeight: FontWeight.bold,
+                      color: AppColors.primary,
+                      fontSize: 13,
+                    ),
                   ),
                   StatusBadge(status: apt.status, language: lang),
                 ],
@@ -292,17 +346,26 @@ class _PatientAppointmentsTabState extends State<PatientAppointmentsTab> with Si
               const SizedBox(height: 8),
               Text(
                 lang == 'bn' ? apt.doctorNameBn : apt.doctorName,
-                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.bold,
+                ),
               ),
               Text(
                 lang == 'bn' ? apt.doctorSpecialtyBn : apt.doctorSpecialty,
-                style: const TextStyle(fontSize: 12, color: AppColors.lightTextMuted),
+                style: const TextStyle(
+                  fontSize: 12,
+                  color: AppColors.lightTextMuted,
+                ),
               ),
               const SizedBox(height: 10),
 
               // Time and Fee Box
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 8,
+                ),
                 decoration: BoxDecoration(
                   color: AppColors.lightCardAlt,
                   borderRadius: BorderRadius.circular(8),
@@ -312,14 +375,28 @@ class _PatientAppointmentsTabState extends State<PatientAppointmentsTab> with Si
                   children: [
                     Row(
                       children: [
-                        const Icon(Icons.access_time_rounded, size: 14, color: AppColors.primary),
+                        const Icon(
+                          Icons.access_time_rounded,
+                          size: 14,
+                          color: AppColors.primary,
+                        ),
                         const SizedBox(width: 4),
-                        Text('${apt.date} • ${apt.time}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                        Text(
+                          '${apt.date} • ${apt.time}',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
                       ],
                     ),
                     Text(
                       '৳${apt.consultationFee}',
-                      style: const TextStyle(fontWeight: FontWeight.bold, color: AppColors.primary, fontSize: 13),
+                      style: const TextStyle(
+                        fontWeight: FontWeight.bold,
+                        color: AppColors.primary,
+                        fontSize: 13,
+                      ),
                     ),
                   ],
                 ),
@@ -328,18 +405,29 @@ class _PatientAppointmentsTabState extends State<PatientAppointmentsTab> with Si
               if (apt.isDelayed) ...[
                 const SizedBox(height: 8),
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 4,
+                  ),
                   decoration: BoxDecoration(
                     color: Colors.amber.withValues(alpha: 0.1),
                     borderRadius: BorderRadius.circular(6),
                   ),
                   child: Row(
                     children: [
-                      const Icon(Icons.warning_amber_rounded, size: 14, color: Colors.amber),
+                      const Icon(
+                        Icons.warning_amber_rounded,
+                        size: 14,
+                        color: Colors.amber,
+                      ),
                       const SizedBox(width: 6),
                       Text(
                         'Shifted by +${apt.delayMinutes} mins (${apt.delayReason ?? "Emergency"})',
-                        style: const TextStyle(fontSize: 11, color: Colors.amber, fontWeight: FontWeight.bold),
+                        style: const TextStyle(
+                          fontSize: 11,
+                          color: Colors.amber,
+                          fontWeight: FontWeight.bold,
+                        ),
                       ),
                     ],
                   ),
@@ -356,12 +444,19 @@ class _PatientAppointmentsTabState extends State<PatientAppointmentsTab> with Si
                   ),
                   child: Row(
                     children: [
-                      const Icon(Icons.medication_rounded, size: 16, color: AppColors.primary),
+                      const Icon(
+                        Icons.medication_rounded,
+                        size: 16,
+                        color: AppColors.primary,
+                      ),
                       const SizedBox(width: 6),
                       Expanded(
                         child: Text(
                           'Prescription: ${apt.prescription!.diagnosis}',
-                          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
+                          style: const TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.bold,
+                          ),
                         ),
                       ),
                     ],
@@ -379,11 +474,11 @@ class _PatientAppointmentsTabState extends State<PatientAppointmentsTab> with Si
                       flex: 2,
                       child: FilledButton.icon(
                         icon: const Icon(Icons.video_call, size: 16),
-                        label: Text(canJoin
-                            ? AppTranslations.get('joinCall', lang)
-                            : (lang == 'bn' ? '১০ মি. পূর্বে সক্রিয়' : '10m Prior')),
+                        label: Text(joinLabel),
                         style: FilledButton.styleFrom(
-                          backgroundColor: canJoin ? AppColors.success : Colors.grey,
+                          backgroundColor: canJoin
+                              ? AppColors.success
+                              : Colors.grey,
                           padding: const EdgeInsets.symmetric(vertical: 8),
                         ),
                         onPressed: canJoin
@@ -406,7 +501,9 @@ class _PatientAppointmentsTabState extends State<PatientAppointmentsTab> with Si
                     Expanded(
                       flex: 1,
                       child: OutlinedButton(
-                        style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 8)),
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(vertical: 8),
+                        ),
                         onPressed: () => _showRescheduleDialog(apt),
                         child: Text(
                           AppTranslations.get('reschedule', lang),
@@ -417,7 +514,11 @@ class _PatientAppointmentsTabState extends State<PatientAppointmentsTab> with Si
                     const SizedBox(width: 6),
                     // Cancel Button
                     IconButton(
-                      icon: const Icon(Icons.cancel_outlined, color: Colors.red, size: 20),
+                      icon: const Icon(
+                        Icons.cancel_outlined,
+                        color: Colors.red,
+                        size: 20,
+                      ),
                       onPressed: () => _showCancelDialog(apt),
                     ),
                   ],

@@ -1,207 +1,93 @@
-import { Link } from 'react-router-dom'
-import {
-  SearchIcon,
-  VideoIcon,
-  ShieldCheckIcon,
-  StarIcon,
-  ClockIcon,
-  CheckCircleIcon,
-  PrescriptionIcon,
-  ArrowRightIcon,
-  StethoscopeIcon,
-  LogoIcon,
-} from './Icons'
+import { useState } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
+import bdConsultBanner from '../assets/bd-consult-banner.jpg'
+import { SearchIcon, ArrowRightIcon, VideoIcon } from './Icons'
 import { useLanguage } from '../context/useLanguage'
 
 export const Hero = () => {
-  const { t } = useLanguage()
+  const { language } = useLanguage()
+  const navigate = useNavigate()
+  const [searchTerm, setSearchTerm] = useState('')
+
+  const handleHeroSearch = (e: React.FormEvent) => {
+    e.preventDefault()
+    const q = searchTerm.trim()
+    navigate(q ? `/doctors?q=${encodeURIComponent(q)}` : '/doctors')
+  }
+
+  const bannerAlt =
+    language === 'bn'
+      ? 'ঘরে বসে চিকিৎসকের সাথে অনলাইন ভিডিও পরামর্শ'
+      : 'Patient consulting a doctor online via video call'
 
   return (
     <section id="home" className="hero-section">
-      <div className="container hero-container">
-        {/* Left Column: Headline and CTAs */}
-        <div className="hero-content">
-          <div className="hero-badge">
-            <span className="live-indicator"></span>
-            <span className="badge-text">{t.hero.badgeText}</span>
-          </div>
+      {/* Right-weighted consultation photo fading seamlessly with high right-side opacity */}
+      <div className="hero-media-stage" aria-hidden="true">
+        <img
+          src={bdConsultBanner}
+          alt={bannerAlt}
+          className="hero-media-img"
+        />
+      </div>
 
+      {/* Minimal Editorial Starting Point */}
+      <div className="container hero-stage-container">
+        <div className="hero-editorial">
           <h1 className="hero-title">
-            {t.hero.titlePart1}{' '}
-            <span className="gradient-text">{t.hero.titleHighlight}</span>
+            {language === 'bn' ? (
+              <>
+                ঘরে বসেই{' '}
+                <span className="hero-title-accent">বিশেষজ্ঞ সেবা।</span>
+              </>
+            ) : (
+              <>
+                Expert Care,{' '}
+                <span className="hero-title-accent">Anytime.</span>
+              </>
+            )}
           </h1>
 
           <p className="hero-subtitle">
-            {t.hero.subtitle}
+            {language === 'bn'
+              ? '১৫ মিনিটের মধ্যে যাচাইকৃত ডাক্তারের পরামর্শ নিন।'
+              : 'Consult verified doctors in under 15 minutes.'}
           </p>
 
-          <div className="hero-cta-group">
+          <div className="hero-dock-ctas">
             <Link to="/doctors" className="btn btn-primary btn-lg">
-              <SearchIcon size={20} />
-              <span>{t.hero.ctaFind}</span>
-              <ArrowRightIcon size={18} />
+              <span>{language === 'bn' ? 'ডাক্তার খুঁজুন' : 'Find a Doctor'}</span>
+              <ArrowRightIcon size={17} />
             </Link>
             <a href="#how-it-works" className="btn btn-secondary btn-lg">
-              <VideoIcon size={20} />
-              <span>{t.hero.ctaHow}</span>
+              <VideoIcon size={17} />
+              <span>{language === 'bn' ? 'কিভাবে কাজ করে' : 'How It Works'}</span>
             </a>
           </div>
 
-          {/* Trust Highlights */}
-          <div className="hero-trust-bar">
-            <div className="trust-item">
-              <div className="trust-icon-wrap">
-                <StarIcon size={16} className="text-amber-500" />
+          <form onSubmit={handleHeroSearch} className="hero-search-form" role="search">
+            <div className="search-input-group hero-search-bar">
+              <div className="input-with-icon flex-grow">
+                <SearchIcon size={17} className="input-icon" />
+                <input
+                  type="text"
+                  className="search-input"
+                  placeholder={
+                    language === 'bn'
+                      ? 'ডাক্তার বা বিভাগ খুঁজুন...'
+                      : 'Search doctor or specialty...'
+                  }
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                  aria-label="Search doctor or specialty"
+                />
               </div>
-              <div className="trust-text">
-                <strong>{t.hero.ratingNum}</strong>
-                <span>{t.hero.ratingSub}</span>
-              </div>
+
+              <button type="submit" className="btn btn-primary btn-search">
+                <span>{language === 'bn' ? 'খুঁজুন' : 'Search'}</span>
+              </button>
             </div>
-
-            <div className="trust-divider"></div>
-
-            <div className="trust-item">
-              <div className="trust-icon-wrap">
-                <ShieldCheckIcon size={18} className="text-teal-600" />
-              </div>
-              <div className="trust-text">
-                <strong>{t.hero.hipaaTitle}</strong>
-                <span>{t.hero.hipaaSub}</span>
-              </div>
-            </div>
-
-            <div className="trust-divider"></div>
-
-            <div className="trust-item">
-              <div className="trust-icon-wrap">
-                <ClockIcon size={16} className="text-sky-600" />
-              </div>
-              <div className="trust-text">
-                <strong>{t.hero.waitTitle}</strong>
-                <span>{t.hero.waitSub}</span>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Right Column: Platform Services Showcase Card (No Featured Doctor) */}
-        <div className="hero-visual">
-          <div className="hero-card-stack">
-            <div className="doctor-card service-showcase-card">
-              <div className="service-card-header">
-                <div className="service-brand-icon">
-                  <LogoIcon size={32} />
-                </div>
-                <div className="service-header-text">
-                  <div className="service-title-row">
-                    <h3 className="doctor-name">{t.hero.showcaseTitle}</h3>
-                    <span className="verified-badge">
-                      <CheckCircleIcon size={14} />
-                      <span>{t.hero.showcaseTag}</span>
-                    </span>
-                  </div>
-                  <p className="service-status-text">
-                    <span className="avatar-status-dot inline-dot"></span>
-                    <span>{t.hero.showcaseStatus}</span>
-                  </p>
-                </div>
-              </div>
-
-              {/* Core Healthcare Service Capabilities */}
-              <div className="service-features-grid">
-                <div className="service-feature-item">
-                  <div className="feature-icon-box bg-teal-light text-teal">
-                    <VideoIcon size={18} />
-                  </div>
-                  <div className="feature-details">
-                    <div className="feature-heading-row">
-                      <strong className="feature-title">{t.hero.serviceVideoTitle}</strong>
-                      <span className="feature-badge">{t.hero.serviceVideoBadge}</span>
-                    </div>
-                    <p className="feature-desc">{t.hero.serviceVideoDesc}</p>
-                  </div>
-                </div>
-
-                <div className="service-feature-item">
-                  <div className="feature-icon-box bg-sky-light text-sky">
-                    <StethoscopeIcon size={18} />
-                  </div>
-                  <div className="feature-details">
-                    <div className="feature-heading-row">
-                      <strong className="feature-title">{t.hero.serviceSpecialistTitle}</strong>
-                      <span className="feature-badge">{t.hero.serviceSpecialistBadge}</span>
-                    </div>
-                    <p className="feature-desc">{t.hero.serviceSpecialistDesc}</p>
-                  </div>
-                </div>
-
-                <div className="service-feature-item">
-                  <div className="feature-icon-box bg-teal-light text-teal">
-                    <PrescriptionIcon size={18} />
-                  </div>
-                  <div className="feature-details">
-                    <div className="feature-heading-row">
-                      <strong className="feature-title">{t.hero.serviceRxTitle}</strong>
-                      <span className="feature-badge">{t.hero.serviceRxBadge}</span>
-                    </div>
-                    <p className="feature-desc">{t.hero.serviceRxDesc}</p>
-                  </div>
-                </div>
-
-                <div className="service-feature-item">
-                  <div className="feature-icon-box bg-sky-light text-sky">
-                    <ShieldCheckIcon size={18} />
-                  </div>
-                  <div className="feature-details">
-                    <div className="feature-heading-row">
-                      <strong className="feature-title">{t.hero.serviceRecordsTitle}</strong>
-                      <span className="feature-badge">{t.hero.serviceRecordsBadge}</span>
-                    </div>
-                    <p className="feature-desc">{t.hero.serviceRecordsDesc}</p>
-                  </div>
-                </div>
-              </div>
-
-              {/* Consultation Room Security & Gateway Link */}
-              <div className="consult-session-preview">
-                <div className="session-status-row">
-                  <div className="pulse-signal">
-                    <span className="pulse-dot"></span>
-                    <span className="session-text">Encrypted 256-Bit SSL Session</span>
-                  </div>
-                  <span className="session-codec">1080p HD Ready</span>
-                </div>
-
-                <Link to="/doctors" className="btn btn-primary btn-block">
-                  <ArrowRightIcon size={18} />
-                  <span>{t.hero.showcaseCta}</span>
-                </Link>
-              </div>
-            </div>
-
-            {/* Floating Trust Pill 1 */}
-            <div className="floating-badge badge-top-right">
-              <div className="float-icon-bubble bg-teal-light">
-                <PrescriptionIcon size={18} className="text-teal" />
-              </div>
-              <div className="float-badge-text">
-                <span className="float-title">{t.hero.floatRxTitle}</span>
-                <span className="float-subtitle">{t.hero.floatRxSub}</span>
-              </div>
-            </div>
-
-            {/* Floating Trust Pill 2 */}
-            <div className="floating-badge badge-bottom-left">
-              <div className="float-icon-bubble bg-sky-light">
-                <ShieldCheckIcon size={18} className="text-sky" />
-              </div>
-              <div className="float-badge-text">
-                <span className="float-title">{t.hero.floatSecurityTitle}</span>
-                <span className="float-subtitle">{t.hero.floatSecuritySub}</span>
-              </div>
-            </div>
-          </div>
+          </form>
         </div>
       </div>
     </section>

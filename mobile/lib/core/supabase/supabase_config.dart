@@ -12,18 +12,24 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 class SupabaseConfig {
   static const String url = String.fromEnvironment(
     'SUPABASE_URL',
-    defaultValue: 'https://meetdoc1-placeholder.supabase.co',
+    defaultValue: 'https://mubtuzslqoujoelzpxbg.supabase.co',
   );
 
   static const String anonKey = String.fromEnvironment(
     'SUPABASE_ANON_KEY',
-    defaultValue: 'placeholder-anon-key',
+    defaultValue: 'sb_publishable_V_UcXtfwW59AfVWvjT_6-A_xMVMvWko',
   );
 
   static const String paymentGatewayUrl = String.fromEnvironment(
     'PAYMENT_GATEWAY_URL',
-    defaultValue: '',
+    defaultValue: 'https://meetdoc-live.vercel.app/api/bkash',
   );
+
+  static const String oauthRedirectUri =
+      'com.meetdoc.meetdocmobile://login-callback';
+
+  static const String paymentCallbackUri =
+      'com.meetdoc.meetdocmobile://payment-callback';
 
   static bool get isConfigured {
     return url.isNotEmpty &&
@@ -39,9 +45,14 @@ class SupabaseConfig {
         !paymentGatewayUrl.contains('placeholder');
   }
 
-  /// Consistent Asia/Dhaka (UTC+6) date formatter matching Web & PostgreSQL.
+  /// Consistent Asia/Dhaka (UTC+6) wall-clock represented as a UTC-tagged DateTime.
+  static DateTime toClinicWallClock(DateTime instant) {
+    return instant.toUtc().add(const Duration(hours: 6));
+  }
+
+  /// Current Asia/Dhaka (UTC+6) wall-clock represented as a UTC-tagged DateTime.
   static DateTime clinicNow() {
-    return DateTime.now().toUtc().add(const Duration(hours: 6));
+    return toClinicWallClock(DateTime.now());
   }
 
   static String clinicDateIso([int offsetDays = 0]) {
@@ -52,9 +63,10 @@ class SupabaseConfig {
   }
 
   static bool _initialized = false;
+  static bool get isInitialized => _initialized;
 
   static Future<void> initialize() async {
-    if (_initialized) return;
+    if (_initialized || !isConfigured) return;
     try {
       await Supabase.initialize(
         url: url,
@@ -62,9 +74,7 @@ class SupabaseConfig {
         authOptions: const FlutterAuthClientOptions(
           authFlowType: AuthFlowType.pkce,
         ),
-        realtimeClientOptions: const RealtimeClientOptions(
-          eventsPerSecond: 10,
-        ),
+        realtimeClientOptions: const RealtimeClientOptions(eventsPerSecond: 10),
       );
       _initialized = true;
       debugPrint('[Supabase Mobile] Initialized. Configured: $isConfigured');

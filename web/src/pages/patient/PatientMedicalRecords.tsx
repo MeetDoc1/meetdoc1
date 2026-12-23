@@ -170,14 +170,7 @@ export const PatientMedicalRecords = () => {
           </p>
         </div>
       ) : (
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'minmax(320px, 420px) 1fr',
-            gap: '1.5rem',
-            alignItems: 'start',
-          }}
-        >
+        <div className="dash-split-records-grid">
           <div className="dashboard-card" style={{ padding: '1rem' }}>
             <h3 style={{ fontSize: '1rem', fontWeight: 700, margin: '0 0 10px', color: 'var(--color-text-title)' }}>
               {language === 'bn' ? 'সংরক্ষিত নথিসমূহ' : 'Archived Records'} ({medicalRecords.length})

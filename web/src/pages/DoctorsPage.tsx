@@ -7,7 +7,6 @@ import {
   CheckCircleIcon,
   VideoIcon,
   LockIcon,
-  SparklesIcon,
   CloseIcon,
   ArrowRightIcon,
 } from '../components/Icons'
@@ -92,22 +91,28 @@ export const DoctorsPage = () => {
       <section className="directory-header-section">
         <div className="container">
           <div className="directory-header-content text-center">
-            <span className="section-eyebrow">
-              <SparklesIcon size={16} />
-              <span>{t.doctorsPage.eyebrow}</span>
-            </span>
-            <h1 className="section-heading">{t.doctorsPage.title}</h1>
-            <p className="section-subheading">{t.doctorsPage.subtitle}</p>
+            <h1 className="section-heading">
+              {language === 'bn' ? 'ডাক্তার খুঁজুন' : 'Find a Doctor'}
+            </h1>
+            <p className="section-subheading">
+              {language === 'bn'
+                ? 'যাচাইকৃত বিশেষজ্ঞ চিকিৎসকগণ পরামর্শের জন্য প্রস্তুত।'
+                : 'Verified specialists ready for video consultation.'}
+            </p>
           </div>
 
           <div className="directory-toolbar-card">
             <div className="toolbar-search-row">
               <div className="input-with-icon flex-grow">
-                <SearchIcon size={20} className="input-icon" />
+                <SearchIcon size={18} className="input-icon" />
                 <input
                   type="text"
                   className="search-input"
-                  placeholder={t.doctorsPage.searchPlaceholder}
+                  placeholder={
+                    language === 'bn'
+                      ? 'ডাক্তার, বিভাগ বা হাসপাতাল খুঁজুন...'
+                      : 'Search doctor, specialty, or hospital...'
+                  }
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
                   aria-label={t.doctorsPage.searchPlaceholder}
@@ -127,7 +132,6 @@ export const DoctorsPage = () => {
 
             <div className="toolbar-filters-row">
               <div className="filter-group">
-                <label className="filter-label">{t.doctorsPage.filterSpecialty}:</label>
                 <select
                   className="filter-select"
                   value={selectedSpecialty}
@@ -152,7 +156,6 @@ export const DoctorsPage = () => {
               </div>
 
               <div className="filter-group">
-                <label className="filter-label">{t.doctorsPage.filterAvailability}:</label>
                 <div className="filter-button-group">
                   <button
                     type="button"
@@ -173,7 +176,6 @@ export const DoctorsPage = () => {
               </div>
 
               <div className="filter-group">
-                <label className="filter-label">{t.doctorsPage.filterGender}:</label>
                 <select
                   className="filter-select"
                   value={selectedGender}
@@ -211,7 +213,11 @@ export const DoctorsPage = () => {
 
           <div className="results-header-bar">
             <span className="results-counter">
-              {dataLoading ? 'Loading doctors from database...' : t.doctorsPage.resultsCount(filteredDoctors.length)}
+              {dataLoading
+                ? 'Loading doctors...'
+                : language === 'bn'
+                  ? `${filteredDoctors.length} জন বিশেষজ্ঞ`
+                  : `${filteredDoctors.length} specialists`}
             </span>
             {(searchTerm || selectedSpecialty !== 'all' || selectedAvailability !== 'all' || selectedGender !== 'all') && (
               <button type="button" className="btn-text-action" onClick={handleResetFilters}>
@@ -351,13 +357,14 @@ export const DoctorsPage = () => {
           ) : (
             <div className="empty-results-box">
               <div className="empty-icon-wrap">
-                <SearchIcon size={32} />
+                <SearchIcon size={28} />
               </div>
               <h3 className="empty-title">{t.doctorsPage.noResultsTitle}</h3>
-              <p className="empty-desc">{t.doctorsPage.noResultsDesc}</p>
-              <button type="button" className="btn btn-secondary" onClick={handleResetFilters}>
-                {t.doctorsPage.resetFilters}
-              </button>
+              {(searchTerm || selectedSpecialty !== 'all' || selectedAvailability !== 'all' || selectedGender !== 'all') && (
+                <button type="button" className="btn btn-secondary" onClick={handleResetFilters}>
+                  {t.doctorsPage.resetFilters}
+                </button>
+              )}
             </div>
           )}
         </div>

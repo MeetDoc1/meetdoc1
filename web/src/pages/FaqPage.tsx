@@ -2,7 +2,6 @@ import { useState, useMemo } from 'react'
 import {
   ChevronDownIcon,
   SearchIcon,
-  SparklesIcon,
   CloseIcon,
   ClockIcon,
 } from '../components/Icons'
@@ -19,89 +18,89 @@ interface FaqItemData {
 const FAQ_DATABASE: FaqItemData[] = [
   {
     category: 'general',
-    question: 'What health conditions can MeetDoc doctors treat online?',
-    questionBn: 'মিটডকের চিকিৎসকরা অনলাইনে কী ধরনের রোগের চিকিৎসা দিতে পারেন?',
+    question: 'What conditions can MeetDoc doctors treat?',
+    questionBn: 'মিটডকের চিকিৎসকরা কী ধরনের রোগের চিকিৎসা দেন?',
     answer:
-      'Our physicians can diagnose and manage a wide spectrum of non-emergency conditions, including colds, flu, allergies, sinus infections, bronchitis, sore throats, skin rashes, UTIs, pink eye, migraine headaches, minor injuries, anxiety, depression, and routine chronic condition follow-ups.',
+      'Common non-emergency illnesses, skin issues, allergies, mental health, and routine chronic follow-ups.',
     answerBn:
-      'আমাদের চিকিৎসকরা অ-জরুরি বিভিন্ন রোগের রোগনির্ণয় ও চিকিৎসা দিতে পারেন—যেমন ঠান্ডা, ফ্লু, অ্যালার্জি, সাইনাস সংক্রমণ, ব্রঙ্কাইটিস, গলা ব্যথা, ত্বকের ফুসকুড়ি, ইউটিআই, চোখের প্রদাহ, মাইগ্রেন, হালকা আঘাত, মানসিক উদ্বেগ এবং দীর্ঘস্থায়ী রোগের ফলো-আপ।',
+      'সাধারণ অ-জরুরি অসুস্থতা, ত্বকের সমস্যা, অ্যালার্জি, মানসিক স্বাস্থ্য এবং নিয়মিত ফলো-আপ পরামর্শ।',
   },
   {
     category: 'general',
-    question: 'How fast can I speak to a doctor on demand?',
-    questionBn: 'কত দ্রুত একজন ডাক্তারের সাথে কথা বলতে পারব?',
+    question: 'How fast can I consult a doctor?',
+    questionBn: 'কত দ্রুত ডাক্তারের সাথে পরামর্শ করা যায়?',
     answer:
-      'On-demand urgent care consultations connect in an average of under 15 minutes, 24 hours a day, 7 days a week. You can also schedule an appointment in advance with a specific specialist at a time that works best for your calendar.',
+      'On-demand visits connect in under 15 minutes 24/7, or you can book a scheduled slot.',
     answerBn:
-      'অন-ডিমান্ড জরুরি স্বাস্থ্য পরামর্শের জন্য গড়ে ১৫ মিনিটেরও কম সময়ে সংযোগ পাওয়া যায়, যা সপ্তাহে ৭ দিন ২৪ ঘণ্টাই সচল থাকে। এছাড়া আপনি আপনার সুবিধাজনক সময়ে নির্দিষ্ট বিশেষজ্ঞের অ্যাপয়েন্টমেন্টও অগ্রিম নির্ধারণ করতে পারেন।',
+      'অন-ডিমান্ড পরামর্শে ১৫ মিনিটেরও কম সময়ে যুক্ত হওয়া যায়, অথবা অগ্রিম সময় বুক করা যায়।',
   },
   {
     category: 'consults',
-    question: 'What devices and browsers can I use for video consultations?',
-    questionBn: 'ভিডিও কনসালটেশনের জন্য আমি কী কী ডিভাইস বা ব্রাউজার ব্যবহার করতে পারব?',
+    question: 'Which devices support video consultations?',
+    questionBn: 'কোন ডিভাইসে ভিডিও পরামর্শ নেওয়া যায়?',
     answer:
-      'MeetDoc works seamlessly on modern smartphones, tablets, and computers. You can join directly from Google Chrome, Apple Safari, Microsoft Edge, or Mozilla Firefox without installing any proprietary plugins.',
+      'Any modern phone, tablet, or browser works directly with no extra plugins required.',
     answerBn:
-      'মিটডক যেকোনো আধুনিক স্মার্টফোন, ট্যাবলেট এবং কম্পিউটারে নির্বিঘ্নে কাজ করে। কোনো অতিরিক্ত প্লাগইন ইনস্টল না করেই গুগল ক্রোম, সাফারি, এজ বা ফায়ারফক্স থেকে সরাসরি ভিডিও রুমে যুক্ত হওয়া যায়।',
+      'যেকোনো আধুনিক ফোন, ট্যাবলেট বা ব্রাউজার থেকে অতিরিক্ত প্লাগইন ছাড়াই কল করা যায়।',
   },
   {
     category: 'consults',
-    question: 'Can I receive an official doctor’s excuse note for work or university?',
-    questionBn: 'আমি কি কর্মক্ষেত্র বা শিক্ষাপ্রতিষ্ঠানের জন্য অফিসিয়াল মেডিকেল সার্টিফিকেট পেতে পারি?',
+    question: 'Can I receive a medical certificate?',
+    questionBn: 'আমি কি মেডিকেল সার্টিফিকেট পেতে পারি?',
     answer:
-      'Yes. If your clinician evaluates your condition and determines that recovery time is medically necessary, they can issue a digitally signed medical excuse note accessible instantly from your portal.',
+      'Yes, doctors can issue digitally signed medical notes directly inside your portal when appropriate.',
     answerBn:
-      'হ্যাঁ, আপনার শারীরিক অবস্থা বিবেচনা করে চিকিৎসক যদি বিশ্রামের প্রয়োজন মনে করেন, তবে তিনি একটি ডিজিটাল অফিসিয়াল মেডিকেল সার্টিফিকেট প্রদান করবেন যা আপনি সরাসরি আপনার পোর্টাল থেকে ডাউনলোড করতে পারবেন।',
+      'হ্যাঁ, প্রয়োজনে চিকিৎসক আপনার পোর্টালে ডিজিটাল মেডিকেল সার্টিফিকেট প্রদান করবেন।',
   },
   {
     category: 'rx',
-    question: 'Can MeetDoc physicians prescribe medication and refills?',
-    questionBn: 'মিটডকের চিকিৎসকরা কি প্রেসক্রিপশন ও ওষুধ রিফিল দিতে পারেন?',
+    question: 'Do doctors issue digital prescriptions?',
+    questionBn: 'চিকিৎসকরা কি ডিজিটাল প্রেসক্রিপশন দেন?',
     answer:
-      'Yes. When medically appropriate, our licensed doctors can issue electronic prescriptions directly to your local pharmacy of choice. Please note that strict federal and state regulations prohibit prescribing DEA-controlled substances via telemedicine.',
+      'Yes, verified doctors provide instant digital e-prescriptions after your consultation when medically indicated.',
     answerBn:
-      'হ্যাঁ, চিকিৎসাগতভাবে প্রযোজ্য ক্ষেত্রে আমাদের লাইসেন্সপ্রাপ্ত চিকিৎসকরা সরাসরি আপনার পছন্দের ফার্মেসির জন্য ডিজিটাল ই-প্রেসক্রিপশন ইস্যু করতে পারেন। তবে সরকারি ও আন্তর্জাতিক আইন অনুযায়ী নিয়ন্ত্রিত মাদকদ্রব্য টেলিমেডিসিনে প্রেসক্রাইব করা নিষিদ্ধ।',
+      'হ্যাঁ, পরামর্শ শেষে চিকিৎসক প্রযোজ্য ক্ষেত্রে সরাসরি ডিজিটাল ই-প্রেসক্রিপশন প্রদান করেন।',
   },
   {
     category: 'rx',
-    question: 'How do digital e-prescriptions reach my pharmacy?',
-    questionBn: 'ডিজিটাল ই-প্রেসক্রিপশন কীভাবে আমার ফার্মেসিতে পৌঁছাবে?',
+    question: 'Where are my prescriptions stored?',
+    questionBn: 'আমার প্রেসক্রিপশন কোথায় সংরক্ষিত থাকে?',
     answer:
-      'At the conclusion of your visit, your doctor submits the prescription through our secure e-prescribing gateway. It is electronically routed to your designated pharmacy, ready for pickup or courier delivery.',
+      'All e-prescriptions and visit summaries are saved securely in your encrypted Medical Records vault.',
     answerBn:
-      'পরামর্শ শেষ হওয়ার সাথে সাথে চিকিৎসক আমাদের নিরাপদ নেটওয়ার্কের মাধ্যমে প্রেসক্রিপশন সাবমিট করেন, যা স্বয়ংক্রিয়ভাবে আপনার নিকটস্থ নির্বাচিত ফার্মেসিতে পৌঁছে যায়।',
+      'সকল ই-প্রেসক্রিপশন ও পরামর্শের সারাংশ আপনার সুরক্ষিত মেডিকেল রেকর্ডস ভল্টে সংরক্ষিত থাকে।',
   },
   {
     category: 'privacy',
-    question: 'Is my video consultation secure and HIPAA-compliant?',
-    questionBn: 'আমার স্বাস্থ্য তথ্য ও ভিডিও কল কতটা নিরাপদ ও গোপনীয়?',
+    question: 'Is my health data private and secure?',
+    questionBn: 'আমার স্বাস্থ্য তথ্য কি নিরাপদ ও গোপনীয়?',
     answer:
-      'Absolutely. All video visits, chat sessions, and medical records on MeetDoc adhere to rigorous HIPAA security standards. Our platform uses end-to-end 256-bit encryption, and your sensitive health information is never sold or shared with third parties.',
+      'Yes, consultations and medical records use encrypted connections and strict access controls.',
     answerBn:
-      'সম্পূর্ণরূপে নিরাপদ। মিটডকের প্রতিটি ভিডিও কল, বার্তা এবং স্বাস্থ্য রেকর্ড কঠোর এইচআইপিএএ (HIPAA) মানদণ্ড অনুসরণ করে। আমাদের প্ল্যাটফর্ম ২৫৬-বিট এন্ড-টু-এন্ড এনক্রিপশন ব্যবহার করে এবং আপনার তথ্য কখনোই তৃতীয় পক্ষের কাছে হস্তান্তর করা হয় না।',
+      'হ্যাঁ, আপনার সকল কল ও স্বাস্থ্য রেকর্ড এনক্রিপ্টেড এবং কঠোর গোপনীয়তার সাথে সুরক্ষিত।',
   },
   {
     category: 'billing',
-    question: 'How does payment work for appointments?',
-    questionBn: 'অ্যাপয়েন্টমেন্টের পেমেন্ট কীভাবে সম্পন্ন করতে হয়?',
+    question: 'How do consultation payments work?',
+    questionBn: 'কনসালটেশনের ফি কীভাবে পরিশোধ করতে হয়?',
     answer:
-      'Consultation fees are shown transparently upfront before booking. You are never billed surprise facility fees. Payment methods include credit/debit cards and supported mobile financial gateways.',
+      'Transparent upfront fees are paid cleanly via supported cards or mobile wallets during booking.',
     answerBn:
-      'পরামর্শের ফি বুকিংয়ের পূর্বেই সম্পূর্ণ স্বচ্ছভাবে দেখানো হয়। কোনো গোপন বা অপ্রত্যাশিত চার্জ নেই। ডেবিট/ক্রেডিট কার্ড এবং অনুমোদিত মোবাইল ব্যাংকিংয়ের মাধ্যমে সহজে ফি পরিশোধ করা যায়।',
+      'বুকিংয়ের সময় নির্ধারিত ফি কার্ড বা অনুমোদিত মোবাইল ওয়ালেটের মাধ্যমে পরিশোধ করা যায়।',
   },
   {
     category: 'billing',
     question: 'What is the cancellation and refund policy?',
-    questionBn: 'অ্যাপয়েন্টমেন্ট বাতিল ও রিফান্ড পলিসি কী?',
+    questionBn: 'অ্যাপয়েন্টমেন্ট বাতিল ও রিফান্ড নীতিমালা কী?',
     answer:
-      'You can cancel or reschedule any scheduled visit up to 2 hours before the appointment time for a full refund or credit. If a clinician is unable to attend, 100% of your fee is refunded automatically.',
+      'You can cancel or reschedule up to 24 hours before your slot, with automatic refunds if a clinician cancels.',
     answerBn:
-      'অ্যাপয়েন্টমেন্টের ২ ঘণ্টা আগ পর্যন্ত যেকোনো সময় কোনো চার্জ ছাড়াই ভিজিট বাতিল বা পুনর্নির্ধারণ করা যায়। ডাক্তার উপস্থিত হতে ব্যর্থ হলে সম্পূর্ণ ফি স্বয়ংক্রিয়ভাবে ফেরত প্রদান করা হয়।',
+      'সময়ের ২৪ ঘণ্টা আগে পর্যন্ত বাতিল বা পুনর্নির্ধারণ করা যায় এবং ডাক্তার অনুপস্থিত থাকলে সম্পূর্ণ রিফান্ড দেওয়া হয়।',
   },
 ]
 
 export const FaqPage = () => {
-  const { t, language } = useLanguage()
+  const { language } = useLanguage()
   const [searchTerm, setSearchTerm] = useState('')
   const [selectedCategory, setSelectedCategory] = useState<string>('all')
   const [openIndices, setOpenIndices] = useState<number[]>([0])
@@ -114,12 +113,10 @@ export const FaqPage = () => {
 
   const filteredFaqs = useMemo(() => {
     return FAQ_DATABASE.filter((item) => {
-      // Category filter
       if (selectedCategory !== 'all' && item.category !== selectedCategory) {
         return false
       }
 
-      // Search filter
       if (searchTerm.trim()) {
         const query = searchTerm.toLowerCase()
         const qText = (language === 'bn' ? item.questionBn : item.question).toLowerCase()
@@ -133,30 +130,39 @@ export const FaqPage = () => {
     })
   }, [selectedCategory, searchTerm, language])
 
+  const categories = [
+    { id: 'all', en: 'All', bn: 'সব' },
+    { id: 'general', en: 'General', bn: 'সাধারণ' },
+    { id: 'consults', en: 'Consultations', bn: 'পরামর্শ' },
+    { id: 'rx', en: 'Prescriptions', bn: 'প্রেসক্রিপশন' },
+    { id: 'privacy', en: 'Privacy', bn: 'গোপনীয়তা' },
+    { id: 'billing', en: 'Billing', bn: 'পেমেন্ট' },
+  ]
+
   return (
     <div className="faq-page-view">
-      {/* Header */}
       <section className="faq-page-hero">
         <div className="container">
           <div className="faq-page-hero-content text-center">
-            <span className="section-eyebrow">
-              <SparklesIcon size={16} />
-              <span>{t.faqPage.eyebrow}</span>
-            </span>
-            <h1 className="section-heading">{t.faqPage.title}</h1>
-            <p className="section-subheading">{t.faqPage.subtitle}</p>
+            <h1 className="section-heading">
+              {language === 'bn' ? 'সাধারণ জিজ্ঞাসা' : 'FAQ'}
+            </h1>
+            <p className="section-subheading">
+              {language === 'bn'
+                ? 'মিটডক সম্পর্কিত সাধারণ প্রশ্নোত্তর।'
+                : 'Quick answers about MeetDoc.'}
+            </p>
 
-            {/* Search Input */}
             <div className="faq-search-wrapper">
               <div className="input-with-icon flex-grow">
-                <SearchIcon size={20} className="input-icon" />
+                <SearchIcon size={18} className="input-icon" />
                 <input
                   type="text"
                   className="search-input"
-                  placeholder={t.faqPage.searchPlaceholder}
+                  placeholder={language === 'bn' ? 'প্রশ্ন খুঁজুন...' : 'Search questions...'}
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
-                  aria-label={t.faqPage.searchPlaceholder}
+                  aria-label="Search FAQ"
                 />
                 {searchTerm && (
                   <button
@@ -174,56 +180,21 @@ export const FaqPage = () => {
         </div>
       </section>
 
-      {/* Main Content & Category Tabs */}
       <section className="faq-page-main">
         <div className="container faq-container">
-          {/* Category Tabs */}
           <div className="faq-category-pills">
-            <button
-              type="button"
-              className={`cat-pill ${selectedCategory === 'all' ? 'active' : ''}`}
-              onClick={() => setSelectedCategory('all')}
-            >
-              {t.faqPage.categories.all}
-            </button>
-            <button
-              type="button"
-              className={`cat-pill ${selectedCategory === 'general' ? 'active' : ''}`}
-              onClick={() => setSelectedCategory('general')}
-            >
-              {t.faqPage.categories.general}
-            </button>
-            <button
-              type="button"
-              className={`cat-pill ${selectedCategory === 'consults' ? 'active' : ''}`}
-              onClick={() => setSelectedCategory('consults')}
-            >
-              {t.faqPage.categories.consults}
-            </button>
-            <button
-              type="button"
-              className={`cat-pill ${selectedCategory === 'rx' ? 'active' : ''}`}
-              onClick={() => setSelectedCategory('rx')}
-            >
-              {t.faqPage.categories.rx}
-            </button>
-            <button
-              type="button"
-              className={`cat-pill ${selectedCategory === 'privacy' ? 'active' : ''}`}
-              onClick={() => setSelectedCategory('privacy')}
-            >
-              {t.faqPage.categories.privacy}
-            </button>
-            <button
-              type="button"
-              className={`cat-pill ${selectedCategory === 'billing' ? 'active' : ''}`}
-              onClick={() => setSelectedCategory('billing')}
-            >
-              {t.faqPage.categories.billing}
-            </button>
+            {categories.map((cat) => (
+              <button
+                key={cat.id}
+                type="button"
+                className={`cat-pill ${selectedCategory === cat.id ? 'active' : ''}`}
+                onClick={() => setSelectedCategory(cat.id)}
+              >
+                {language === 'bn' ? cat.bn : cat.en}
+              </button>
+            ))}
           </div>
 
-          {/* Accordion List */}
           {filteredFaqs.length > 0 ? (
             <div className="faq-accordion-list">
               {filteredFaqs.map((faq, idx) => {
@@ -255,8 +226,10 @@ export const FaqPage = () => {
             </div>
           ) : (
             <div className="empty-results-box">
-              <ClockIcon size={28} className="text-teal" />
-              <p className="empty-desc">{t.faqPage.noResults}</p>
+              <ClockIcon size={26} className="text-teal" />
+              <p className="empty-desc">
+                {language === 'bn' ? 'কোনো প্রশ্ন পাওয়া যায়নি।' : 'No matching questions found.'}
+              </p>
               <button
                 type="button"
                 className="btn btn-secondary"
@@ -265,7 +238,7 @@ export const FaqPage = () => {
                   setSelectedCategory('all')
                 }}
               >
-                Reset Filters
+                {language === 'bn' ? 'রিসেট করুন' : 'Reset'}
               </button>
             </div>
           )}
@@ -274,4 +247,3 @@ export const FaqPage = () => {
     </div>
   )
 }
-

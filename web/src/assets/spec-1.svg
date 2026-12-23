@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 210" fill="none">
+  <rect width="360" height="210" fill="#eef2e8"/>
+  <!-- Organic Sage Backdrop -->
+  <path d="M58 176c-14-38 14-96 76-112 68-18 146-6 168 54 12 34-6 58-16 58H58Z" fill="#dfe7d6"/>
+  <ellipse cx="180" cy="178" rx="122" ry="6.5" fill="#cdd8c1" opacity="0.7"/>
+
+  <!-- Thermometer & Vitals Mini-Card Behind Right -->
+  <g transform="translate(224 44) rotate(7)">
+    <rect x="0" y="0" width="70" height="106" rx="12" fill="#f9faf7" stroke="#c5d1bc" stroke-width="2"/>
+    <rect x="27" y="16" width="16" height="54" rx="8" fill="#e5eedb"/>
+    <circle cx="35" cy="72" r="13" fill="#5e9d0c"/>
+    <rect x="31" y="34" width="8" height="36" rx="4" fill="#5e9d0c"/>
+    <circle cx="35" cy="72" r="6" fill="#ffffff" opacity="0.3"/>
+    <rect x="18" y="92" width="34" height="5" rx="2.5" fill="#c5d1bc"/>
+  </g>
+
+  <!-- Main Navy First-Aid Emergency Kit -->
+  <path d="M138 56V46c0-5.5 4.5-10 10-10h54c5.5 0 10 4.5 10 10v10" stroke="#212c61" stroke-width="6" stroke-linecap="round"/>
+  <rect x="92" y="56" width="166" height="118" rx="18" fill="#212c61"/>
+  <!-- Top Flap Accent -->
+  <path d="M92 74a18 18 0 0 1 18-18h130a18 18 0 0 1 18 18v18H92V74Z" fill="#2b3978"/>
+  <!-- Latches -->
+  <rect x="122" y="85" width="14" height="14" rx="4" fill="#9fb0d8" opacity="0.85"/>
+  <rect x="214" y="85" width="14" height="14" rx="4" fill="#9fb0d8" opacity="0.85"/>
+
+  <!-- Center Botanical Green Urgent Care Cross Emblem -->
+  <circle cx="175" cy="122" r="32" fill="#f9faf7"/>
+  <circle cx="175" cy="122" r="26" fill="#5e9d0c"/>
+  <path d="M175 109v26M162 122h26" stroke="#ffffff" stroke-width="6.5" stroke-linecap="round"/>
+
+  <!-- Fast Pulse Badge Bottom Left -->
+  <rect x="64" y="126" width="54" height="36" rx="11" fill="#f9faf7" stroke="#212c61" stroke-width="2.6"/>
+  <path d="M72 145h8l4-9 6 16 5-11 4 4h10" stroke="#5e9d0c" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

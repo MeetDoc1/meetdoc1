@@ -1,6 +1,6 @@
 import os
 import uuid
-from typing import Optional, List, Dict, Any
+from typing import Any, Dict, List, Optional
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, status
@@ -8,12 +8,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 from disease_specialties import (
-    get_specialty_for_disease,
-    get_specialist_for_disease,
-    is_emergency_disease,
     SPECIALTIES,
+    get_specialist_for_disease,
+    get_specialty_for_disease,
+    is_emergency_disease,
 )
-from query import process_session_message, is_medication_request
+from query import is_medication_request, process_session_message
 from session.session_manager import MedicalSession
 
 load_dotenv()
@@ -38,9 +38,7 @@ sessions: Dict[str, MedicalSession] = {}
 
 
 class ChatRequest(BaseModel):
-    session_id: Optional[str] = Field(
-        default=None, description="Unique session identifier for conversation continuity"
-    )
+    session_id: Optional[str] = Field(default=None, description="Unique session identifier for conversation continuity")
     message: str = Field(..., min_length=1, max_length=2000, description="Patient medical query or response")
     is_first_message: bool = Field(
         default=False, description="Explicit flag indicating start of a new clinical session"
@@ -91,11 +89,14 @@ def check_emergency_text(text: str) -> bool:
 
 
 @app.get("/health")
+@app.get("/api/health")
 def health_check():
     """Health check endpoint for development, deployment, and status monitoring."""
     base_dir = os.path.dirname(os.path.abspath(__file__))
     chroma_dir = os.getenv("CHROMA_PATH", os.path.join(base_dir, "chroma_db"))
-    chroma_ready = os.path.exists(chroma_dir) and len(os.listdir(chroma_dir)) > 0 if os.path.exists(chroma_dir) else False
+    chroma_ready = (
+        os.path.exists(chroma_dir) and len(os.listdir(chroma_dir)) > 0 if os.path.exists(chroma_dir) else False
+    )
 
     groq_key = os.getenv("GROQ_API_KEY")
     groq_ready = bool(groq_key and groq_key.strip() and groq_key != "your_groq_api_key_here")
@@ -121,6 +122,7 @@ def health_check():
 
 
 @app.get("/specialties")
+@app.get("/api/specialties")
 def list_specialties():
     """Lists supported clinical specialties for doctor referral in MeetDoc."""
     return {
@@ -129,6 +131,7 @@ def list_specialties():
 
 
 @app.post("/reset-session")
+@app.post("/api/reset-session")
 def reset_session(request: Dict[str, str]):
     """Allows client to explicitly terminate or reset an existing session."""
     session_id = request.get("session_id")
@@ -139,6 +142,7 @@ def reset_session(request: Dict[str, str]):
 
 
 @app.post("/ask", response_model=ChatResponse)
+@app.post("/api/ask", response_model=ChatResponse)
 def ask_medical_question(request: ChatRequest):
     """
     Primary endpoint for patient medical queries.
@@ -231,7 +235,7 @@ def ask_medical_question(request: ChatRequest):
         answer_text = raw_result["final_answer"]
         if "Source" in answer_text:
             idx = answer_text.rfind("Source")
-            citation = answer_text[idx + len("Source"):].strip(" :\n\r\t")
+            citation = answer_text[idx + len("Source") :].strip(" :\n\r\t")
 
     # Determine user-facing reply text based on pipeline status
     if is_emergency:

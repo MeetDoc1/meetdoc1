@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 210" fill="none">
+  <rect width="360" height="210" fill="#eef2e8"/>
+  <!-- Organic Sage Backdrop -->
+  <path d="M60 176c-14-42 18-102 82-116 70-15 144 8 162 66 10 34-8 50-20 50H60Z" fill="#dfe7d6"/>
+  <ellipse cx="180" cy="178" rx="122" ry="6.5" fill="#cdd8c1" opacity="0.7"/>
+
+  <!-- Peaceful Serenity Aura Rings -->
+  <circle cx="176" cy="96" r="58" stroke="#c7d6b9" stroke-width="2" stroke-dasharray="6 6"/>
+  <circle cx="176" cy="96" r="44" fill="#e6efe0"/>
+
+  <!-- Serene Head Silhouette -->
+  <path d="M144 174v-22c-16-8-22-24-22-44 0-30 24-52 54-52 32 0 54 22 54 50 0 10-4 18 4 26l6 6c2 2 0 6-4 7l-9 2v13c0 8-6 14-14 14h-69Z" fill="#212c61"/>
+
+  <!-- Mind Care Botanical Leaves Blooming Inside Mind -->
+  <path d="M174 128V82" stroke="#7bc11e" stroke-width="3.5" stroke-linecap="round"/>
+  <path d="M174 98c-16-2-24-12-24-24 14 0 24 8 24 24Z" fill="#5e9d0c"/>
+  <path d="M174 112c18-2 26-12 26-26-15 0-26 9-26 26Z" fill="#7bc11e"/>
+  <circle cx="174" cy="76" r="6" fill="#f9faf7"/>
+
+  <!-- Gentle Supportive Chat Bubble Left -->
+  <g transform="translate(74 62)">
+    <rect x="0" y="0" width="64" height="40" rx="12" fill="#f9faf7" stroke="#212c61" stroke-width="2.8"/>
+    <path d="M46 40l10 8-2-10" fill="#f9faf7" stroke="#212c61" stroke-width="2.4" stroke-linejoin="round"/>
+    <circle cx="21" cy="20" r="3.5" fill="#5e9d0c"/>
+    <circle cx="32" cy="20" r="3.5" fill="#5e9d0c" opacity="0.75"/>
+    <circle cx="43" cy="20" r="3.5" fill="#5e9d0c" opacity="0.5"/>
+  </g>
+
+  <!-- Wellness Heart Seal Right -->
+  <circle cx="264" cy="74" r="20" fill="#5e9d0c" stroke="#eef2e8" stroke-width="3.5"/>
+  <path d="M264 83.5s-9-5.8-9-11.5a5 5 0 0 1 9-3 5 5 0 0 1 9 3c0 5.7-9 11.5-9 11.5Z" fill="#ffffff"/>
+</svg>

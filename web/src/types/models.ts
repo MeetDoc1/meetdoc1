@@ -254,3 +254,25 @@ export interface MedicalRecordItem {
     }>
   }
 }
+
+export type DoctorApplicationStatus = 'PENDING' | 'APPROVED' | 'REJECTED'
+
+export interface DoctorApplicationItem {
+  id: string
+  userId: string
+  fullName: string
+  fullNameBn: string
+  email: string
+  phone: string
+  bmdcRegNumber: string
+  degrees: string
+  specialty: string
+  affiliation: string
+  gender: 'male' | 'female'
+  consultationFee: number
+  status: DoctorApplicationStatus
+  rejectionReason?: string
+  reviewedBy?: string
+  reviewedAt?: string
+  createdAt: string
+}

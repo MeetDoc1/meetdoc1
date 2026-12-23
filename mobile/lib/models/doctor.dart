@@ -126,3 +126,41 @@ class Doctor {
     );
   }
 }
+
+class DoctorApplicationItem {
+  final String id;
+  final String userId;
+  final String fullName;
+  final String fullNameBn;
+  final String email;
+  final String phone;
+  final String bmdcRegNumber;
+  final String degrees;
+  final String specialty;
+  final String affiliation;
+  final String gender;
+  final int consultationFee;
+  final String status; // 'PENDING' | 'APPROVED' | 'REJECTED'
+  final String? rejectionReason;
+  final String? reviewedAt;
+  final String createdAt;
+
+  DoctorApplicationItem({
+    required this.id,
+    required this.userId,
+    required this.fullName,
+    required this.fullNameBn,
+    required this.email,
+    required this.phone,
+    required this.bmdcRegNumber,
+    required this.degrees,
+    required this.specialty,
+    required this.affiliation,
+    required this.gender,
+    required this.consultationFee,
+    required this.status,
+    this.rejectionReason,
+    this.reviewedAt,
+    required this.createdAt,
+  });
+}

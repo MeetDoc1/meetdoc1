@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+
 import '../../models/models.dart';
 import '../../state/app_state.dart';
 import '../../core/theme/app_theme.dart';
@@ -53,9 +54,8 @@ class _BookingPaymentSheetState extends State<BookingPaymentSheet> {
       Navigator.pop(context);
       widget.onSuccess();
       if (res.message != null) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(res.message!)),
-        );
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(res.message!)));
       }
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -121,9 +121,15 @@ class _BookingPaymentSheetState extends State<BookingPaymentSheet> {
                     backgroundColor: AppColors.primary,
                     child: Text(
                       widget.doctor.name.replaceFirst('Dr. ', '').isNotEmpty
-                          ? widget.doctor.name.replaceFirst('Dr. ', '').substring(0, 1).toUpperCase()
+                          ? widget.doctor.name
+                                .replaceFirst('Dr. ', '')
+                                .substring(0, 1)
+                                .toUpperCase()
                           : 'D',
-                      style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -132,19 +138,39 @@ class _BookingPaymentSheetState extends State<BookingPaymentSheet> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          lang == 'bn' ? widget.doctor.nameBn : widget.doctor.name,
-                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                          lang == 'bn'
+                              ? widget.doctor.nameBn
+                              : widget.doctor.name,
+                          style: const TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 15,
+                          ),
                         ),
                         Text(
-                          lang == 'bn' ? widget.doctor.specialtyBn : widget.doctor.specialty,
-                          style: const TextStyle(fontSize: 12, color: AppColors.lightTextMuted),
+                          lang == 'bn'
+                              ? widget.doctor.specialtyBn
+                              : widget.doctor.specialty,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: AppColors.lightTextMuted,
+                          ),
                         ),
                         const SizedBox(height: 4),
                         Row(
                           children: [
-                            const Icon(Icons.event, size: 14, color: AppColors.primary),
+                            const Icon(
+                              Icons.event,
+                              size: 14,
+                              color: AppColors.primary,
+                            ),
                             const SizedBox(width: 4),
-                            Text('${widget.date} • ${widget.time}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                            Text(
+                              '${widget.date} • ${widget.time}',
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
                           ],
                         ),
                       ],
@@ -159,8 +185,12 @@ class _BookingPaymentSheetState extends State<BookingPaymentSheet> {
             TextField(
               controller: _reasonController,
               decoration: InputDecoration(
-                labelText: lang == 'bn' ? 'পরামর্শের কারণ / লক্ষণ' : 'Reason for Visit / Symptoms',
-                hintText: lang == 'bn' ? 'যেমন: জ্বর ও কাশি ৩ দিন ধরে' : 'e.g. Mild fever and sore throat',
+                labelText: lang == 'bn'
+                    ? 'পরামর্শের কারণ / লক্ষণ'
+                    : 'Reason for Visit / Symptoms',
+                hintText: lang == 'bn'
+                    ? 'যেমন: জ্বর ও কাশি ৩ দিন ধরে'
+                    : 'e.g. Mild fever and sore throat',
               ),
             ),
             const SizedBox(height: 16),
@@ -177,16 +207,34 @@ class _BookingPaymentSheetState extends State<BookingPaymentSheet> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text(AppTranslations.get('doctorShare', lang), style: const TextStyle(fontSize: 13)),
-                      Text('৳$doctorShare', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                      Text(
+                        AppTranslations.get('doctorShare', lang),
+                        style: const TextStyle(fontSize: 13),
+                      ),
+                      Text(
+                        '৳$doctorShare',
+                        style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
                     ],
                   ),
                   const SizedBox(height: 6),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text(AppTranslations.get('platformFee', lang), style: const TextStyle(fontSize: 13)),
-                      Text('৳$platformFee', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                      Text(
+                        AppTranslations.get('platformFee', lang),
+                        style: const TextStyle(fontSize: 13),
+                      ),
+                      Text(
+                        '৳$platformFee',
+                        style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
                     ],
                   ),
                   const Divider(height: 16),
@@ -195,11 +243,18 @@ class _BookingPaymentSheetState extends State<BookingPaymentSheet> {
                     children: [
                       Text(
                         AppTranslations.get('totalAmount', lang),
-                        style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+                        style: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.bold,
+                        ),
                       ),
                       Text(
                         '৳$fee',
-                        style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: AppColors.primary),
+                        style: const TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.primary,
+                        ),
                       ),
                     ],
                   ),
@@ -216,11 +271,11 @@ class _BookingPaymentSheetState extends State<BookingPaymentSheet> {
             const SizedBox(height: 8),
             Row(
               children: [
-                _buildMethodCard('bKash', const Color(0xFFD12053)),
+                _buildMethodCard('bKash', 'bKash', const Color(0xFFD12053)),
                 const SizedBox(width: 8),
-                _buildMethodCard('Nagad', const Color(0xFFF7941D)),
+                _buildMethodCard('Nagad', 'Nagad', const Color(0xFFF7941D)),
                 const SizedBox(width: 8),
-                _buildMethodCard('Card', AppColors.accent),
+                _buildMethodCard('Card', 'Visa/Mastercard', AppColors.accent),
               ],
             ),
             const SizedBox(height: 20),
@@ -235,11 +290,17 @@ class _BookingPaymentSheetState extends State<BookingPaymentSheet> {
                     ? const SizedBox(
                         width: 20,
                         height: 20,
-                        child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
                       )
                     : Text(
                         '${AppTranslations.get('confirmAndPay', lang)} (৳$fee)',
-                        style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+                        style: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.bold,
+                        ),
                       ),
               ),
             ),
@@ -249,15 +310,17 @@ class _BookingPaymentSheetState extends State<BookingPaymentSheet> {
     );
   }
 
-  Widget _buildMethodCard(String label, Color brandColor) {
-    final isSelected = _selectedMethod == label;
+  Widget _buildMethodCard(String label, String value, Color brandColor) {
+    final isSelected = _selectedMethod == value;
     return Expanded(
       child: GestureDetector(
-        onTap: () => setState(() => _selectedMethod = label),
+        onTap: () => setState(() => _selectedMethod = value),
         child: Container(
           padding: const EdgeInsets.symmetric(vertical: 10),
           decoration: BoxDecoration(
-            color: isSelected ? brandColor.withValues(alpha: 0.12) : Colors.transparent,
+            color: isSelected
+                ? brandColor.withValues(alpha: 0.12)
+                : Colors.transparent,
             border: Border.all(
               color: isSelected ? brandColor : AppColors.lightBorder,
               width: isSelected ? 2 : 1,

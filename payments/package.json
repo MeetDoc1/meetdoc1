@@ -1,0 +1,15 @@
+{
+  "name": "meetdoc-payments",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "main": "index.mjs",
+  "scripts": {
+    "dev": "node --watch server.mjs",
+    "start": "node server.mjs",
+    "test": "node --test test/bkash.test.mjs"
+  },
+  "dependencies": {
+    "express": "^4.21.2"
+  }
+}

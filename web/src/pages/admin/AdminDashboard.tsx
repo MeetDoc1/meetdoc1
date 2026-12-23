@@ -206,7 +206,7 @@ export const AdminDashboard = () => {
       </div>
 
       {/* Analytics Charts Section */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(420px, 1fr))', gap: '1.5rem', marginBottom: '1.75rem' }}>
+      <div className="dash-two-col-grid-wide">
         {/* Chart 1: Appointments & Revenue Growth (CSS Bar Chart) */}
         <div className="dashboard-card">
           <div className="dashboard-card-header">

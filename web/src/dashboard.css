@@ -295,11 +295,11 @@
   align-items: flex-start;
   justify-content: space-between;
   box-shadow: var(--shadow-sm);
-  transition: transform 0.15s ease, box-shadow 0.15s ease;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
 
 .stat-card:hover {
-  transform: translateY(-2px);
+  border-color: var(--color-border-hover);
   box-shadow: var(--shadow-md);
 }
 
@@ -544,6 +544,64 @@
   color: var(--color-text-muted);
 }
 
+/* Responsive Grid Utilities for Dashboard Pages */
+.dash-two-col-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+  gap: 1.5rem;
+  margin-bottom: 1.75rem;
+}
+
+.dash-two-col-grid-wide {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(420px, 1fr));
+  gap: 1.5rem;
+  margin-bottom: 1.75rem;
+}
+
+.dash-split-sidebar-grid {
+  display: grid;
+  grid-template-columns: 1fr 340px;
+  gap: 1.5rem;
+  align-items: start;
+}
+
+.dash-split-records-grid {
+  display: grid;
+  grid-template-columns: minmax(320px, 420px) 1fr;
+  gap: 1.5rem;
+  align-items: start;
+}
+
+.dash-split-consult-grid {
+  display: grid;
+  grid-template-columns: minmax(360px, 460px) 1fr;
+  gap: 1.5rem;
+  align-items: start;
+}
+
+.dash-doctors-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+  gap: 1.25rem;
+}
+
+.dash-video-grid {
+  padding: 1.5rem;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1rem;
+  min-height: 340px;
+}
+
+.slot-days-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+}
+
 /* Responsive Behavior */
 @media (max-width: 992px) {
   .dashboard-sidebar {
@@ -557,6 +615,82 @@
   }
   .mobile-menu-toggle {
     display: inline-flex;
+  }
+  .dash-split-sidebar-grid,
+  .dash-split-records-grid,
+  .dash-split-consult-grid {
+    grid-template-columns: 1fr;
+    gap: 1rem;
+  }
+}
+
+@media (max-width: 640px) {
+  .dashboard-header {
+    height: 60px;
+    padding: 0 1rem;
+  }
+  .header-left {
+    gap: 8px;
+    min-width: 0;
+  }
+  .header-page-title {
+    font-size: 1rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .header-right {
+    gap: 8px;
+    flex-shrink: 0;
+  }
+  .icon-btn-header {
+    width: 34px;
+    height: 34px;
+  }
+  .dashboard-content {
+    padding: 1rem;
+  }
+  .dashboard-card {
+    padding: 1rem;
+    margin-bottom: 1rem;
+  }
+  .stat-cards-grid {
+    grid-template-columns: repeat(2, 1fr) !important;
+    gap: 0.75rem;
+    margin-bottom: 1rem;
+  }
+  .stat-card {
+    padding: 0.9rem;
+  }
+  .stat-card-value {
+    font-size: 1.35rem;
+  }
+  .stat-card-icon-wrap {
+    width: 36px;
+    height: 36px;
+  }
+  .dash-two-col-grid,
+  .dash-two-col-grid-wide,
+  .dash-doctors-grid,
+  .dash-video-grid {
+    grid-template-columns: 1fr;
+    gap: 1rem;
+  }
+  .dash-video-grid {
+    padding: 1rem;
+    min-height: 260px;
+  }
+  .slot-days-grid {
+    grid-template-columns: repeat(4, 1fr);
+    gap: 6px;
+  }
+  .dashboard-content .input-with-icon {
+    min-width: 0 !important;
+  }
+  .modal-header,
+  .modal-body,
+  .modal-footer {
+    padding: 1rem;
   }
 }
 

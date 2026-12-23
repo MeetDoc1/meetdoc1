@@ -1,13 +1,10 @@
-import {
-  UserIcon,
-  VideoIcon,
-  PrescriptionIcon,
-  ChatIcon,
-  CheckCircleIcon,
-} from './Icons'
+import step1Img from '../assets/step-1.svg'
+import step2Img from '../assets/step-2.svg'
+import step3Img from '../assets/step-3.svg'
+import step4Img from '../assets/step-4.svg'
 import { useLanguage } from '../context/useLanguage'
 
-const STEP_ICONS = [UserIcon, VideoIcon, PrescriptionIcon, ChatIcon]
+const STEP_IMAGES = [step1Img, step2Img, step3Img, step4Img]
 
 export const HowItWorks = () => {
   const { t } = useLanguage()
@@ -18,37 +15,24 @@ export const HowItWorks = () => {
         <div className="section-header text-center">
           <span className="section-eyebrow">{t.howItWorks.eyebrow}</span>
           <h2 className="section-heading">{t.howItWorks.heading}</h2>
-          <p className="section-subheading">
-            {t.howItWorks.subheading}
-          </p>
         </div>
 
         <div className="steps-grid">
           {t.howItWorks.steps.map((step, idx) => {
-            const IconComponent = STEP_ICONS[idx] || UserIcon
+            const imgSrc = STEP_IMAGES[idx] || step1Img
             return (
               <div key={step.stepNumber} className="step-card">
-                <div className="step-card-top">
-                  <span className="step-number">{step.stepNumber}</span>
-                  <div className="step-icon-bubble">
-                    <IconComponent size={24} />
-                  </div>
+                <div className="step-media-frame">
+                  <img
+                    src={imgSrc}
+                    alt={step.title}
+                    className="step-media-img"
+                    loading="lazy"
+                  />
+                  <span className="step-number-badge">{step.stepNumber}</span>
                 </div>
-
-                <div className="step-badge">{step.badgeText}</div>
                 <h3 className="step-title">{step.title}</h3>
                 <p className="step-description">{step.description}</p>
-
-                <ul className="step-highlights">
-                  {step.highlights.map((highlight) => (
-                    <li key={highlight} className="step-highlight-item">
-                      <CheckCircleIcon size={16} className="text-teal" />
-                      <span>{highlight}</span>
-                    </li>
-                  ))}
-                </ul>
-
-                {idx < t.howItWorks.steps.length - 1 && <div className="step-connector-line"></div>}
               </div>
             )
           })}

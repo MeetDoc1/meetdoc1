@@ -1,9 +1,8 @@
 import 'package:flutter/material.dart';
+
 import '../../state/app_state_provider.dart';
-import '../../core/theme/app_theme.dart';
 import '../../core/localization/app_translations.dart';
 import '../../shared/widgets/brand_logo.dart';
-import '../../shared/widgets/demo_clock_dialog.dart';
 import 'screens/patient_home_tab.dart';
 import 'screens/doctor_directory_tab.dart';
 import 'screens/patient_appointments_tab.dart';
@@ -61,20 +60,10 @@ class _PatientShellState extends State<PatientShell> {
 
     return Scaffold(
       appBar: AppBar(
-        title: _currentIndex == 0 ? const BrandLogo(size: 28) : Text(titles[_currentIndex]),
+        title: _currentIndex == 0
+            ? const BrandLogo(size: 28)
+            : Text(titles[_currentIndex]),
         actions: [
-          // Demo Clock simulator trigger
-          IconButton(
-            tooltip: 'Simulate Demo Clock (Join Call test)',
-            icon: const Icon(Icons.timer_outlined, color: AppColors.primary, size: 22),
-            onPressed: () {
-              showDialog(
-                context: context,
-                builder: (_) => DemoClockDialog(state: state),
-              );
-            },
-          ),
-
           // Notification icon with unread badge
           Stack(
             children: [
@@ -101,7 +90,11 @@ class _PatientShellState extends State<PatientShell> {
                     ),
                     child: Text(
                       '${state.unreadNotificationCount}',
-                      style: const TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.bold),
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 9,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
                   ),
                 ),
@@ -118,10 +111,7 @@ class _PatientShellState extends State<PatientShell> {
           ),
         ],
       ),
-      body: IndexedStack(
-        index: _currentIndex,
-        children: tabs,
-      ),
+      body: IndexedStack(index: _currentIndex, children: tabs),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _currentIndex,
         onDestinationSelected: (idx) => setState(() => _currentIndex = idx),
@@ -161,4 +151,3 @@ class _PatientShellState extends State<PatientShell> {
     );
   }
 }
-

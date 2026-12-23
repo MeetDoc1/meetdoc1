@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ChevronDownIcon, SparklesIcon } from './Icons'
+import { ChevronDownIcon } from './Icons'
 import { useLanguage } from '../context/useLanguage'
 
 export const Faq = () => {
@@ -14,24 +14,15 @@ export const Faq = () => {
     <section id="faq" className="faq-section">
       <div className="container faq-container">
         <div className="section-header text-center">
-          <span className="section-eyebrow">
-            <SparklesIcon size={16} />
-            <span>{t.faq.eyebrow}</span>
-          </span>
+          <span className="section-eyebrow">{t.faq.eyebrow}</span>
           <h2 className="section-heading">{t.faq.heading}</h2>
-          <p className="section-subheading">
-            {t.faq.subheading}
-          </p>
         </div>
 
         <div className="faq-accordion">
           {t.faq.items.map((faq, idx) => {
             const isOpen = openIndex === idx
             return (
-              <div
-                key={faq.question}
-                className={`faq-item ${isOpen ? 'open' : ''}`}
-              >
+              <div key={faq.question} className={`faq-item ${isOpen ? 'open' : ''}`}>
                 <button
                   type="button"
                   className="faq-question"

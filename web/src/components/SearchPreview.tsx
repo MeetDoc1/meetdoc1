@@ -1,117 +1,69 @@
-import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { SearchIcon, SparklesIcon, VideoIcon, ClockIcon } from './Icons'
+import { Link } from 'react-router-dom'
+import {
+  StethoscopeIcon,
+  HeartPulseIcon,
+  ShieldCheckIcon,
+  ArrowRightIcon,
+} from './Icons'
 import { useLanguage } from '../context/useLanguage'
+import { useApp } from '../context/AppContext'
 
 export const SearchPreview = () => {
-  const { t } = useLanguage()
-  const navigate = useNavigate()
-  const [searchTerm, setSearchTerm] = useState('')
-  const [selectedSpecialty, setSelectedSpecialty] = useState(t.search.allSpecialties)
+  const { language } = useLanguage()
+  const { isAuthenticated, currentRole } = useApp()
 
-  const handleSearch = (e: React.FormEvent) => {
-    e.preventDefault()
-    const params = new URLSearchParams()
-    if (searchTerm.trim()) {
-      params.set('q', searchTerm.trim())
-    }
-    if (selectedSpecialty && selectedSpecialty !== t.search.allSpecialties && selectedSpecialty !== 'All Specialties') {
-      params.set('specialty', selectedSpecialty)
-    }
-    navigate(`/doctors${params.toString() ? `?${params.toString()}` : ''}`)
-  }
+  const aiRoute =
+    isAuthenticated && currentRole === 'patient' ? '/patient/ai-assistant' : '/register'
 
-  const handleTagClick = (tag: string) => {
-    navigate(`/doctors?specialty=${encodeURIComponent(tag)}`)
-  }
+  const pathways = [
+    {
+      icon: StethoscopeIcon,
+      title: language === 'bn' ? 'বিশেষজ্ঞ ডাক্তার' : 'Verified Specialists',
+      desc:
+        language === 'bn'
+          ? 'ফি ও সময় দেখে বুক করুন'
+          : 'Compare upfront fees & instant slots',
+      to: '/doctors',
+    },
+    {
+      icon: HeartPulseIcon,
+      title: language === 'bn' ? 'CuraAI উপসর্গ যাচাই' : 'CuraAI Triage',
+      desc:
+        language === 'bn'
+          ? 'সঠিক বিশেষজ্ঞ নির্বাচন করুন'
+          : 'Match symptoms to the right doctor',
+      to: aiRoute,
+    },
+    {
+      icon: ShieldCheckIcon,
+      title: language === 'bn' ? 'ডিজিটাল প্রেসক্রিপশন' : 'Digital e-Rx & Vault',
+      desc:
+        language === 'bn'
+          ? 'সুরক্ষিত স্বাস্থ্য রেকর্ড'
+          : 'Encrypted prescriptions & history',
+      to: '/faq',
+    },
+  ]
 
   return (
-    <section id="find-doctors" className="search-section">
+    <section id="find-doctors" className="pathways-section" aria-label="Care Pathways">
       <div className="container">
-        <div className="search-card">
-          <div className="search-header">
-            <div className="search-title-wrap">
-              <span className="section-eyebrow">
-                <SparklesIcon size={16} />
-                <span>{t.search.eyebrow}</span>
-              </span>
-              <h2 className="search-title">{t.search.title}</h2>
-              <p className="search-subtitle">
-                {t.search.subtitle}
-              </p>
-            </div>
-          </div>
-
-          <form onSubmit={handleSearch} className="search-form">
-            <div className="search-input-group">
-              <div className="input-with-icon flex-grow">
-                <SearchIcon size={20} className="input-icon" />
-                <input
-                  type="text"
-                  className="search-input"
-                  placeholder={t.search.placeholder}
-                  value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
-                  aria-label={t.search.placeholder}
-                />
-              </div>
-
-              <div className="input-divider"></div>
-
-              <div className="select-with-icon">
-                <select
-                  className="search-select"
-                  value={selectedSpecialty}
-                  onChange={(e) => setSelectedSpecialty(e.target.value)}
-                  aria-label="Filter by specialty"
-                >
-                  {t.search.specialtiesList.map((specialty) => (
-                    <option key={specialty} value={specialty}>
-                      {specialty}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <button type="submit" className="btn btn-primary btn-search">
-                <SearchIcon size={18} />
-                <span>{t.search.searchBtn}</span>
-              </button>
-            </div>
-          </form>
-
-          {/* Quick Tags */}
-          <div className="search-tags-row">
-            <span className="tags-label">{t.search.popularLabel}</span>
-            <div className="tags-list">
-              {t.search.tags.map((tag) => (
-                <button
-                  key={tag}
-                  type="button"
-                  className="tag-pill"
-                  onClick={() => handleTagClick(tag)}
-                >
-                  {tag}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Quick Assurance Badges */}
-          <div className="search-assurances">
-            <div className="assurance-item">
-              <VideoIcon size={16} />
-              <span>{t.search.assurance1}</span>
-            </div>
-            <div className="assurance-item">
-              <span className="online-pulse"></span>
-              <span>{t.search.assurance2}</span>
-            </div>
-            <div className="assurance-item">
-              <ClockIcon size={16} />
-              <span>{t.search.assurance3}</span>
-            </div>
-          </div>
+        <div className="pathways-grid">
+          {pathways.map((item) => {
+            const Icon = item.icon
+            return (
+              <Link key={item.title} to={item.to} className="pathway-card">
+                <div className="pathway-icon-wrap">
+                  <Icon size={19} />
+                </div>
+                <div className="pathway-body">
+                  <h2 className="pathway-title">{item.title}</h2>
+                  <p className="pathway-desc">{item.desc}</p>
+                </div>
+                <ArrowRightIcon size={16} className="pathway-arrow" />
+              </Link>
+            )
+          })}
         </div>
       </div>
     </section>
