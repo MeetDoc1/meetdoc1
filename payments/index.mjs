@@ -15,12 +15,41 @@ import {
 
 export function createPaymentsApp({ env = process.env, fetchImpl = globalThis.fetch } = {}) {
   const app = express()
-  app.use(express.json())
+  app.use(express.json({ limit: '1mb' }))
+
+  const defaultAllowed = [
+    'http://localhost:5173',
+    'http://127.0.0.1:5173',
+    'http://localhost:4173',
+    'https://meetdoc-live.vercel.app',
+  ]
+  const rawAllowed = (env.ALLOWED_ORIGINS || '').trim()
+  const allowlist = new Set(
+    rawAllowed
+      ? rawAllowed.split(',').map((o) => o.trim().replace(/\/+$/, '')).filter(Boolean)
+      : defaultAllowed
+  )
+  const publicOrigin = (env.PUBLIC_APP_URL || '').trim().replace(/\/+$/, '')
+  if (publicOrigin) allowlist.add(publicOrigin)
 
   app.use((req, res, next) => {
-    res.setHeader('Access-Control-Allow-Origin', '*')
+    const reqOrigin = (req.headers.origin || '').trim().replace(/\/+$/, '')
+    const isAllowed =
+      allowlist.has(reqOrigin) || /^https:\/\/meetdoc[a-z0-9-]*\.vercel\.app$/i.test(reqOrigin)
+
+    res.setHeader('Vary', 'Origin')
+    if (isAllowed && reqOrigin) {
+      res.setHeader('Access-Control-Allow-Origin', reqOrigin)
+    } else if (!reqOrigin) {
+      res.setHeader('Access-Control-Allow-Origin', publicOrigin || 'https://meetdoc-live.vercel.app')
+    }
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization')
+    res.setHeader('X-Content-Type-Options', 'nosniff')
+    res.setHeader('X-Frame-Options', 'DENY')
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin')
+    res.setHeader('Cache-Control', 'no-store')
+
     if (req.method === 'OPTIONS') {
       res.status(204).end()
       return

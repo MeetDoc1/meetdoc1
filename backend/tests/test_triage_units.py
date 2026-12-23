@@ -8,6 +8,7 @@ from disease_specialties import (
 )
 from llm import groq_client
 from medical.medical_detector import MEDICAL_TERMS, is_medical_question
+from retrieval import chroma_search
 from retrieval.confidence import (
     calculate_disease_scores,
     confidence_level,
@@ -79,3 +80,33 @@ def test_groq_client_requires_valid_api_key(monkeypatch):
     monkeypatch.setenv("GROQ_API_KEY", "your_groq_api_key_here")
     with pytest.raises(ValueError, match="GROQ_API_KEY"):
         groq_client.get_client()
+
+
+def test_anthropic_client_routing_and_validation(monkeypatch):
+    monkeypatch.setattr(groq_client, "_anthropic_client", None)
+    monkeypatch.setenv("LLM_PROVIDER", "auto")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "your_anthropic_api_key_here")
+    monkeypatch.setenv("GROQ_API_KEY", "gsk_valid_key")
+    assert groq_client.is_anthropic_configured() is False
+    assert groq_client.resolve_llm_provider() == "groq"
+
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-api03-example")
+    assert groq_client.is_anthropic_configured() is True
+    assert groq_client.resolve_llm_provider() == "anthropic"
+
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "your_anthropic_api_key_here")
+    with pytest.raises(ValueError, match="ANTHROPIC_API_KEY"):
+        groq_client.get_anthropic_client()
+
+    assert groq_client.normalize_anthropic_base_url("https://api.mwapi.dev/v1") == "https://api.mwapi.dev"
+    assert groq_client.normalize_anthropic_base_url("https://api.mwapi.dev/v1/") == "https://api.mwapi.dev"
+    assert groq_client.normalize_anthropic_base_url("https://api.mwapi.dev") == "https://api.mwapi.dev"
+
+
+def test_chroma_search_falls_back_to_pdf_keyword_retrieval(monkeypatch):
+    monkeypatch.setenv("CHROMA_PATH", "./nonexistent_chroma_dir")
+    results = chroma_search.search_chroma("wheezing shortness of breath asthma cough", top_k=5)
+    assert len(results) > 0
+    top_sources = [r["metadata"]["source"].lower() for r in results]
+    assert any("asthma.pdf" in src for src in top_sources)
+    assert all(0.0 <= r["distance"] <= 1.2 for r in results)

@@ -1,0 +1,15 @@
+.env
+.env.*
+.venv/
+venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+chroma_db/
+tests/
+test_*.py
+ingest.py
+query_test.py
+view_embeddings.py
+requirements-dev.txt
+requirements-local.txt

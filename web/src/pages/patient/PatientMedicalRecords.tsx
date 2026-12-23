@@ -10,8 +10,27 @@ import {
 } from '../../components/Icons'
 import { useLanguage } from '../../context/useLanguage'
 import { useApp } from '../../context/AppContext'
+import { interpretMedicalRecordWithAi } from '../../lib/aiClient'
 import type { MedicalRecordItem } from '../../types/models'
 import type { DbMedicalRecordType } from '../../types/database'
+
+function blobToBase64(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onloadend = () => resolve(String(reader.result || ''))
+    reader.onerror = () => reject(new Error('Failed to read file bytes for AI analysis.'))
+    reader.readAsDataURL(blob)
+  })
+}
+
+function inferMimeType(fileName: string, blobType?: string): string {
+  if (blobType && blobType !== 'application/octet-stream') return blobType
+  const lower = fileName.toLowerCase()
+  if (lower.endsWith('.pdf')) return 'application/pdf'
+  if (lower.endsWith('.png')) return 'image/png'
+  if (lower.endsWith('.webp')) return 'image/webp'
+  return 'image/jpeg'
+}
 
 export const PatientMedicalRecords = () => {
   const { language } = useLanguage()
@@ -35,11 +54,18 @@ export const PatientMedicalRecords = () => {
   const [uploadSuccess, setUploadSuccess] = useState(false)
   const [actionError, setActionError] = useState<string | null>(null)
   const [downloadingId, setDownloadingId] = useState<string | null>(null)
+  const [analyzingId, setAnalyzingId] = useState<string | null>(null)
+  const [aiInterpretations, setAiInterpretations] = useState<
+    Record<string, NonNullable<MedicalRecordItem['interpretation']>>
+  >({})
 
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   const selectedRecord: MedicalRecordItem | null =
     medicalRecords.find((r) => r.id === selectedRecordId) || medicalRecords[0] || null
+  const activeInterpretation = selectedRecord
+    ? selectedRecord.interpretation || aiInterpretations[selectedRecord.id] || null
+    : null
 
   const handleUploadSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -97,6 +123,56 @@ export const PatientMedicalRecords = () => {
       setActionError(res.error || 'Failed to delete record.')
     } else if (selectedRecordId === rec.id) {
       setSelectedRecordId(null)
+    }
+  }
+
+  const handleAnalyzeWithAi = async (rec: MedicalRecordItem) => {
+    setActionError(null)
+    setAnalyzingId(rec.id)
+    try {
+      let fileBase64: string | undefined
+      let mimeType: string | undefined
+
+      if (rec.fileUrl) {
+        const signedUrl = await getMedicalRecordDownloadUrl(rec.fileUrl)
+        const fileResp = await fetch(signedUrl)
+        if (!fileResp.ok) {
+          throw new Error(`Unable to fetch document bytes (HTTP ${fileResp.status}).`)
+        }
+        const blob = await fileResp.blob()
+        fileBase64 = await blobToBase64(blob)
+        mimeType = inferMimeType(rec.fileName, blob.type)
+      }
+
+      const result = await interpretMedicalRecordWithAi({
+        title: rec.title,
+        record_type: rec.type,
+        file_name: rec.fileName,
+        file_base64: fileBase64,
+        mime_type: mimeType,
+        text_excerpt: fileBase64
+          ? undefined
+          : `${rec.title} (${rec.type}) on ${rec.date} reviewed by ${rec.doctorName}.`,
+      })
+
+      setAiInterpretations((prev) => ({
+        ...prev,
+        [rec.id]: {
+          summary: result.summary,
+          summaryBn: result.summary_bn,
+          findings: result.findings,
+          findingsBn: result.findings_bn,
+          medicines: [],
+        },
+      }))
+    } catch (err) {
+      setActionError(
+        err instanceof Error
+          ? err.message
+          : 'Unable to analyze record. Ensure backend and ANTHROPIC_API_KEY are configured.'
+      )
+    } finally {
+      setAnalyzingId(null)
     }
   }
 
@@ -313,7 +389,26 @@ export const PatientMedicalRecords = () => {
                     </div>
                   </div>
 
-                  <div style={{ display: 'flex', gap: '8px' }}>
+                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      disabled={analyzingId === selectedRecord.id}
+                      onClick={() => void handleAnalyzeWithAi(selectedRecord)}
+                      style={{ gap: '6px', fontSize: '0.85rem' }}
+                      title="Summarize findings in English and Bangla using Claude AI"
+                    >
+                      <SparklesIcon size={16} />
+                      <span>
+                        {analyzingId === selectedRecord.id
+                          ? language === 'bn'
+                            ? 'বিশ্লেষণ চলছে...'
+                            : 'Analyzing...'
+                          : language === 'bn'
+                          ? 'এআই দিয়ে বিশ্লেষণ'
+                          : 'Analyze with AI'}
+                      </span>
+                    </button>
                     {selectedRecord.fileUrl && (
                       <button
                         type="button"
@@ -386,7 +481,7 @@ export const PatientMedicalRecords = () => {
                 </div>
               </div>
 
-              {selectedRecord.interpretation && (
+              {activeInterpretation && (
                 <div className="dashboard-card">
                   <div className="dashboard-card-header">
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -427,20 +522,20 @@ export const PatientMedicalRecords = () => {
                     </strong>
                     <p style={{ fontSize: '0.85rem', color: 'var(--color-text-body)', margin: '4px 0', lineHeight: 1.5 }}>
                       {interpretationLang === 'bn'
-                        ? selectedRecord.interpretation.summaryBn
-                        : selectedRecord.interpretation.summary}
+                        ? activeInterpretation.summaryBn
+                        : activeInterpretation.summary}
                     </p>
                   </div>
 
-                  {selectedRecord.interpretation.findings.length > 0 && (
+                  {activeInterpretation.findings.length > 0 && (
                     <div style={{ marginBottom: '1.25rem' }}>
                       <strong style={{ fontSize: '0.88rem', color: 'var(--color-text-title)' }}>
                         {interpretationLang === 'bn' ? 'মূল ফলাফল ও পর্যবেক্ষণ:' : 'Key Findings & Advice:'}
                       </strong>
                       <ul style={{ paddingLeft: '1.25rem', margin: '6px 0 0', fontSize: '0.85rem', color: 'var(--color-text-body)' }}>
                         {(interpretationLang === 'bn'
-                          ? selectedRecord.interpretation.findingsBn
-                          : selectedRecord.interpretation.findings
+                          ? activeInterpretation.findingsBn
+                          : activeInterpretation.findings
                         ).map((f, i) => (
                           <li key={i}>{f}</li>
                         ))}
@@ -448,7 +543,7 @@ export const PatientMedicalRecords = () => {
                     </div>
                   )}
 
-                  {selectedRecord.interpretation.medicines.length > 0 && (
+                  {activeInterpretation.medicines.length > 0 && (
                     <div>
                       <strong style={{ fontSize: '0.88rem', color: 'var(--color-text-title)', display: 'block', marginBottom: '8px' }}>
                         {interpretationLang === 'bn'
@@ -466,7 +561,7 @@ export const PatientMedicalRecords = () => {
                             </tr>
                           </thead>
                           <tbody>
-                            {selectedRecord.interpretation.medicines.map((med, idx) => (
+                            {activeInterpretation.medicines.map((med, idx) => (
                               <tr key={idx}>
                                 <td>
                                   <strong>{med.name}</strong>

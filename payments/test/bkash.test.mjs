@@ -9,6 +9,7 @@ import {
   getBkashConfig,
   settleAppointmentInSupabase,
 } from '../bkashClient.mjs'
+import { createPaymentsApp } from '../index.mjs'
 import {
   buildDoctorDecisionEmail,
   sendDoctorDecisionEmail,
@@ -281,4 +282,27 @@ test('sendDoctorDecisionEmail builds and sends APPROVED/INFO_REQUESTED/REJECTED 
   assert.equal(delivered.provider, 'resend')
   assert.equal(sentPayload.url, 'https://api.resend.com/emails')
   assert.deepEqual(sentPayload.body.to, ['nadia@clinic.bd'])
+})
+
+test('payments app applies security headers and restricts cross-origin CORS', async () => {
+  const app = createPaymentsApp({ env: {} })
+  const server = app.listen(0)
+  try {
+    const port = server.address().port
+    const evilRes = await fetch(`http://127.0.0.1:${port}/api/bkash/status`, {
+      headers: { Origin: 'https://evil.example.com' },
+    })
+    assert.equal(evilRes.status, 200)
+    assert.equal(evilRes.headers.get('x-content-type-options'), 'nosniff')
+    assert.equal(evilRes.headers.get('x-frame-options'), 'DENY')
+    assert.equal(evilRes.headers.get('cache-control'), 'no-store')
+    assert.equal(evilRes.headers.get('access-control-allow-origin'), null)
+
+    const goodRes = await fetch(`http://127.0.0.1:${port}/api/bkash/status`, {
+      headers: { Origin: 'https://meetdoc-live.vercel.app' },
+    })
+    assert.equal(goodRes.headers.get('access-control-allow-origin'), 'https://meetdoc-live.vercel.app')
+  } finally {
+    server.close()
+  }
 })

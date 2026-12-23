@@ -15,6 +15,7 @@ import {
 import { StatusBadge } from '../../components/common/StatusBadge'
 import { BkashBirdMark } from '../../components/common/BkashLogo'
 import { BkashPopupCheckoutModal } from '../../components/common/BkashPopupCheckoutModal'
+import { ConsultationVideoRoom } from '../../components/common/ConsultationVideoRoom'
 import { useLanguage } from '../../context/useLanguage'
 import { useApp } from '../../context/AppContext'
 import { openBkashCheckoutWindow } from '../../lib/paymentGateway'
@@ -41,6 +42,7 @@ export const PatientDashboard = () => {
   const [nowMs, setNowMs] = useState<number>(() => Date.now())
   const [payingAptId, setPayingAptId] = useState<string | null>(null)
   const [paymentActionError, setPaymentActionError] = useState<string | null>(null)
+  const [activeCallingApt, setActiveCallingApt] = useState<Appointment | null>(null)
 
   useEffect(() => {
     const id = window.setInterval(() => setNowMs(Date.now()), 1000)
@@ -130,6 +132,14 @@ export const PatientDashboard = () => {
       (a) => a.status === 'UPCOMING' || a.status === 'RESCHEDULED' || a.status === 'IN_PROGRESS'
     )
   const upcomingDue = upcomingApt ? getAppointmentPaymentDue(upcomingApt, transactions, nowMs) : null
+  const isOverviewJoinEligible = (() => {
+    if (!upcomingApt || upcomingApt.paymentStatus === 'PENDING') return false
+    if (upcomingApt.status === 'IN_PROGRESS') return true
+    const aptTime = new Date(`${upcomingApt.date}T${upcomingApt.time}:00+06:00`)
+    if (Number.isNaN(aptTime.getTime())) return false
+    const diffMinutes = (nowMs - aptTime.getTime()) / (1000 * 60)
+    return diffMinutes >= -10 && diffMinutes <= 30
+  })()
   const recentCompleted = patientApts.filter((a) => a.status === 'COMPLETED').slice(0, 3)
   const patientNotifs = notifications.slice(0, 4)
 
@@ -478,6 +488,24 @@ export const PatientDashboard = () => {
                           : `Pay ৳${upcomingDue.totalDue} with bKash`}
                       </span>
                     </button>
+                  ) : isOverviewJoinEligible ? (
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      onClick={() => setActiveCallingApt(upcomingApt)}
+                      style={{ flex: 1, justifyContent: 'center', gap: '6px', fontSize: '0.85rem' }}
+                    >
+                      <VideoIcon size={16} />
+                      <span>
+                        {upcomingApt.status === 'IN_PROGRESS'
+                          ? language === 'bn'
+                            ? 'ডাক্তার লাইভ • কলে যুক্ত হোন'
+                            : 'Doctor Live • Join Video Call'
+                          : language === 'bn'
+                          ? 'ভিডিও কলে যুক্ত হোন'
+                          : 'Join Video Call'}
+                      </span>
+                    </button>
                   ) : (
                     <Link
                       to="/patient/appointments"
@@ -665,6 +693,21 @@ export const PatientDashboard = () => {
           </div>
         )}
       </div>
+
+      {activeCallingApt && (
+        <ConsultationVideoRoom
+          variant="modal"
+          meetingRoomId={activeCallingApt.meetingRoomId}
+          appointmentRef={activeCallingApt.customId || activeCallingApt.id}
+          localUserId={currentPatient.id}
+          localName={currentPatient.name}
+          localRole="patient"
+          remoteDisplayName={activeCallingApt.doctorName}
+          remoteSubtitle={activeCallingApt.doctorSpecialty}
+          showChatDrawer={true}
+          onLeaveCall={() => setActiveCallingApt(null)}
+        />
+      )}
 
       {popupSession && (
         <BkashPopupCheckoutModal

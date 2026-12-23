@@ -1,0 +1,445 @@
+import { useEffect, useRef, useState } from 'react'
+import {
+  VideoIcon,
+  MicIcon,
+  MicOffIcon,
+  CameraOffIcon,
+  PhoneOffIcon,
+  SendIcon,
+  ChatIcon,
+  RefreshCwIcon,
+  ShieldCheckIcon,
+  ExternalLinkIcon,
+  CloseIcon,
+} from '../Icons'
+import {
+  useConsultationCall,
+  type CallParticipantRole,
+} from '../../hooks/useConsultationCall'
+
+type CallController = ReturnType<typeof useConsultationCall>
+
+export interface ConsultationVideoRoomProps {
+  meetingRoomId: string
+  appointmentRef?: string
+  localUserId: string
+  localName: string
+  localRole: CallParticipantRole
+  remoteDisplayName: string
+  remoteSubtitle?: string
+  /** 'embedded' fits inside DoctorConsultation workspace; 'modal' opens full overlay with chat */
+  variant?: 'embedded' | 'modal'
+  /** Optional external controller so parent (e.g. DoctorConsultation) shares live chat/state */
+  callController?: CallController
+  showChatDrawer?: boolean
+  onLeaveCall?: () => void
+  onStartOrResume?: () => void
+}
+
+function getInitials(name: string): string {
+  const cleaned = name.replace(/^Dr\.\s*/i, '').trim()
+  if (!cleaned) return 'MD'
+  const parts = cleaned.split(/\s+/)
+  if (parts.length >= 2) {
+    return `${parts[0][0]}${parts[1][0]}`.toUpperCase()
+  }
+  return cleaned.slice(0, 2).toUpperCase()
+}
+
+function getJitsiRoomUrl(meetingRoomId: string, displayName: string): string {
+  const rawDomain = (import.meta.env.VITE_JITSI_DOMAIN as string | undefined)?.trim()
+  const domain = rawDomain ? rawDomain.replace(/^https?:\/\//i, '').replace(/\/+$/, '') : 'meet.jit.si'
+  const safeRoom = encodeURIComponent(`meetdoc-${meetingRoomId.replace(/[^a-zA-Z0-9_-]/g, '')}`)
+  const safeName = encodeURIComponent(displayName || 'MeetDoc User')
+  return `https://${domain}/${safeRoom}#config.prejoinPageEnabled=false&userInfo.displayName="${safeName}"`
+}
+
+export const ConsultationVideoRoom = ({
+  meetingRoomId,
+  appointmentRef,
+  localUserId,
+  localName,
+  localRole,
+  remoteDisplayName,
+  remoteSubtitle,
+  variant = 'modal',
+  callController,
+  showChatDrawer = true,
+  onLeaveCall,
+  onStartOrResume,
+}: ConsultationVideoRoomProps) => {
+  const internalCall = useConsultationCall({
+    meetingRoomId,
+    localUserId,
+    localName,
+    localRole,
+    autoJoin: !callController,
+  })
+  const call = callController || internalCall
+
+  const [engine, setEngine] = useState<'webrtc' | 'jitsi'>('webrtc')
+  const [isFullscreen, setIsFullscreen] = useState(false)
+  const [chatOpen, setChatOpen] = useState(variant === 'modal' && showChatDrawer)
+  const [chatInput, setChatInput] = useState('')
+
+  const localVideoRef = useRef<HTMLVideoElement | null>(null)
+  const remoteVideoRef = useRef<HTMLVideoElement | null>(null)
+  const chatEndRef = useRef<HTMLDivElement | null>(null)
+
+  useEffect(() => {
+    const el = localVideoRef.current
+    if (!el) return
+    if (el.srcObject !== call.localStream) {
+      el.srcObject = call.localStream
+    }
+  }, [call.localStream, engine, isFullscreen])
+
+  useEffect(() => {
+    const el = remoteVideoRef.current
+    if (!el) return
+    if (el.srcObject !== call.remoteStream) {
+      el.srcObject = call.remoteStream
+    }
+  }, [call.remoteStream, engine, isFullscreen])
+
+  useEffect(() => {
+    chatEndRef.current?.scrollIntoView({ behavior: 'smooth' })
+  }, [call.chatMessages.length])
+
+  const handleSendChat = (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!chatInput.trim()) return
+    call.sendChatMessage(chatInput)
+    setChatInput('')
+  }
+
+  const handleHangUp = async () => {
+    await call.endCall()
+    onLeaveCall?.()
+  }
+
+  const remoteLiveHasVideo = Boolean(
+    call.remoteStream &&
+      call.remoteStream.getVideoTracks().some((t) => t.readyState === 'live') &&
+      !call.remotePeer.camOff
+  )
+  const localHasVideo = Boolean(
+    call.localStream &&
+      call.localStream.getVideoTracks().some((t) => t.readyState === 'live') &&
+      !call.camOff
+  )
+
+  const statusText =
+    call.callState === 'connected'
+      ? `Live • ${call.formattedDuration}`
+      : call.callState === 'connecting'
+      ? 'Connecting Peer...'
+      : call.callState === 'initializing'
+      ? 'Starting Camera & Audio...'
+      : call.callState === 'ended'
+      ? 'Call Ended'
+      : `Waiting for ${localRole === 'doctor' ? 'Patient' : 'Doctor'}...`
+
+  const jitsiUrl = getJitsiRoomUrl(meetingRoomId, localName)
+  const canScreenShare =
+    typeof navigator !== 'undefined' &&
+    Boolean(navigator.mediaDevices && typeof navigator.mediaDevices.getDisplayMedia === 'function')
+
+  const roomContent = (
+    <div
+      className={`rtc-room-shell ${variant === 'modal' || isFullscreen ? 'is-modal-shell' : 'is-embedded-shell'}`}
+    >
+      {/* Top Status Bar */}
+      <div className="rtc-room-topbar">
+        <div className="rtc-room-meta">
+          <span
+            className={`rtc-live-dot ${
+              call.callState === 'connected'
+                ? 'is-live'
+                : call.callState === 'ended'
+                ? 'is-ended'
+                : 'is-waiting'
+            }`}
+          />
+          <div style={{ minWidth: 0 }}>
+            <div className="rtc-room-title">
+              {remoteDisplayName}
+              {appointmentRef ? ` · ${appointmentRef}` : ''}
+            </div>
+            <div className="rtc-room-sub">
+              <span>{statusText}</span>
+              {remoteSubtitle ? <span> · {remoteSubtitle}</span> : null}
+              <span> · Room: {meetingRoomId}</span>
+            </div>
+          </div>
+        </div>
+
+        <div className="rtc-topbar-actions">
+          <span className="rtc-e2ee-pill" title="DTLS-SRTP Encrypted Media">
+            <ShieldCheckIcon size={12} />
+            <span>Encrypted</span>
+          </span>
+
+          <button
+            type="button"
+            className={`rtc-pill-btn ${engine === 'jitsi' ? 'is-active' : ''}`}
+            onClick={() => setEngine((prev) => (prev === 'webrtc' ? 'jitsi' : 'webrtc'))}
+            title="Switch between built-in WebRTC and embedded Jitsi Meet room"
+          >
+            <ExternalLinkIcon size={12} />
+            <span>{engine === 'jitsi' ? 'Use WebRTC' : 'Jitsi Room'}</span>
+          </button>
+
+          {variant === 'embedded' && (
+            <button
+              type="button"
+              className="rtc-pill-btn"
+              onClick={() => setIsFullscreen((prev) => !prev)}
+            >
+              <span>{isFullscreen ? 'Minimize' : 'Expand'}</span>
+            </button>
+          )}
+
+          {variant === 'modal' && showChatDrawer && (
+            <button
+              type="button"
+              className={`rtc-pill-btn ${chatOpen ? 'is-active' : ''}`}
+              onClick={() => setChatOpen((prev) => !prev)}
+            >
+              <ChatIcon size={13} />
+              <span>Chat ({call.chatMessages.length})</span>
+            </button>
+          )}
+
+          {variant === 'modal' && (
+            <button
+              type="button"
+              className="rtc-pill-btn"
+              onClick={() => void handleHangUp()}
+              aria-label="Close consultation room"
+            >
+              <CloseIcon size={15} />
+            </button>
+          )}
+        </div>
+      </div>
+
+      {call.mediaWarning && engine === 'webrtc' && (
+        <div className="rtc-media-warning" role="status">
+          <span>{call.mediaWarning}</span>
+          <button
+            type="button"
+            className="rtc-retry-media-btn"
+            onClick={() => void call.retryMediaDevices()}
+          >
+            <RefreshCwIcon size={12} />
+            <span>Retry Camera & Mic</span>
+          </button>
+        </div>
+      )}
+
+      {/* Main Video + Optional Live Chat Split */}
+      <div className={`rtc-room-body ${chatOpen && variant === 'modal' ? 'has-chat' : ''}`}>
+        <div className="rtc-stage-wrap">
+          {engine === 'jitsi' ? (
+            <iframe
+              src={jitsiUrl}
+              title={`Jitsi Consultation Room ${meetingRoomId}`}
+              allow="camera; microphone; fullscreen; display-capture; autoplay"
+              className="rtc-jitsi-frame"
+            />
+          ) : (
+            <>
+              {/* Remote Participant Stream Stage */}
+              <div className="rtc-remote-stage">
+                <video
+                  ref={remoteVideoRef}
+                  autoPlay
+                  playsInline
+                  className="rtc-remote-video"
+                  style={{ display: remoteLiveHasVideo ? 'block' : 'none' }}
+                />
+
+                {!remoteLiveHasVideo && (
+                  <div className="rtc-remote-placeholder">
+                    <div className="rtc-avatar-circle is-remote">
+                      {getInitials(remoteDisplayName)}
+                    </div>
+                    <strong style={{ fontSize: '1.05rem', color: '#f8fafc' }}>
+                      {remoteDisplayName}
+                    </strong>
+                    <span style={{ fontSize: '0.8rem', color: '#94a3b8' }}>
+                      {call.remotePeer.connected
+                        ? call.remotePeer.camOff
+                          ? 'Camera turned off · Audio connected'
+                          : 'Audio stream connected'
+                        : call.callState === 'ended'
+                        ? 'Consultation call has ended'
+                        : `Waiting for ${localRole === 'doctor' ? 'patient' : 'doctor'} to join this room...`}
+                    </span>
+                    {call.callState === 'ended' && onStartOrResume && (
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        onClick={onStartOrResume}
+                        style={{ marginTop: '8px', minHeight: '38px', fontSize: '0.82rem' }}
+                      >
+                        <VideoIcon size={15} />
+                        <span>Reconnect Call</span>
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {call.remotePeer.connected && (
+                  <div className="rtc-remote-badge">
+                    <span>{remoteDisplayName}</span>
+                    {call.remotePeer.micMuted && (
+                      <span className="rtc-muted-chip">Muted</span>
+                    )}
+                  </div>
+                )}
+
+                {/* Picture-in-Picture Local Self-View */}
+                <div className="rtc-local-pip">
+                  <video
+                    ref={localVideoRef}
+                    autoPlay
+                    muted
+                    playsInline
+                    className={`rtc-local-video ${call.isScreenSharing ? 'is-screen' : ''}`}
+                    style={{ display: localHasVideo ? 'block' : 'none' }}
+                  />
+                  {!localHasVideo && (
+                    <div className="rtc-local-fallback">
+                      <div className="rtc-avatar-circle is-local">
+                        {getInitials(localName)}
+                      </div>
+                    </div>
+                  )}
+                  <span className="rtc-pip-label">
+                    {call.isScreenSharing
+                      ? 'Sharing Screen'
+                      : `You${call.micMuted ? ' (Muted)' : ''}`}
+                  </span>
+                </div>
+              </div>
+            </>
+          )}
+        </div>
+
+        {/* Slide-Over Live Chat inside Modal */}
+        {chatOpen && variant === 'modal' && showChatDrawer && (
+          <aside className="rtc-chat-drawer" aria-label="Consultation Live Chat">
+            <div className="rtc-chat-header">
+              <strong>Live Consultation Chat</strong>
+            </div>
+            <div className="rtc-chat-messages">
+              {call.chatMessages.length === 0 ? (
+                <p className="rtc-chat-empty">
+                  Send a message to {remoteDisplayName}. Messages sync in real time during the session.
+                </p>
+              ) : (
+                call.chatMessages.map((m) => {
+                  const isSelf = m.senderRole === localRole
+                  return (
+                    <div
+                      key={m.id}
+                      className={`rtc-chat-bubble ${isSelf ? 'is-self' : 'is-peer'}`}
+                    >
+                      <div className="rtc-chat-sender">{m.senderName}</div>
+                      <div>{m.text}</div>
+                      <div className="rtc-chat-time">{m.time}</div>
+                    </div>
+                  )
+                })
+              )}
+              <div ref={chatEndRef} />
+            </div>
+            <form onSubmit={handleSendChat} className="rtc-chat-input-row">
+              <input
+                type="text"
+                className="form-input"
+                placeholder="Type message..."
+                value={chatInput}
+                onChange={(e) => setChatInput(e.target.value)}
+                style={{ fontSize: '0.82rem', padding: '7px 10px' }}
+              />
+              <button type="submit" className="btn btn-primary" aria-label="Send message" style={{ padding: '7px 11px' }}>
+                <SendIcon size={14} />
+              </button>
+            </form>
+          </aside>
+        )}
+      </div>
+
+      {/* Bottom Media Controls Dock */}
+      {engine === 'webrtc' && (
+        <div className="rtc-controls-dock">
+          <button
+            type="button"
+            className={`rtc-ctrl-btn ${call.micMuted ? 'is-off' : ''}`}
+            onClick={call.toggleMic}
+            aria-pressed={call.micMuted}
+            title={call.micMuted ? 'Unmute microphone' : 'Mute microphone'}
+            aria-label={call.micMuted ? 'Unmute microphone' : 'Mute microphone'}
+          >
+            {call.micMuted ? <MicOffIcon size={19} /> : <MicIcon size={19} />}
+          </button>
+
+          <button
+            type="button"
+            className={`rtc-ctrl-btn ${call.camOff ? 'is-off' : ''}`}
+            onClick={call.toggleCam}
+            aria-pressed={call.camOff}
+            title={call.camOff ? 'Turn camera on' : 'Turn camera off'}
+            aria-label={call.camOff ? 'Turn camera on' : 'Turn camera off'}
+          >
+            {call.camOff ? <CameraOffIcon size={19} /> : <VideoIcon size={19} />}
+          </button>
+
+          {canScreenShare && (
+            <button
+              type="button"
+              className={`rtc-ctrl-btn ${call.isScreenSharing ? 'is-sharing' : ''}`}
+              onClick={() => void call.toggleScreenShare()}
+              aria-pressed={call.isScreenSharing}
+              title={call.isScreenSharing ? 'Stop sharing screen' : 'Share screen / report'}
+              aria-label={call.isScreenSharing ? 'Stop sharing screen' : 'Share screen'}
+            >
+              <span style={{ fontSize: '0.72rem', fontWeight: 700 }}>
+                {call.isScreenSharing ? 'Stop Share' : 'Share'}
+              </span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            className="rtc-ctrl-btn is-hangup"
+            onClick={() => void handleHangUp()}
+            title="End Consultation Call"
+            aria-label="End Consultation Call"
+          >
+            <PhoneOffIcon size={19} />
+          </button>
+        </div>
+      )}
+    </div>
+  )
+
+  if (variant === 'modal' || isFullscreen) {
+    return (
+      <div
+        className="modal-overlay"
+        role="dialog"
+        aria-modal="true"
+        aria-label={`Video Consultation with ${remoteDisplayName}`}
+        style={{ zIndex: 120, padding: '12px' }}
+      >
+        {roomContent}
+      </div>
+    )
+  }
+
+  return roomContent
+}

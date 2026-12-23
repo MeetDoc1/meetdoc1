@@ -14,6 +14,7 @@ import {
 } from '../components/Icons'
 import { useLanguage } from '../context/useLanguage'
 import { useApp, type AccountPortal } from '../context/AppContext'
+import { validatePasswordStrength } from '../utils/passwordPolicy'
 
 export const RegisterPage = () => {
   const { t, language } = useLanguage()
@@ -102,8 +103,9 @@ export const RegisterPage = () => {
     setErrorStatus(null)
     setSubmittedStatus(null)
 
-    if (password.length < 8) {
-      setErrorStatus('Password must be at least 8 characters long.')
+    const passwordIssue = validatePasswordStrength(password, language)
+    if (passwordIssue) {
+      setErrorStatus(passwordIssue)
       return
     }
 
@@ -416,6 +418,12 @@ export const RegisterPage = () => {
                   </div>
                 </div>
               </div>
+
+              <p style={{ margin: '-4px 0 8px', fontSize: '0.74rem', color: 'var(--color-text-muted)' }}>
+                {language === 'bn'
+                  ? 'কমপক্ষে ৮ অক্ষর: বড় হাতের অক্ষর, ছোট হাতের অক্ষর, সংখ্যা ও একটি বিশেষ চিহ্ন (@, #, !) দিন।'
+                  : 'Minimum 8 characters with uppercase, lowercase, a number, and a special character (e.g. @, #, !).'}
+              </p>
 
               <div className="form-options-row terms-row">
                 <label className="checkbox-label">

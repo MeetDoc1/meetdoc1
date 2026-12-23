@@ -9,7 +9,7 @@
     "backend": {
       "root": "backend",
       "framework": "fastapi",
-      "entrypoint": "main:app"
+      "entrypoint": "main.py"
     },
     "web": {
       "root": "web",

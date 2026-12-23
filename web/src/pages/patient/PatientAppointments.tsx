@@ -6,15 +6,12 @@ import {
   VideoIcon,
   CloseIcon,
   AlertCircleIcon,
-  MicIcon,
-  MicOffIcon,
-  CameraOffIcon,
-  PhoneOffIcon,
 } from '../../components/Icons'
 import { StatusBadge } from '../../components/common/StatusBadge'
 import { SlotPicker7Day } from '../../components/common/SlotPicker7Day'
 import { BkashBirdMark, BkashLogo } from '../../components/common/BkashLogo'
 import { BkashPopupCheckoutModal } from '../../components/common/BkashPopupCheckoutModal'
+import { ConsultationVideoRoom } from '../../components/common/ConsultationVideoRoom'
 import { useLanguage } from '../../context/useLanguage'
 import { useApp } from '../../context/AppContext'
 import { openBkashCheckoutWindow, type BkashPaymentPurpose } from '../../lib/paymentGateway'
@@ -52,10 +49,8 @@ export const PatientAppointments = () => {
   const [cancellationReason, setCancellationReason] = useState('Change of personal schedule')
   const [cancelResult, setCancelResult] = useState<{ success: boolean; refundType?: string } | null>(null)
 
-  // Simulated Active Call state
+  // Active Video Consultation Modal state
   const [activeCallingApt, setActiveCallingApt] = useState<Appointment | null>(null)
-  const [callMicMuted, setCallMicMuted] = useState(false)
-  const [callCamOff, setCallCamOff] = useState(false)
 
   // Demo Clock Simulator: Allows evaluating the 10-minute "Join Call" active window anytime
   const [demoForceActiveCallWindow, setDemoForceActiveCallWindow] = useState(false)
@@ -139,7 +134,7 @@ export const PatientAppointments = () => {
   const filteredAppointments = useMemo(() => {
     return myAppointments.filter((apt) => {
       // Tab filter
-      if (activeTab === 'upcoming' && apt.status !== 'UPCOMING' && apt.status !== 'RESCHEDULED') {
+      if (activeTab === 'upcoming' && apt.status !== 'UPCOMING' && apt.status !== 'RESCHEDULED' && apt.status !== 'IN_PROGRESS') {
         return false
       }
       if (activeTab === 'completed' && apt.status !== 'COMPLETED') {
@@ -164,7 +159,7 @@ export const PatientAppointments = () => {
 
   // Counts
   const upcomingCount = myAppointments.filter(
-    (a) => a.status === 'UPCOMING' || a.status === 'RESCHEDULED'
+    (a) => a.status === 'UPCOMING' || a.status === 'RESCHEDULED' || a.status === 'IN_PROGRESS'
   ).length
   const completedCount = myAppointments.filter((a) => a.status === 'COMPLETED').length
   const cancelledCount = myAppointments.filter(
@@ -172,17 +167,22 @@ export const PatientAppointments = () => {
   ).length
 
   // Check if Join Call is permitted:
-  // Rule: Available at scheduled start time and remains available for 10 minutes.
-  // We also provide the Demo Clock toggle so evaluator can test it instantly!
+  // Rule: Permitted once PAID whenever Doctor has started the room (IN_PROGRESS),
+  // within -10m..+30m of the Asia/Dhaka scheduled start time, or under Demo Clock toggle.
   const isJoinCallActive = (apt: Appointment) => {
-    if (apt.status !== 'UPCOMING' && apt.status !== 'RESCHEDULED') return false
-    if (demoForceActiveCallWindow) return true
+    if (apt.status !== 'UPCOMING' && apt.status !== 'RESCHEDULED' && apt.status !== 'IN_PROGRESS') {
+      return false
+    }
+    if (apt.paymentStatus === 'PENDING' && !demoForceActiveCallWindow) {
+      return false
+    }
+    if (apt.status === 'IN_PROGRESS' || demoForceActiveCallWindow) return true
 
     const now = new Date()
-    const aptTime = new Date(`${apt.date}T${apt.time}:00`)
-    const diffMs = now.getTime() - aptTime.getTime()
-    const diffMinutes = diffMs / (1000 * 60)
-    return diffMinutes >= 0 && diffMinutes <= 10
+    const aptTime = new Date(`${apt.date}T${apt.time}:00+06:00`)
+    if (Number.isNaN(aptTime.getTime())) return false
+    const diffMinutes = (now.getTime() - aptTime.getTime()) / (1000 * 60)
+    return diffMinutes >= -10 && diffMinutes <= 30
   }
 
   // Check if Rescheduling is permitted:
@@ -505,8 +505,8 @@ export const PatientAppointments = () => {
                                 </span>
                               </button>
                             )}
-                          {/* Join Call button: active if start time within 10 min window */}
-                          {(apt.status === 'UPCOMING' || apt.status === 'RESCHEDULED') && (
+                          {/* Join Call button: active when IN_PROGRESS, within Asia/Dhaka window, or Demo override */}
+                          {(apt.status === 'UPCOMING' || apt.status === 'RESCHEDULED' || apt.status === 'IN_PROGRESS') && (
                             <button
                               type="button"
                               className={`btn ${joinActive ? 'btn-primary' : 'btn-secondary'}`}
@@ -516,11 +516,23 @@ export const PatientAppointments = () => {
                               title={
                                 joinActive
                                   ? 'Click to enter HD virtual consultation'
-                                  : 'Call link activates at scheduled start time (10 min window)'
+                                  : apt.paymentStatus === 'PENDING'
+                                  ? 'Complete payment first to unlock video consultation'
+                                  : 'Call link activates 10 minutes before scheduled start time or when doctor enters'
                               }
                             >
                               <VideoIcon size={14} />
-                              <span>{joinActive ? (language === 'bn' ? 'কল যুক্ত হোন' : 'Join Call') : 'Starts at ' + apt.time}</span>
+                              <span>
+                                {joinActive
+                                  ? apt.status === 'IN_PROGRESS'
+                                    ? language === 'bn'
+                                      ? 'ডাক্তার অপেক্ষায় • যুক্ত হোন'
+                                      : 'Doctor Live • Join Call'
+                                    : language === 'bn'
+                                    ? 'কল যুক্ত হোন'
+                                    : 'Join Call'
+                                  : 'Starts at ' + apt.time}
+                              </span>
                             </button>
                           )}
 
@@ -920,217 +932,20 @@ export const PatientAppointments = () => {
         </div>
       )}
 
-      {/* MODAL 4: Simulated Active Video Consultation Room */}
+      {/* MODAL 4: Live WebRTC / Jitsi Video Consultation Room */}
       {activeCallingApt && (
-        <div className="modal-overlay" style={{ zIndex: 120 }}>
-          <div
-            className="modal-dialog modal-dialog-lg"
-            style={{
-              backgroundColor: '#0f172a',
-              color: '#f8fafc',
-              maxWidth: '900px',
-              border: '1px solid #1e293b',
-            }}
-          >
-            {/* Call Header */}
-            <div
-              style={{
-                padding: '12px 18px',
-                borderBottom: '1px solid #1e293b',
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <span
-                  style={{
-                    width: '10px',
-                    height: '10px',
-                    borderRadius: '50%',
-                    backgroundColor: '#10b981',
-                    animation: 'pulse 1.5s infinite',
-                  }}
-                />
-                <span style={{ fontWeight: 700, fontSize: '0.95rem' }}>
-                  HD Teleconsultation — {activeCallingApt.doctorName}
-                </span>
-                <span style={{ fontSize: '0.75rem', color: '#94a3b8' }}>
-                  Room: {activeCallingApt.meetingRoomId} (Simulated WebRTC)
-                </span>
-              </div>
-              <span style={{ fontSize: '0.8rem', color: '#38bdf8', fontWeight: 600 }}>
-                Elapsed: 03:42
-              </span>
-            </div>
-
-            {/* Video Call Grid */}
-            <div className="dash-video-grid">
-              {/* Doctor Video Tile */}
-              <div
-                style={{
-                  backgroundColor: '#1e293b',
-                  borderRadius: '12px',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  position: 'relative',
-                  border: '1px solid #334155',
-                }}
-              >
-                <div
-                  style={{
-                    width: '84px',
-                    height: '84px',
-                    borderRadius: '50%',
-                    background: 'var(--gradient-brand)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    fontSize: '1.8rem',
-                    fontWeight: 700,
-                    marginBottom: '10px',
-                  }}
-                >
-                  {activeCallingApt.doctorName.replace('Dr. ', '').substring(0, 2)}
-                </div>
-                <strong>{activeCallingApt.doctorName}</strong>
-                <span style={{ fontSize: '0.78rem', color: '#94a3b8' }}>
-                  {activeCallingApt.doctorSpecialty}
-                </span>
-                <div
-                  style={{
-                    position: 'absolute',
-                    bottom: '10px',
-                    left: '10px',
-                    fontSize: '0.72rem',
-                    backgroundColor: 'rgba(0,0,0,0.6)',
-                    padding: '2px 8px',
-                    borderRadius: '4px',
-                  }}
-                >
-                  Mic: Active • 1080p HD
-                </div>
-              </div>
-
-              {/* Patient Video Tile */}
-              <div
-                style={{
-                  backgroundColor: callCamOff ? '#090d16' : '#1e293b',
-                  borderRadius: '12px',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  position: 'relative',
-                  border: '1px solid #334155',
-                }}
-              >
-                <div
-                  style={{
-                    width: '84px',
-                    height: '84px',
-                    borderRadius: '50%',
-                    backgroundColor: '#0284c7',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    fontSize: '1.8rem',
-                    fontWeight: 700,
-                    marginBottom: '10px',
-                  }}
-                >
-                  {(currentPatient?.name || 'PT').substring(0, 2).toUpperCase()}
-                </div>
-                <strong>{currentPatient?.name || 'Patient'} (You)</strong>
-                <span style={{ fontSize: '0.78rem', color: '#94a3b8' }}>Patient Stream</span>
-                <div
-                  style={{
-                    position: 'absolute',
-                    bottom: '10px',
-                    left: '10px',
-                    fontSize: '0.72rem',
-                    backgroundColor: 'rgba(0,0,0,0.6)',
-                    padding: '2px 8px',
-                    borderRadius: '4px',
-                  }}
-                >
-                  {callMicMuted ? 'Mic: Muted' : 'Mic: Active'} • {callCamOff ? 'Cam: Disabled' : 'Cam: Active'}
-                </div>
-              </div>
-            </div>
-
-            {/* In-Call Controls Bar */}
-            <div
-              style={{
-                padding: '1rem',
-                borderTop: '1px solid #1e293b',
-                display: 'flex',
-                justifyContent: 'center',
-                gap: '1rem',
-                backgroundColor: '#0b1120',
-              }}
-            >
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={() => setCallMicMuted(!callMicMuted)}
-                style={{
-                  borderRadius: '50%',
-                  width: '46px',
-                  height: '46px',
-                  padding: 0,
-                  justifyContent: 'center',
-                  backgroundColor: callMicMuted ? '#e11d48' : '#334155',
-                  color: '#ffffff',
-                  border: 'none',
-                }}
-                title={callMicMuted ? 'Unmute microphone' : 'Mute microphone'}
-              >
-                {callMicMuted ? <MicOffIcon size={20} /> : <MicIcon size={20} />}
-              </button>
-
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={() => setCallCamOff(!callCamOff)}
-                style={{
-                  borderRadius: '50%',
-                  width: '46px',
-                  height: '46px',
-                  padding: 0,
-                  justifyContent: 'center',
-                  backgroundColor: callCamOff ? '#e11d48' : '#334155',
-                  color: '#ffffff',
-                  border: 'none',
-                }}
-                title={callCamOff ? 'Enable camera' : 'Turn off camera'}
-              >
-                {callCamOff ? <CameraOffIcon size={20} /> : <VideoIcon size={20} />}
-              </button>
-
-              <button
-                type="button"
-                className="btn"
-                onClick={() => setActiveCallingApt(null)}
-                style={{
-                  borderRadius: '50%',
-                  width: '46px',
-                  height: '46px',
-                  padding: 0,
-                  justifyContent: 'center',
-                  backgroundColor: '#e11d48',
-                  color: '#ffffff',
-                  border: 'none',
-                }}
-                title="Leave Consultation"
-              >
-                <PhoneOffIcon size={20} />
-              </button>
-            </div>
-          </div>
-        </div>
+        <ConsultationVideoRoom
+          variant="modal"
+          meetingRoomId={activeCallingApt.meetingRoomId}
+          appointmentRef={activeCallingApt.customId || activeCallingApt.id}
+          localUserId={currentPatient?.id || 'patient-guest'}
+          localName={currentPatient?.name || 'Patient'}
+          localRole="patient"
+          remoteDisplayName={activeCallingApt.doctorName}
+          remoteSubtitle={activeCallingApt.doctorSpecialty}
+          showChatDrawer={true}
+          onLeaveCall={() => setActiveCallingApt(null)}
+        />
       )}
 
       {popupSession && (
