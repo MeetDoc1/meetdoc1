@@ -729,15 +729,13 @@ export const AdminTransactions = () => {
 
             <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
               <div
+                className="responsive-modal-grid"
                 style={{
                   backgroundColor: 'var(--color-bg-card-alt)',
                   border: '1px solid var(--color-border)',
                   padding: '13px 15px',
                   borderRadius: '12px',
                   fontSize: '0.84rem',
-                  display: 'grid',
-                  gridTemplateColumns: '1fr 1fr',
-                  gap: '10px',
                 }}
               >
                 <div>

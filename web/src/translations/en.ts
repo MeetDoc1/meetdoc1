@@ -334,15 +334,15 @@ export const en: TranslationSchema = {
     ],
   },
   cta: {
-    eyebrow: 'Start Feeling Better Today',
-    heading: 'Ready to Speak with a Board-Certified Doctor?',
+    eyebrow: 'Get Started',
+    heading: 'Ready to Speak with a Doctor?',
     description:
-      'Connect in under 15 minutes. No waiting rooms, no stressful traffic, and no surprises. Accessible, compassionate healthcare on your schedule.',
-    btnFind: 'Find a Doctor Now',
-    btnRegister: 'Create Free Patient Account',
-    badge1: 'HIPAA Compliant & Private',
-    badge2: 'Available 24/7/365',
-    badge3: 'Direct Pharmacy Routing',
+      'Connect with a verified specialist in under 15 minutes.',
+    btnFind: 'Find a Doctor',
+    btnRegister: 'Create Account',
+    badge1: 'HIPAA Safe',
+    badge2: '24/7 Care',
+    badge3: 'Instant E-Rx',
   },
   footer: {
     emergencyTag: 'Medical Emergency Notice',
@@ -414,10 +414,10 @@ export const en: TranslationSchema = {
     resetFilters: 'Reset All Filters',
   },
   aboutPage: {
-    eyebrow: 'Our Healthcare Mission',
-    title: 'Bridging Distance in Modern Healthcare',
+    eyebrow: 'Our Mission',
+    title: 'Quality Healthcare Without Distance',
     subtitle:
-      'MeetDoc was founded on a simple principle: every individual deserves immediate access to world-class, board-certified medical guidance—without the friction of travel, waiting rooms, or surprise medical bills.',
+      'Immediate access to verified doctors, without travel or waiting rooms.',
     missionTitle: 'Our Mission',
     missionDesc:
       'To provide equitable, secure, and compassionate digital medical care 24/7/365, connecting patients with verified specialists through modern telehealth technology.',

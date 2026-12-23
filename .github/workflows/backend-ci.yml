@@ -54,10 +54,10 @@ jobs:
         run: python -m compileall -q -x "(\.venv|__pycache__)" .
 
       - name: Run Ruff lint checks
-        run: ruff check main.py tests
+        run: ruff check main.py query.py llm retrieval session tests
 
       - name: Verify Ruff formatting
-        run: ruff format --check main.py tests
+        run: ruff format --check main.py query.py llm retrieval session tests
 
       - name: Validate FastAPI main:app startup and routes
         run: python -c "import main; routes = {r.path for r in main.app.routes}; assert {'/health', '/specialties', '/reset-session', '/ask'}.issubset(routes)"

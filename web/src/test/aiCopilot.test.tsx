@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { LanguageProvider } from '../context/LanguageContext'
 import { useApp } from '../context/AppContext'
 import { DoctorConsultation } from '../pages/doctor/DoctorConsultation'
+import { PatientAiAssistant } from '../pages/patient/PatientAiAssistant'
 import { PatientMedicalRecords } from '../pages/patient/PatientMedicalRecords'
 import * as aiClient from '../lib/aiClient'
 import type { Appointment, MedicalRecordItem } from '../types/models'
@@ -143,5 +144,165 @@ describe('Claude AI Copilot & Medical Record Analyzer UI', () => {
     // Switch to Bangla view
     fireEvent.click(screen.getByRole('button', { name: 'বাংলা' }))
     expect(await screen.findByText('লিপিড প্রোফাইলে এলডিএল সামান্য বেশি।')).toBeInTheDocument()
+  })
+
+  it('PatientAiAssistant renders verified NIH MedlinePlus citation link and specialist reasoning', async () => {
+    Element.prototype.scrollIntoView = vi.fn()
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        session_id: 's-uti-ui',
+        status: 'FINAL',
+        reply: 'A urinary tract infection affects the bladder and urethra.',
+        disease: 'Urinary Tract Infections',
+        recommended_specialty: 'Family Medicine & Primary Care',
+        recommended_specialist: 'Urologist',
+        specialist_reason: 'Urologist is matched to your reported symptoms.',
+        knowledge_source: 'NIH MedlinePlus',
+        confidence: 'HIGH',
+        citation: 'NIH MedlinePlus — Urinary Tract Infections (https://medlineplus.gov/urinarytractinfections.html)',
+        is_emergency: false,
+      }),
+    } as Response)
+
+    mockedUseApp.mockReturnValue({
+      doctors: [],
+    } as unknown as ReturnType<typeof useApp>)
+
+    render(
+      <MemoryRouter>
+        <LanguageProvider>
+          <PatientAiAssistant />
+        </LanguageProvider>
+      </MemoryRouter>
+    )
+
+    const input = screen.getByPlaceholderText(/Describe how you feel/i)
+    fireEvent.change(input, { target: { value: 'I have burning urination' } })
+    fireEvent.submit(input.closest('form')!)
+
+    await waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalled()
+    })
+
+    expect(await screen.findByText(/Urologist is matched to your reported symptoms/i)).toBeInTheDocument()
+    expect(screen.getByText(/Source \(NIH MedlinePlus\):/i)).toBeInTheDocument()
+    const medlineLink = screen.getByRole('link', {
+      name: /https:\/\/medlineplus\.gov\/urinarytractinfections\.html/i,
+    })
+    expect(medlineLink).toHaveAttribute('href', 'https://medlineplus.gov/urinarytractinfections.html')
+    fetchSpy.mockRestore()
+  })
+
+  it('binds Symptom Summary strictly to backend present_symptoms and avoids locking specialist on LOW follow-up', async () => {
+    Element.prototype.scrollIntoView = vi.fn()
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          session_id: 's-aip-1',
+          status: 'FOLLOWUP_REQUIRED',
+          reply: 'Have you noticed any limb weakness or dark urine?',
+          followup_question: 'Have you noticed any limb weakness or dark urine?',
+          recommended_specialty: 'Family Medicine & Primary Care',
+          recommended_specialist: 'Pulmonologist',
+          disease: 'Pneumonia',
+          confidence: 'LOW',
+          is_emergency: false,
+          present_symptoms: ['Severe abdominal pain'],
+          ruled_out_symptoms: ['Fever', 'Typhoid Fever'],
+        }),
+      } as Response)
+
+    mockedUseApp.mockReturnValue({
+      doctors: [],
+    } as unknown as ReturnType<typeof useApp>)
+
+    render(
+      <MemoryRouter>
+        <LanguageProvider>
+          <PatientAiAssistant />
+        </LanguageProvider>
+      </MemoryRouter>
+    )
+
+    const input = screen.getByPlaceholderText(/Describe how you feel/i)
+    fireEvent.change(input, { target: { value: "no fever and not typhoid, I have severe abdominal pain" } })
+    fireEvent.submit(input.closest('form')!)
+
+    expect(await screen.findByText(/Severe abdominal pain/i)).toBeInTheDocument()
+    expect(screen.queryByText(/✓ no fever/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/✓ Pneumonia/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Recommended Specialist/i)).not.toBeInTheDocument()
+    fetchSpy.mockRestore()
+  })
+
+  it('renders clean FALLBACK internal medicine routing without fake condition or confidence pill', async () => {
+    Element.prototype.scrollIntoView = vi.fn()
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        session_id: 's-aip-fallback',
+        status: 'FALLBACK',
+        reply:
+          'Unusual or complex symptom combination — please consult an Internal Medicine specialist or General Physician.',
+        disease: null,
+        confidence: null,
+        recommended_specialty: 'Family Medicine & Primary Care',
+        recommended_specialist: 'Internal Medicine / General Physician',
+        specialist_reason: 'An Internal Medicine physician can evaluate complex multi-system symptoms.',
+        is_emergency: false,
+        present_symptoms: ['Abdominal pain', 'Dark urine', 'Confusion'],
+        ruled_out_symptoms: ['Fever'],
+      }),
+    } as Response)
+
+    mockedUseApp.mockReturnValue({
+      doctors: [
+        {
+          id: 'doc-gp-1',
+          name: 'Dr. Anisur Rahman',
+          nameBn: 'ডা. আনিসুর রহমান',
+          specialty: 'Family Medicine & Primary Care',
+          specialtyBn: 'ফ্যামিলি মেডিসিন',
+          degrees: 'MBBS, FCPS',
+          experienceYears: 10,
+          rating: 4.8,
+          reviewCount: 40,
+          consultationFee: 700,
+          currency: '৳',
+          affiliation: 'Dhaka Medical',
+          affiliationBn: 'ঢাকা মেডিকেল',
+          about: '',
+          aboutBn: '',
+          languages: ['English', 'Bengali'],
+          languagesBn: ['ইংরেজি', 'বাংলা'],
+          isOnline: true,
+          gender: 'Male',
+          status: 'active',
+        },
+      ],
+    } as unknown as ReturnType<typeof useApp>)
+
+    render(
+      <MemoryRouter>
+        <LanguageProvider>
+          <PatientAiAssistant />
+        </LanguageProvider>
+      </MemoryRouter>
+    )
+
+    const input = screen.getByPlaceholderText(/Describe how you feel/i)
+    fireEvent.change(input, { target: { value: 'dark urine and confusion' } })
+    fireEvent.submit(input.closest('form')!)
+
+    expect(
+      await screen.findByText(/Find Internal Medicine \/ General Physician on MeetDoc/i)
+    ).toBeInTheDocument()
+    expect(screen.getByText(/Dr\. Anisur Rahman/i)).toBeInTheDocument()
+    expect(screen.queryByText(/Possible condition:/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Confidence:/i)).not.toBeInTheDocument()
+    fetchSpy.mockRestore()
   })
 })

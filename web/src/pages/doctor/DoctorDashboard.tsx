@@ -1,4 +1,5 @@
-import { Link } from 'react-router-dom'
+import { useState } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
 import {
   CalendarIcon,
   ClockIcon,
@@ -10,10 +11,22 @@ import {
 import { StatusBadge } from '../../components/common/StatusBadge'
 import { useLanguage } from '../../context/useLanguage'
 import { useApp } from '../../context/AppContext'
+import type { Appointment } from '../../types/models'
 
 export const DoctorDashboard = () => {
   const { language } = useLanguage()
-  const { currentDoctor, appointments, transactions, blackoutDates, schedule, dataLoading } = useApp()
+  const navigate = useNavigate()
+  const {
+    currentDoctor,
+    appointments,
+    transactions,
+    blackoutDates,
+    schedule,
+    dataLoading,
+    updateAppointmentStatus,
+  } = useApp()
+  const [startingAptId, setStartingAptId] = useState<string | null>(null)
+  const [consultError, setConsultError] = useState<string | null>(null)
 
   if (dataLoading && !currentDoctor) {
     return (
@@ -51,8 +64,41 @@ export const DoctorDashboard = () => {
   const doctorName = language === 'bn' ? currentDoctor.nameBn : currentDoctor.name
   const doctorSpecialty = language === 'bn' ? currentDoctor.specialtyBn : currentDoctor.specialty
 
+  const handleConsultNow = async (apt: Appointment) => {
+    setConsultError(null)
+    setStartingAptId(apt.id)
+    try {
+      if (apt.status === 'UPCOMING' || apt.status === 'RESCHEDULED') {
+        const res = await updateAppointmentStatus(apt.id, 'IN_PROGRESS')
+        if (!res.success) {
+          setConsultError(res.error || 'Unable to start consultation immediately.')
+          return
+        }
+      }
+      navigate(`/doctor/consultations?appointmentId=${apt.id}&autostart=1`)
+    } finally {
+      setStartingAptId(null)
+    }
+  }
+
   return (
     <div>
+      {consultError && (
+        <div
+          role="alert"
+          style={{
+            padding: '10px 14px',
+            marginBottom: '1rem',
+            borderRadius: '10px',
+            backgroundColor: '#fee2e2',
+            border: '1px solid #fca5a5',
+            color: '#991b1b',
+            fontSize: '0.85rem',
+          }}
+        >
+          {consultError}
+        </div>
+      )}
       {/* Welcome Banner */}
       <div
         className="dashboard-card"
@@ -84,19 +130,34 @@ export const DoctorDashboard = () => {
         </div>
 
         {/* Quick Schedule Status */}
-        <div style={{ display: 'flex', gap: '10px' }}>
-          <Link to="/doctor/schedule" className="btn btn-secondary" style={{ gap: '6px' }}>
-            <CalendarIcon size={16} />
-            <span>{language === 'bn' ? 'শিডিউল নিয়ন্ত্রণ' : 'Manage Availability'}</span>
+        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+          <Link to="/doctor/schedule" className="btn btn-secondary btn-sm">
+            <CalendarIcon size={15} />
+            <span>{language === 'bn' ? 'শিডিউল' : 'Availability'}</span>
           </Link>
-          <Link
-            to={nextApt ? `/doctor/consultations?appointmentId=${nextApt.id}` : '/doctor/consultations'}
-            className="btn btn-primary"
-            style={{ gap: '6px' }}
-          >
-            <VideoIcon size={16} />
-            <span>{language === 'bn' ? 'কনসালটেশন রুম' : 'Enter Consultation Room'}</span>
-          </Link>
+          {nextApt ? (
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              disabled={startingAptId === nextApt.id}
+              onClick={() => void handleConsultNow(nextApt)}
+              title="Start consultation immediately (emergency / testing override)"
+            >
+              <VideoIcon size={15} />
+              <span>
+                {startingAptId === nextApt.id
+                  ? 'Starting...'
+                  : language === 'bn'
+                  ? 'এখনই কনসাল্ট'
+                  : 'Consult Now'}
+              </span>
+            </button>
+          ) : (
+            <Link to="/doctor/consultations" className="btn btn-primary btn-sm">
+              <VideoIcon size={15} />
+              <span>{language === 'bn' ? 'কনসালটেশন রুম' : 'Consultation Room'}</span>
+            </Link>
+          )}
         </div>
       </div>
 
@@ -214,19 +275,29 @@ export const DoctorDashboard = () => {
                 <strong>Chief Complaint:</strong> {nextApt.reasonForVisit}
               </p>
 
-              <div style={{ display: 'flex', gap: '8px' }}>
-                <Link
-                  to="/doctor/consultations"
-                  className="btn btn-primary"
-                  style={{ flex: 1, justifyContent: 'center', gap: '6px' }}
+              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  disabled={startingAptId === nextApt.id}
+                  onClick={() => void handleConsultNow(nextApt)}
+                  style={{ flex: 1, justifyContent: 'center' }}
+                  title="Start video consultation immediately without waiting for scheduled time"
                 >
-                  <VideoIcon size={16} />
-                  <span>{language === 'bn' ? 'সরাসরি কলে প্রবেশ করুন' : 'Enter Consultation'}</span>
-                </Link>
-                <Link
-                  to="/doctor/appointments"
-                  className="btn btn-secondary"
-                >
+                  <VideoIcon size={15} />
+                  <span>
+                    {startingAptId === nextApt.id
+                      ? 'Starting...'
+                      : nextApt.status === 'IN_PROGRESS'
+                      ? language === 'bn'
+                        ? 'সরাসরি কলে ফিরুন'
+                        : 'Resume Live Call'
+                      : language === 'bn'
+                      ? 'এখনই কনসাল্ট করুন'
+                      : 'Consult Now'}
+                  </span>
+                </button>
+                <Link to="/doctor/appointments" className="btn btn-secondary btn-sm">
                   {language === 'bn' ? 'বিলম্ব করুন' : 'Push Schedule'}
                 </Link>
               </div>
@@ -337,13 +408,23 @@ export const DoctorDashboard = () => {
                     <td><strong style={{ color: 'var(--color-secondary)' }}>৳{apt.doctorShare}</strong></td>
                     <td><StatusBadge status={apt.status} /></td>
                     <td>
-                      <Link
-                        to="/doctor/consultations"
-                        className="btn btn-secondary"
-                        style={{ padding: '4px 10px', fontSize: '0.78rem' }}
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        disabled={startingAptId === apt.id}
+                        onClick={() => void handleConsultNow(apt)}
+                        title="Start consultation immediately regardless of slot time"
                       >
-                        Start Visit
-                      </Link>
+                        {startingAptId === apt.id
+                          ? 'Starting...'
+                          : apt.status === 'IN_PROGRESS'
+                          ? language === 'bn'
+                            ? 'রুম চালু'
+                            : 'Resume'
+                          : language === 'bn'
+                          ? 'এখনই কনসাল্ট'
+                          : 'Consult Now'}
+                      </button>
                     </td>
                   </tr>
                 ))}

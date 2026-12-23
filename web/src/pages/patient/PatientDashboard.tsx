@@ -10,7 +10,6 @@ import {
   ShieldCheckIcon,
   ArrowRightIcon,
   BellIcon,
-  InfoIcon,
 } from '../../components/Icons'
 import { StatusBadge } from '../../components/common/StatusBadge'
 import { BkashBirdMark } from '../../components/common/BkashLogo'
@@ -161,22 +160,17 @@ export const PatientDashboard = () => {
         }}
       >
         <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '2px' }}>
             <span className="role-badge-pill role-badge-patient">
               {language === 'bn' ? 'রোগী পোর্টাল' : 'Patient Portal'}
             </span>
-            <span style={{ fontSize: '0.8rem', color: 'var(--color-text-muted)' }}>
-              ID: {currentPatient.customId || currentPatient.id}
+            <span style={{ fontSize: '0.78rem', color: 'var(--color-text-muted)' }}>
+              {currentPatient.customId || currentPatient.id}
             </span>
           </div>
-          <h2 style={{ fontSize: '1.6rem', fontWeight: 800, color: 'var(--color-text-title)', margin: '4px 0' }}>
-            {t.dashboard.welcomeBack}, {patientName}!
+          <h2 style={{ fontSize: '1.45rem', fontWeight: 800, color: 'var(--color-text-title)', margin: '2px 0 0' }}>
+            {t.dashboard.welcomeBack}, {patientName}
           </h2>
-          <p style={{ color: 'var(--color-text-body)', margin: '4px 0 0', fontSize: '0.92rem' }}>
-            {language === 'bn'
-              ? 'আপনার ভার্চুয়াল স্বাস্থ্যসেবা কেন্দ্র। বিশেষজ্ঞ চিকিৎসকের পরামর্শ নিন এবং প্রেসক্রিপশন সংরক্ষণ করুন।'
-              : 'Your personalized telehealth hub. Consult verified specialists, track appointments, and access digital prescriptions.'}
-          </p>
         </div>
 
         {/* Health Profile Pill Tags */}
@@ -186,7 +180,7 @@ export const PatientDashboard = () => {
             gap: '12px',
             flexWrap: 'wrap',
             background: 'var(--color-bg-card)',
-            padding: '12px 16px',
+            padding: '10px 14px',
             borderRadius: '12px',
             border: '1px solid var(--color-border)',
           }}
@@ -222,9 +216,9 @@ export const PatientDashboard = () => {
       <div
         style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
-          gap: '1rem',
-          marginBottom: '1.75rem',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))',
+          gap: '0.85rem',
+          marginBottom: '1.25rem',
         }}
       >
         <Link
@@ -233,14 +227,13 @@ export const PatientDashboard = () => {
           style={{ textDecoration: 'none', cursor: 'pointer' }}
         >
           <div>
-            <div className="stat-card-label">{language === 'bn' ? 'চিকিৎসক অনুসন্ধান' : 'Find Specialists'}</div>
-            <div style={{ fontSize: '1.15rem', fontWeight: 700, color: 'var(--color-text-title)' }}>
+            <div className="stat-card-label">{language === 'bn' ? 'চিকিৎসক' : 'Specialists'}</div>
+            <div style={{ fontSize: '1.05rem', fontWeight: 700, color: 'var(--color-text-title)' }}>
               {language === 'bn' ? 'ডাক্তার খুঁজুন' : 'Book a Doctor'}
             </div>
-            <div className="stat-card-sub">{language === 'bn' ? '১,২০০+ প্রত্যয়িত চিকিৎসক' : 'Browse 30+ medical specialties'}</div>
           </div>
           <div className="stat-card-icon-wrap icon-blue">
-            <SearchIcon size={22} />
+            <SearchIcon size={20} />
           </div>
         </Link>
 
@@ -250,14 +243,13 @@ export const PatientDashboard = () => {
           style={{ textDecoration: 'none', cursor: 'pointer' }}
         >
           <div>
-            <div className="stat-card-label">{language === 'bn' ? 'এআই ট্রিয়াজ' : 'Symptom Triage'}</div>
-            <div style={{ fontSize: '1.15rem', fontWeight: 700, color: 'var(--color-text-title)' }}>
+            <div className="stat-card-label">{language === 'bn' ? 'এআই ট্রিয়াজ' : 'AI Triage'}</div>
+            <div style={{ fontSize: '1.05rem', fontWeight: 700, color: 'var(--color-text-title)' }}>
               CuraAI Assistant
             </div>
-            <div className="stat-card-sub">{language === 'bn' ? 'তাৎক্ষণিক লক্ষণ পর্যালোচনা' : 'Evaluate symptoms in 60s'}</div>
           </div>
           <div className="stat-card-icon-wrap icon-teal">
-            <BotIcon size={22} />
+            <BotIcon size={20} />
           </div>
         </Link>
 
@@ -268,13 +260,12 @@ export const PatientDashboard = () => {
         >
           <div>
             <div className="stat-card-label">{language === 'bn' ? 'অ্যাপয়েন্টমেন্ট' : 'My Schedule'}</div>
-            <div style={{ fontSize: '1.15rem', fontWeight: 700, color: 'var(--color-text-title)' }}>
-              {patientApts.length} {language === 'bn' ? 'টি সেশন' : 'Total Visits'}
+            <div style={{ fontSize: '1.05rem', fontWeight: 700, color: 'var(--color-text-title)' }}>
+              {patientApts.length} {language === 'bn' ? 'টি সেশন' : 'Visits'}
             </div>
-            <div className="stat-card-sub">{language === 'bn' ? 'রিস্কেডিউল ও বাতিল নিয়ন্ত্রণ' : 'Manage & join video calls'}</div>
           </div>
           <div className="stat-card-icon-wrap icon-green">
-            <CalendarIcon size={22} />
+            <CalendarIcon size={20} />
           </div>
         </Link>
 
@@ -285,13 +276,12 @@ export const PatientDashboard = () => {
         >
           <div>
             <div className="stat-card-label">{language === 'bn' ? 'স্বাস্থ্য রেকর্ড' : 'Health Vault'}</div>
-            <div style={{ fontSize: '1.15rem', fontWeight: 700, color: 'var(--color-text-title)' }}>
+            <div style={{ fontSize: '1.05rem', fontWeight: 700, color: 'var(--color-text-title)' }}>
               {medicalRecords.length} {language === 'bn' ? 'টি নথি' : 'Records'}
             </div>
-            <div className="stat-card-sub">{language === 'bn' ? 'ডিজিটাল প্রেসক্রিপশন ও রিপোর্ট' : 'E-Prescriptions & lab reports'}</div>
           </div>
           <div className="stat-card-icon-wrap icon-amber">
-            <FileTextIcon size={22} />
+            <FileTextIcon size={20} />
           </div>
         </Link>
       </div>
@@ -356,7 +346,7 @@ export const PatientDashboard = () => {
                   border: '1px solid var(--color-border)',
                 }}
               >
-                <div style={{ minWidth: '200px' }}>
+                <div style={{ minWidth: 0, flex: '1 1 200px' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                     <strong style={{ fontSize: '0.94rem', color: 'var(--color-text-title)' }}>
                       {language === 'bn' ? apt.doctorNameBn : apt.doctorName}
@@ -380,19 +370,18 @@ export const PatientDashboard = () => {
                   <div style={{ fontSize: '0.8rem', color: 'var(--color-text-muted)', marginTop: '3px' }}>
                     {apt.date} at {apt.time} •{' '}
                     {due.purpose === 'RESCHEDULING_FEE'
-                      ? `৳${due.totalDue} Rescheduling Charge Due`
-                      : `৳${due.totalDue} Consultation Payment Due`}
+                      ? `৳${due.totalDue} Rescheduling`
+                      : `৳${due.totalDue} Consultation`}
                   </div>
                 </div>
 
                 <button
                   type="button"
-                  className="btn btn-bkash"
+                  className="btn btn-bkash btn-sm"
                   disabled={payingAptId === apt.id}
                   onClick={() => void handlePayWithBkash(apt)}
-                  style={{ padding: '7px 14px', fontSize: '0.8rem', gap: '6px' }}
                 >
-                  <BkashBirdMark size={15} tone="white" />
+                  <BkashBirdMark size={14} tone="white" />
                   <span>
                     {payingAptId === apt.id
                       ? 'Opening bKash...'
@@ -461,27 +450,29 @@ export const PatientDashboard = () => {
                     fontSize: '0.88rem',
                   }}
                 >
-                  <CalendarIcon size={18} className="text-teal" />
+                  <CalendarIcon size={17} className="text-teal" />
                   <span>
-                    <strong>{upcomingApt.date}</strong> at <strong>{upcomingApt.time}</strong> ({upcomingApt.durationMinutes} min duration)
+                    <strong>{upcomingApt.date}</strong> · <strong>{upcomingApt.time}</strong> ({upcomingApt.durationMinutes}m)
                   </span>
                 </div>
 
-                <p style={{ fontSize: '0.82rem', color: 'var(--color-text-body)', margin: '6px 0 14px' }}>
-                  <strong>{language === 'bn' ? 'পরামর্শের বিষয়:' : 'Reason for visit:'}</strong> {upcomingApt.reasonForVisit}
-                </p>
+                {upcomingApt.reasonForVisit && (
+                  <p style={{ fontSize: '0.82rem', color: 'var(--color-text-body)', margin: '6px 0 12px' }}>
+                    {upcomingApt.reasonForVisit}
+                  </p>
+                )}
 
                 {/* Call & Payment actions */}
                 <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                   {upcomingDue && upcomingDue.totalDue > 0 ? (
                     <button
                       type="button"
-                      className="btn btn-bkash"
+                      className="btn btn-bkash btn-sm"
                       disabled={payingAptId === upcomingApt.id}
                       onClick={() => void handlePayWithBkash(upcomingApt)}
-                      style={{ flex: 1, justifyContent: 'center', gap: '6px', fontSize: '0.85rem' }}
+                      style={{ flex: 1, justifyContent: 'center' }}
                     >
-                      <BkashBirdMark size={15} tone="white" />
+                      <BkashBirdMark size={14} tone="white" />
                       <span>
                         {payingAptId === upcomingApt.id
                           ? 'Opening bKash...'
@@ -491,11 +482,11 @@ export const PatientDashboard = () => {
                   ) : isOverviewJoinEligible ? (
                     <button
                       type="button"
-                      className="btn btn-primary"
+                      className="btn btn-primary btn-sm"
                       onClick={() => setActiveCallingApt(upcomingApt)}
-                      style={{ flex: 1, justifyContent: 'center', gap: '6px', fontSize: '0.85rem' }}
+                      style={{ flex: 1, justifyContent: 'center' }}
                     >
-                      <VideoIcon size={16} />
+                      <VideoIcon size={15} />
                       <span>
                         {upcomingApt.status === 'IN_PROGRESS'
                           ? language === 'bn'
@@ -518,51 +509,24 @@ export const PatientDashboard = () => {
                   )}
                   <Link
                     to="/patient/appointments"
-                    className="btn btn-secondary"
-                    style={{ fontSize: '0.85rem' }}
+                    className="btn btn-secondary btn-sm"
                   >
                     {language === 'bn' ? 'ব্যবস্থাপনা' : 'Manage'}
                   </Link>
                 </div>
               </div>
             ) : (
-              <div className="empty-state-box" style={{ padding: '2rem 1rem' }}>
-                <ClockIcon size={36} className="empty-state-icon" />
-                <p style={{ fontWeight: 600, color: 'var(--color-text-title)' }}>
-                  {language === 'bn' ? 'কোনো আসন্ন অ্যাপয়েন্টমেন্ট নেই' : 'No upcoming appointments scheduled'}
+              <div className="empty-state-box" style={{ padding: '1.5rem 1rem' }}>
+                <ClockIcon size={32} className="empty-state-icon" />
+                <p style={{ fontWeight: 600, color: 'var(--color-text-title)', marginBottom: '0.85rem' }}>
+                  {language === 'bn' ? 'কোনো আসন্ন অ্যাপয়েন্টমেন্ট নেই' : 'No upcoming appointments'}
                 </p>
-                <p style={{ fontSize: '0.85rem', marginBottom: '1rem' }}>
-                  {language === 'bn' ? 'বিশেষজ্ঞ চিকিৎসকের পরামর্শ নিতে এখনই স্লট বুক করুন।' : 'Need medical guidance? Book a slot with top verified clinicians.'}
-                </p>
-                <Link to="/patient/find-doctors" className="btn btn-primary">
-                  <span>{language === 'bn' ? 'ডাক্তার ডিরেক্টরি দেখুন' : 'Browse Specialist Directory'}</span>
-                  <ArrowRightIcon size={16} />
+                <Link to="/patient/find-doctors" className="btn btn-primary btn-sm">
+                  <span>{language === 'bn' ? 'ডাক্তার খুঁজুন' : 'Find a Doctor'}</span>
+                  <ArrowRightIcon size={15} />
                 </Link>
               </div>
             )}
-          </div>
-
-          {/* Booking guidance banner */}
-          <div
-            style={{
-              marginTop: '1.25rem',
-              padding: '10px 14px',
-              backgroundColor: 'var(--color-sky-light)',
-              borderRadius: '8px',
-              border: '1px solid var(--color-primary-border)',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '10px',
-              fontSize: '0.82rem',
-              color: 'var(--color-text-body)',
-            }}
-          >
-            <InfoIcon size={18} className="text-teal" />
-            <span>
-              {language === 'bn'
-                ? 'ভিডিও কল শিডিউল শুরুর সময়ে সক্রিয় হয় এবং পরবর্তী ১০ মিনিট পর্যন্ত সংযোগের সুযোগ থাকে।'
-                : 'Video link activates at scheduled start time and remains joinable for 10 minutes.'}
-            </span>
           </div>
         </div>
 

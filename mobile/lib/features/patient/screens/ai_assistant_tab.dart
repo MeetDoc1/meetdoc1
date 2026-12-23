@@ -18,6 +18,8 @@ class ChatMessageItem {
   final String? confidence;
   final String? citation;
   final String? status;
+  final String? specialistReason;
+  final String? knowledgeSource;
 
   ChatMessageItem({
     required this.id,
@@ -33,17 +35,21 @@ class ChatMessageItem {
     this.confidence,
     this.citation,
     this.status,
+    this.specialistReason,
+    this.knowledgeSource,
   });
 }
 
 class AiAssistantTab extends StatefulWidget {
   final AppState state;
   final void Function(int index, [String? specialty]) onTabChange;
+  final AiService? aiService;
 
   const AiAssistantTab({
     super.key,
     required this.state,
     required this.onTabChange,
+    this.aiService,
   });
 
   @override
@@ -53,7 +59,7 @@ class AiAssistantTab extends StatefulWidget {
 class _AiAssistantTabState extends State<AiAssistantTab> {
   final _inputController = TextEditingController();
   final _scrollController = ScrollController();
-  final _aiService = AiService();
+  late final AiService _aiService;
 
   late String _sessionId;
   final List<ChatMessageItem> _messages = [];
@@ -89,6 +95,7 @@ class _AiAssistantTabState extends State<AiAssistantTab> {
   @override
   void initState() {
     super.initState();
+    _aiService = widget.aiService ?? AiService();
     _sessionId = 'mobile-${DateTime.now().millisecondsSinceEpoch}';
     final lang = widget.state.language;
     _messages.add(
@@ -174,7 +181,19 @@ class _AiAssistantTabState extends State<AiAssistantTab> {
       'emergency care physician': ['urgent care & infections'],
       'emergency care surgeon': ['urgent care & infections'],
       'general physician': ['family medicine & primary care', 'family medicine'],
+      'internal medicine specialist': ['family medicine & primary care', 'family medicine'],
+      'internal medicine / general physician': ['family medicine & primary care', 'family medicine'],
       'primary care physician': ['family medicine & primary care', 'family medicine'],
+      'gastroenterologist': ['gastroenterology', 'family medicine & primary care', 'family medicine'],
+      'pulmonologist': ['pulmonology', 'family medicine & primary care', 'family medicine'],
+      'ophthalmologist': ['ophthalmology', 'family medicine & primary care', 'family medicine'],
+      'ent specialist': ['ent', 'family medicine & primary care', 'family medicine'],
+      'urologist': ['urology', 'family medicine & primary care', 'family medicine'],
+      'endocrinologist': ['endocrinology', 'family medicine & primary care', 'family medicine'],
+      'rheumatologist': ['rheumatology', 'family medicine & primary care', 'family medicine'],
+      'orthopedic specialist': ['orthopedics', 'family medicine & primary care', 'family medicine'],
+      'hematologist': ['hematology', 'family medicine & primary care', 'family medicine'],
+      'dentist': ['dental', 'family medicine & primary care', 'family medicine'],
     };
 
     final mapped = specialistMappings[sLower] ?? [];
@@ -221,11 +240,22 @@ class _AiAssistantTabState extends State<AiAssistantTab> {
 
       setState(() {
         _isTyping = false;
-        _recommendedSpecialty = response.recommendedSpecialty;
-        _recommendedSpecialist = response.recommendedSpecialist;
+        final isLowConfFollowup = response.status == 'FOLLOWUP_REQUIRED' &&
+            (response.confidence == null || response.confidence == 'LOW' || response.recommendedSpecialist == null) &&
+            !response.isEmergency;
 
-        if (response.disease != null && !_extractedSymptoms.contains(response.disease!)) {
-          _extractedSymptoms.add(response.disease!);
+        // Bind Symptom Summary chips exclusively to backend present_symptoms
+        _extractedSymptoms
+          ..clear()
+          ..addAll(response.presentSymptoms);
+
+        // Never prematurely lock a specialist card during LOW-confidence follow-ups
+        if (isLowConfFollowup) {
+          _recommendedSpecialty = null;
+          _recommendedSpecialist = null;
+        } else {
+          _recommendedSpecialty = response.recommendedSpecialty;
+          _recommendedSpecialist = response.recommendedSpecialist;
         }
 
         if (response.isEmergency) {
@@ -234,27 +264,32 @@ class _AiAssistantTabState extends State<AiAssistantTab> {
               : 'CRITICAL WARNING: The reported symptoms may indicate an emergency. Please call 999 or visit the nearest emergency department immediately.';
         }
 
+        final resolvedSpecialist = isLowConfFollowup ? null : response.recommendedSpecialist;
+        final resolvedSpecialty = isLowConfFollowup ? null : response.recommendedSpecialty;
+        final resolvedDisease = isLowConfFollowup ? null : response.disease;
+        final resolvedReason = isLowConfFollowup ? null : response.specialistReason;
+
         String finalText = response.reply.isNotEmpty ? response.reply : 'Clinical review complete.';
         List<Doctor> matching = [];
         List<Doctor> alternatives = [];
 
-        if (response.status == 'FINAL' && !response.isEmergency) {
+        if ((response.status == 'FINAL' || response.status == 'FALLBACK') && !response.isEmergency) {
           final docResult = _findMatchingDoctors(
             widget.state.doctors,
-            response.recommendedSpecialist,
-            response.recommendedSpecialty,
+            resolvedSpecialist,
+            resolvedSpecialty,
           );
           matching = docResult['matching'] ?? [];
           alternatives = docResult['alternatives'] ?? [];
 
           final buffer = StringBuffer();
-          if (response.disease != null && response.disease!.isNotEmpty) {
-            buffer.writeln('**Possible condition: ${response.disease!}**\n');
+          if (resolvedDisease != null && resolvedDisease.isNotEmpty) {
+            buffer.writeln('**Possible condition: $resolvedDisease**\n');
           }
           buffer.writeln('${response.reply}\n');
 
-          if (response.recommendedSpecialist != null && response.recommendedSpecialist!.isNotEmpty) {
-            buffer.writeln('**Recommended specialist:** ${response.recommendedSpecialist!}\n');
+          if (resolvedSpecialist != null && resolvedSpecialist.isNotEmpty) {
+            buffer.writeln('**Recommended specialist:** $resolvedSpecialist\n');
           }
 
           buffer.writeln('**MeetDoc doctors:**');
@@ -265,7 +300,7 @@ class _AiAssistantTabState extends State<AiAssistantTab> {
               buffer.writeln('• $docName (${doc.degrees}) – $docSpec (Fee: ${doc.currency}${doc.consultationFee})');
             }
           } else {
-            final specName = response.recommendedSpecialist ?? 'specialist';
+            final specName = resolvedSpecialist ?? 'specialist';
             final plural = specName.toLowerCase().endsWith('s') ? specName : '${specName}s';
             buffer.writeln('No $plural are currently available on MeetDoc.');
 
@@ -288,14 +323,16 @@ class _AiAssistantTabState extends State<AiAssistantTab> {
             text: finalText,
             time: 'Just now',
             isEmergency: response.isEmergency,
-            disease: response.disease,
-            recommendedSpecialist: response.recommendedSpecialist,
-            recommendedSpecialty: response.recommendedSpecialty,
+            disease: resolvedDisease,
+            recommendedSpecialist: resolvedSpecialist,
+            recommendedSpecialty: resolvedSpecialty,
             matchingDoctors: matching,
             alternativeDoctors: alternatives,
             confidence: response.confidence,
             citation: response.citation,
             status: response.status,
+            specialistReason: resolvedReason,
+            knowledgeSource: response.knowledgeSource,
           ),
         );
       });
@@ -333,11 +370,6 @@ class _AiAssistantTabState extends State<AiAssistantTab> {
 
     setState(() {
       _messages.add(userMsg);
-      if (prompt.containsKey('symptoms')) {
-        for (final s in prompt['symptoms'] as List<String>) {
-          if (!_extractedSymptoms.contains(s)) _extractedSymptoms.add(s);
-        }
-      }
     });
 
     _sendToBackend(label);
@@ -358,10 +390,6 @@ class _AiAssistantTabState extends State<AiAssistantTab> {
 
     setState(() {
       _messages.add(userMsg);
-      final snippet = text.length > 25 ? '${text.substring(0, 25)}...' : text;
-      if (!_extractedSymptoms.contains(snippet)) {
-        _extractedSymptoms.add(snippet);
-      }
     });
 
     _sendToBackend(text);
@@ -419,7 +447,30 @@ class _AiAssistantTabState extends State<AiAssistantTab> {
             ),
           ),
 
-        // Recommendation / Triage Summary Card
+        // Symptom Summary Chips (bound strictly to backend present_symptoms)
+        if (_extractedSymptoms.isNotEmpty)
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            decoration: const BoxDecoration(
+              border: Border(bottom: BorderSide(color: AppColors.lightBorder)),
+            ),
+            child: Wrap(
+              spacing: 6,
+              runSpacing: 4,
+              children: _extractedSymptoms
+                  .map(
+                    (sym) => Chip(
+                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      visualDensity: VisualDensity.compact,
+                      label: Text('✓ $sym', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
+                    ),
+                  )
+                  .toList(),
+            ),
+          ),
+
+        // Recommendation / Triage Summary Card (hidden while LOW follow-up is unresolved)
         if (_recommendedSpecialty != null || _recommendedSpecialist != null)
           Container(
             margin: const EdgeInsets.all(12),
@@ -683,6 +734,13 @@ class _AiAssistantTabState extends State<AiAssistantTab> {
               isAi: msg.isAi,
               isEmergency: msg.isEmergency,
             ),
+            if (msg.isAi && msg.specialistReason != null && msg.specialistReason!.isNotEmpty && !msg.isEmergency) ...[
+              const SizedBox(height: 6),
+              Text(
+                msg.specialistReason!,
+                style: const TextStyle(fontSize: 11, color: AppColors.lightTextMuted),
+              ),
+            ],
             if (msg.isAi && specialistTarget != null && !msg.isEmergency) ...[
               const SizedBox(height: 10),
               SizedBox(
@@ -717,7 +775,9 @@ class _AiAssistantTabState extends State<AiAssistantTab> {
                   ),
                 ),
                 child: Text(
-                  'Source: ${msg.citation}',
+                  msg.knowledgeSource != null && msg.knowledgeSource!.isNotEmpty
+                      ? 'Source (${msg.knowledgeSource}): ${msg.citation}'
+                      : 'Source: ${msg.citation}',
                   style: const TextStyle(
                     fontSize: 10,
                     fontStyle: FontStyle.italic,

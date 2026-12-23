@@ -247,24 +247,49 @@ class DoctorDashboardTab extends StatelessWidget {
                     child: Builder(
                       builder: (context) {
                         final canStart = state.canDoctorJoinCall(nextPatient);
-                        return FilledButton.icon(
-                          icon: const Icon(Icons.video_call_rounded),
-                          label: Text(
-                            canStart
-                                ? (lang == 'bn'
-                                      ? 'পরামর্শ শুরু করুন'
-                                      : 'Open Consultation Room')
-                                : (lang == 'bn'
-                                      ? 'নির্ধারিত সময়ের ১০ মি. পূর্বে সক্রিয় হবে'
-                                      : 'Available 10m Prior to Slot'),
-                          ),
-                          onPressed: canStart
-                              ? () => launchDoctorConsultation(
+                        return Column(
+                          children: [
+                            SizedBox(
+                              width: double.infinity,
+                              child: FilledButton.icon(
+                                icon: const Icon(Icons.video_call_rounded),
+                                label: Text(
+                                  canStart
+                                      ? (lang == 'bn'
+                                            ? 'পরামর্শ শুরু করুন'
+                                            : 'Open Consultation Room')
+                                      : (lang == 'bn'
+                                            ? 'নির্ধারিত সময়ের ১০ মি. পূর্বে সক্রিয় হবে'
+                                            : 'Available 10m Prior to Slot'),
+                                ),
+                                onPressed: canStart
+                                    ? () => launchDoctorConsultation(
+                                        context,
+                                        state,
+                                        nextPatient,
+                                      )
+                                    : null,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            SizedBox(
+                              width: double.infinity,
+                              child: OutlinedButton.icon(
+                                icon: const Icon(Icons.bolt_rounded, size: 18),
+                                label: Text(
+                                  lang == 'bn'
+                                      ? 'এখনই কনসাল্ট করুন (জরুরি / টেস্ট)'
+                                      : 'Consult Now',
+                                ),
+                                onPressed: () => launchDoctorConsultation(
                                   context,
                                   state,
                                   nextPatient,
-                                )
-                              : null,
+                                  forceImmediate: true,
+                                ),
+                              ),
+                            ),
+                          ],
                         );
                       },
                     ),

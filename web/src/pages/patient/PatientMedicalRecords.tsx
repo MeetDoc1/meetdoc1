@@ -178,41 +178,22 @@ export const PatientMedicalRecords = () => {
 
   return (
     <div>
-      <div
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          flexWrap: 'wrap',
-          gap: '12px',
-          marginBottom: '1.5rem',
-        }}
-      >
-        <div>
-          <h2 style={{ fontSize: '1.4rem', fontWeight: 700, margin: 0, color: 'var(--color-text-title)' }}>
-            {language === 'bn'
-              ? 'ডিজিটাল মেডিকেল রেকর্ড ও প্রেসক্রিপশন ভিউয়ার'
-              : 'Medical Records & Prescription Vault'}
-          </h2>
-          <span style={{ fontSize: '0.85rem', color: 'var(--color-text-muted)' }}>
-            {language === 'bn'
-              ? 'আপনার সকল ই-প্রেসক্রিপশন ও ডায়াগনস্টিক রিপোর্ট প্রাইভেট সুপাবেজ স্টোরেজে সুরক্ষিত।'
-              : 'Private RLS-protected Supabase Storage vault (medical_vault). Files are accessed only via signed URLs.'}
-          </span>
-        </div>
+      <div className="portal-page-header">
+        <h2 className="portal-page-title">
+          {language === 'bn' ? 'মেডিকেল রেকর্ড ও প্রেসক্রিপশন' : 'Medical Records'}
+        </h2>
 
         <button
           type="button"
-          className="btn btn-primary"
+          className="btn btn-primary btn-sm"
           disabled={!currentPatient}
           onClick={() => {
             setUploadError(null)
             setShowUploadModal(true)
           }}
-          style={{ gap: '6px' }}
         >
-          <PlusIcon size={16} />
-          <span>{language === 'bn' ? 'নথি আপলোড করুন' : 'Upload Medical Document'}</span>
+          <PlusIcon size={15} />
+          <span>{language === 'bn' ? 'নথি আপলোড' : 'Upload Document'}</span>
         </button>
       </div>
 
@@ -238,11 +219,11 @@ export const PatientMedicalRecords = () => {
           Loading medical records from Supabase...
         </div>
       ) : medicalRecords.length === 0 ? (
-        <div className="dashboard-card empty-state-box" style={{ padding: '2.5rem' }}>
-          <FileTextIcon size={40} className="empty-state-icon" />
+        <div className="dashboard-card empty-state-box" style={{ padding: '2rem' }}>
+          <FileTextIcon size={36} className="empty-state-icon" />
           <h3>No Medical Records Yet</h3>
-          <p style={{ color: 'var(--color-text-muted)' }}>
-            Upload lab reports, imaging scans, or outside prescriptions—or complete a consultation to receive an e-prescription.
+          <p style={{ color: 'var(--color-text-muted)', fontSize: '0.85rem' }}>
+            Upload lab reports or complete a consultation to receive e-prescriptions.
           </p>
         </div>
       ) : (

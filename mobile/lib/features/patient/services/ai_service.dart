@@ -14,6 +14,10 @@ class CuraAiResponse {
   final String? confidence;
   final String? citation;
   final bool isEmergency;
+  final String? specialistReason;
+  final String? knowledgeSource;
+  final List<String> presentSymptoms;
+  final List<String> ruledOutSymptoms;
 
   CuraAiResponse({
     required this.sessionId,
@@ -21,14 +25,31 @@ class CuraAiResponse {
     required this.reply,
     this.followupQuestion,
     this.followupCount = 0,
-    this.maxFollowups = 5,
+    this.maxFollowups = 4,
     this.disease,
     required this.recommendedSpecialty,
     this.recommendedSpecialist,
     this.confidence,
     this.citation,
     this.isEmergency = false,
+    this.specialistReason,
+    this.knowledgeSource,
+    this.presentSymptoms = const [],
+    this.ruledOutSymptoms = const [],
   });
+
+  static List<String> _parseStringList(dynamic raw) {
+    if (raw is! List) return const [];
+    final seen = <String>{};
+    final result = <String>[];
+    for (final item in raw) {
+      final text = item?.toString().trim() ?? '';
+      if (text.isNotEmpty && seen.add(text.toLowerCase())) {
+        result.add(text);
+      }
+    }
+    return result;
+  }
 
   factory CuraAiResponse.fromJson(Map<String, dynamic> json) {
     return CuraAiResponse(
@@ -37,7 +58,7 @@ class CuraAiResponse {
       reply: json['reply'] as String? ?? '',
       followupQuestion: json['followup_question'] as String?,
       followupCount: json['followup_count'] as int? ?? 0,
-      maxFollowups: json['max_followups'] as int? ?? 5,
+      maxFollowups: json['max_followups'] as int? ?? 4,
       disease: json['disease'] as String?,
       recommendedSpecialty:
           json['recommended_specialty'] as String? ?? 'Family Medicine & Primary Care',
@@ -45,6 +66,10 @@ class CuraAiResponse {
       confidence: json['confidence'] as String?,
       citation: json['citation'] as String?,
       isEmergency: json['is_emergency'] as bool? ?? false,
+      specialistReason: json['specialist_reason'] as String?,
+      knowledgeSource: json['knowledge_source'] as String?,
+      presentSymptoms: _parseStringList(json['present_symptoms']),
+      ruledOutSymptoms: _parseStringList(json['ruled_out_symptoms']),
     );
   }
 }

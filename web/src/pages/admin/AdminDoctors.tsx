@@ -390,7 +390,7 @@ export const AdminDoctors = () => {
       {/* Filter and Search */}
       <div className="dashboard-card" style={{ marginBottom: '1.5rem', padding: '1rem' }}>
         <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', alignItems: 'center' }}>
-          <div className="input-with-icon" style={{ flex: 1, minWidth: '240px' }}>
+          <div className="input-with-icon" style={{ flex: '1 1 220px', minWidth: 0 }}>
             <SearchIcon size={18} className="input-icon" />
             <input
               type="text"
@@ -410,7 +410,7 @@ export const AdminDoctors = () => {
               className="form-input"
               value={selectedSpecialty}
               onChange={(e) => setSelectedSpecialty(e.target.value)}
-              style={{ width: '220px' }}
+              style={{ width: 'min(100%, 220px)' }}
             >
               <option value="all">All Specialties</option>
               <option value="family">Family Medicine</option>
@@ -435,7 +435,7 @@ export const AdminDoctors = () => {
                     | 'REJECTED'
                 )
               }
-              style={{ width: '240px' }}
+              style={{ width: 'min(100%, 240px)' }}
             >
               <option value="NEEDS_ACTION">Pending &amp; Info Requested</option>
               <option value="PENDING">Pending Only</option>
@@ -837,7 +837,7 @@ export const AdminDoctors = () => {
               </button>
             </div>
             <form onSubmit={handleCreateDoctor}>
-              <div className="modal-body" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
+              <div className="modal-body responsive-modal-grid">
                 <div>
                   <label className="form-label" style={{ fontWeight: 600 }}>Doctor Full Name (English):</label>
                   <input
@@ -1226,7 +1226,7 @@ export const AdminDoctors = () => {
               </button>
             </div>
             <form onSubmit={(e) => void handleUpdateApplication(e)}>
-              <div className="modal-body" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.85rem' }}>
+              <div className="modal-body responsive-modal-grid">
                 <div>
                   <label className="form-label" style={{ fontWeight: 600 }}>Full Name:</label>
                   <input

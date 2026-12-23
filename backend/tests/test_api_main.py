@@ -237,3 +237,188 @@ def test_pyproject_declares_vercel_runtime_dependencies():
     deps = " ".join(data["project"]["dependencies"]).lower()
     for pkg in ("fastapi", "anthropic", "groq", "pydantic", "pypdf", "python-dotenv"):
         assert pkg in deps
+
+
+def test_ask_returns_medlineplus_citation_and_accurate_specialist_reason(client, monkeypatch):
+    def fake_medline_pipeline(session, user_message, is_first_message):
+        session.completed = True
+        return {
+            "status": "FINAL",
+            "best_disease": "Urinary Tract Infections",
+            "final_answer": "A urinary tract infection can cause burning during urination.",
+            "confidence": "HIGH",
+            "citation": "NIH MedlinePlus — Urinary Tract Infections (https://medlineplus.gov/urinarytractinfections.html)",
+            "knowledge_source": "NIH MedlinePlus",
+            "candidate_diseases": [{"disease": "Urinary Tract Infections", "ranking_score": 0.91}],
+        }
+
+    monkeypatch.setattr(main, "process_session_message", fake_medline_pipeline)
+
+    res = client.post(
+        "/api/ask",
+        json={"session_id": "s-uti", "message": "I have painful burning urination"},
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["recommended_specialist"] == "Urologist"
+    assert body["knowledge_source"] == "NIH MedlinePlus"
+    assert "medlineplus.gov/urinarytractinfections.html" in body["citation"]
+    assert body["specialist_reason"]
+
+
+def test_ask_strips_fake_disease_when_llm_refuses_and_withholds_low_conf_lockin(client, monkeypatch):
+    def fake_refusal_pipeline(session, user_message, is_first_message):
+        session.update_symptom_state(["Abdominal pain", "Dark urine"], ["Fever"])
+        refusal_text = (
+            "I'm Kiro, a software development assistant — medical diagnosis is outside what I should be doing."
+        )
+        return {
+            "status": "FINAL",
+            "best_disease": "Typhoid Fever",
+            "confidence": "MEDIUM",
+            "final_answer": refusal_text,
+            "present_symptoms": session.present_symptoms,
+            "ruled_out_symptoms": session.ruled_out_symptoms,
+        }
+
+    monkeypatch.setattr(main, "process_session_message", fake_refusal_pipeline)
+    refusal_res = client.post("/api/ask", json={"session_id": "s-kiro", "message": "Severe abdominal pain"})
+    assert refusal_res.status_code == 200
+    body = refusal_res.json()
+    assert body["status"] == "FALLBACK"
+    assert body["disease"] is None
+    assert body["confidence"] is None
+    assert body["recommended_specialist"] == "General Physician"
+    assert "kiro" not in body["reply"].lower()
+    assert body["present_symptoms"] == ["Abdominal pain", "Dark urine"]
+    assert body["ruled_out_symptoms"] == ["Fever"]
+
+    def fake_low_conf_followup(session, user_message, is_first_message):
+        return {
+            "status": "FOLLOWUP_REQUIRED",
+            "confidence": "LOW",
+            "best_disease": "Pneumonia",
+            "followup_question": "Have you noticed muscle weakness or dark urine?",
+            "present_symptoms": ["Abdominal pain"],
+            "ruled_out_symptoms": ["Fever"],
+        }
+
+    monkeypatch.setattr(main, "process_session_message", fake_low_conf_followup)
+    fu_res = client.post("/api/ask", json={"session_id": "s-low", "message": "Severe abdominal pain"})
+    assert fu_res.status_code == 200
+    fu_body = fu_res.json()
+    assert fu_body["status"] == "FOLLOWUP_REQUIRED"
+    assert fu_body["disease"] is None
+    assert fu_body["recommended_specialist"] is None
+    assert fu_body["present_symptoms"] == ["Abdominal pain"]
+
+
+def test_ask_terminates_session_on_mid_conversation_emergency(client, monkeypatch):
+    def fake_followup_then_emergency(session, user_message, is_first_message):
+        if is_first_message:
+            session.pending_followup_question = "Any chest pressure?"
+            return {
+                "status": "FOLLOWUP_REQUIRED",
+                "confidence": "LOW",
+                "followup_question": "Any chest pressure?",
+                "present_symptoms": ["Abdominal pain"],
+                "ruled_out_symptoms": [],
+            }
+        return {
+            "status": "FOLLOWUP_REQUIRED",
+            "confidence": "LOW",
+            "best_disease": None,
+            "followup_question": "Anything else?",
+            "present_symptoms": ["Abdominal pain", "Chest pain"],
+            "ruled_out_symptoms": [],
+        }
+
+    monkeypatch.setattr(main, "process_session_message", fake_followup_then_emergency)
+    t1 = client.post("/api/ask", json={"session_id": "s-emg-2", "message": "Severe abdominal pain"})
+    assert t1.status_code == 200
+    assert main.sessions["s-emg-2"].completed is False
+
+    t2 = client.post(
+        "/api/ask",
+        json={"session_id": "s-emg-2", "message": "I now have crushing chest pain"},
+    )
+    assert t2.status_code == 200
+    b2 = t2.json()
+    assert b2["is_emergency"] is True
+    assert b2["status"] == "FINAL"
+    assert main.sessions["s-emg-2"].completed is True
+
+
+def test_webrtc_ice_servers_defaults_to_free_stun_and_openrelay_turn(client, monkeypatch):
+    import webrtc_ice
+
+    webrtc_ice.clear_ice_cache()
+    for var in (
+        "WEBRTC_ICE_SERVERS_JSON",
+        "CLOUDFLARE_TURN_KEY_ID",
+        "CLOUDFLARE_TURN_API_TOKEN",
+        "METERED_TURN_DOMAIN",
+        "METERED_TURN_API_KEY",
+        "TURN_URLS",
+        "DISABLE_PUBLIC_OPENRELAY_TURN",
+    ):
+        monkeypatch.delenv(var, raising=False)
+
+    res = client.get("/api/webrtc/ice-servers")
+    assert res.status_code == 200
+    body = res.json()
+    assert body["provider"] == "openrelay"
+    assert body["hasTurn"] is True
+    urls = [item.get("urls") for item in body["iceServers"]]
+    assert "stun:stun.l.google.com:19302" in urls
+    assert "turn:openrelay.metered.ca:443?transport=tcp" in urls
+
+    res_alias = client.get("/webrtc/ice-servers")
+    assert res_alias.status_code == 200
+    assert res_alias.json()["hasTurn"] is True
+
+
+def test_webrtc_ice_servers_supports_cloudflare_turn_and_disable_openrelay(client, monkeypatch):
+    import webrtc_ice
+
+    webrtc_ice.clear_ice_cache()
+    monkeypatch.setenv("CLOUDFLARE_TURN_KEY_ID", "cf-key-1")
+    monkeypatch.setenv("CLOUDFLARE_TURN_API_TOKEN", "cf-secret-token")
+    monkeypatch.setattr(
+        webrtc_ice,
+        "_fetch_cloudflare_turn",
+        lambda key_id, token: (
+            [
+                {
+                    "urls": [
+                        "turn:turn.cloudflare.com:3478?transport=udp",
+                        "turns:turn.cloudflare.com:5349?transport=tcp",
+                    ],
+                    "username": "ephemeral-user",
+                    "credential": "ephemeral-cred",
+                }
+            ],
+            3600,
+        ),
+    )
+
+    res = client.get("/api/webrtc/ice-servers")
+    assert res.status_code == 200
+    cf_body = res.json()
+    assert cf_body["provider"] == "cloudflare"
+    assert cf_body["hasTurn"] is True
+    assert any(
+        isinstance(s.get("urls"), list) and any("turn.cloudflare.com" in u for u in s["urls"])
+        for s in cf_body["iceServers"]
+    )
+
+    webrtc_ice.clear_ice_cache()
+    monkeypatch.delenv("CLOUDFLARE_TURN_KEY_ID")
+    monkeypatch.delenv("CLOUDFLARE_TURN_API_TOKEN")
+    monkeypatch.setenv("DISABLE_PUBLIC_OPENRELAY_TURN", "true")
+
+    res_stun = client.get("/api/webrtc/ice-servers")
+    assert res_stun.status_code == 200
+    stun_body = res_stun.json()
+    assert stun_body["provider"] == "stun_only"
+    assert stun_body["hasTurn"] is False

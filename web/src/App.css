@@ -378,9 +378,9 @@
   }
   .hero-dock-ctas .btn {
     width: auto;
-    min-height: 38px;
-    padding: 8px 16px;
-    font-size: 0.85rem;
+    min-height: 36px;
+    padding: 7px 14px;
+    font-size: 0.83rem;
   }
   .hero-search-bar {
     flex-direction: row !important;
@@ -399,9 +399,9 @@
   }
   .hero-search-bar .btn-search {
     width: auto !important;
-    min-height: 34px;
-    padding: 7px 14px;
-    font-size: 0.82rem;
+    min-height: 32px;
+    padding: 6px 13px;
+    font-size: 0.8rem;
   }
 }
 

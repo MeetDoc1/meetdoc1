@@ -226,8 +226,12 @@ def _search_pdf_fallback(query: str, top_k: int = 25) -> List[Dict[str, Any]]:
         coverage = matched / token_count
         density = min(freq_hits / max(token_count * 2, 1), 1.0)
         sim = 0.65 * coverage + 0.35 * density
-        # Calibrate pseudo-distance to Chroma range (lower = closer) so confidence thresholds work cleanly
-        distance = round(max(0.22, min(1.05, 1.05 - 0.80 * sim)), 4)
+        # Calibrate pseudo-distance cleanly: weak single-token hits land >= 0.90 (LOW / out-of-KB)
+        # while multi-symptom strong overlaps land in 0.25..0.72 so threshold filtering works accurately.
+        if coverage < 0.25 and token_count >= 3:
+            distance = round(min(1.15, 0.96 + (0.25 - coverage) * 0.6), 4)
+        else:
+            distance = round(max(0.24, min(1.12, 1.12 - 0.85 * sim)), 4)
 
         scored.append(
             {
@@ -239,6 +243,71 @@ def _search_pdf_fallback(query: str, top_k: int = 25) -> List[Dict[str, Any]]:
 
     scored.sort(key=lambda item: item["distance"])
     return scored[:top_k]
+
+
+# Conditions strongly characterized by fever — penalized if fever is explicitly ruled out
+_FEBRILE_CONDITIONS = {
+    "pneumonia",
+    "typhoid fever",
+    "malaria",
+    "dengue",
+    "influenza (flu)",
+    "sepsis",
+    "meningitis",
+    "yellow fever",
+    "chikungunya",
+    "avian influenza (bird flu)",
+}
+
+
+def filter_and_penalize_results(
+    results: List[Dict[str, Any]],
+    ruled_out_symptoms: List[str],
+    max_distance: float = 0.98,
+) -> List[Dict[str, Any]]:
+    """
+    Filter out diseases/conditions explicitly ruled out by the patient, penalize
+    conditions whose hallmark symptoms were denied, and drop weak out-of-KB chunks.
+    """
+    if not results:
+        return []
+
+    denied = [d.strip().lower() for d in (ruled_out_symptoms or []) if d and d.strip()]
+    fever_denied = any("fever" in d for d in denied)
+
+    adjusted: List[Dict[str, Any]] = []
+    for item in results:
+        meta = item.get("metadata") or {}
+        disease = str(meta.get("disease") or os.path.splitext(os.path.basename(meta.get("source", "")))[0]).strip()
+        disease_lower = disease.lower()
+        content_lower = str(item.get("content") or "").lower()
+        dist = float(item.get("distance", 1.0))
+
+        # Exclude conditions explicitly ruled out by the user (e.g. "not typhoid")
+        if any(
+            (len(d) >= 4 and (d in disease_lower or disease_lower in d))
+            for d in denied
+        ):
+            continue
+
+        # Penalize classic febrile infections when fever is explicitly absent
+        if fever_denied and disease_lower in _FEBRILE_CONDITIONS:
+            dist += 0.40
+        elif denied:
+            # Penalize chunks whose opening clinical summary centers on a denied symptom
+            opening = content_lower[:350]
+            if any(re.search(r"\b" + re.escape(d) + r"\b", opening) for d in denied if len(d) >= 4):
+                dist += 0.25
+
+        if dist > max_distance:
+            continue
+
+        updated = dict(item)
+        updated["distance"] = round(dist, 4)
+        adjusted.append(updated)
+
+    adjusted.sort(key=lambda item: item["distance"])
+    return adjusted
 
 
 def search_chroma(query, top_k=25):

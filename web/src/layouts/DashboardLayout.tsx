@@ -269,13 +269,14 @@ export const DashboardLayout = () => {
           <div className="header-right">
             <button
               type="button"
-              className="btn btn-ghost"
+              className="btn btn-ghost btn-sm"
               disabled={dataLoading}
               onClick={() => void refreshAllData()}
-              style={{ fontSize: '0.78rem', padding: '5px 10px' }}
+              aria-label={dataLoading ? 'Syncing data' : 'Refresh data'}
               title="Sync latest data from Supabase"
             >
-              {dataLoading ? 'Syncing...' : '↻ Refresh'}
+              <span aria-hidden="true">{dataLoading ? '⟳' : '↻'}</span>
+              <span className="header-refresh-label">{dataLoading ? 'Syncing...' : 'Refresh'}</span>
             </button>
 
             <button
@@ -285,8 +286,8 @@ export const DashboardLayout = () => {
               title={language === 'en' ? 'বাংলায় পরিবর্তন করুন' : 'Switch to English'}
               aria-label="Toggle language"
             >
-              <GlobeIcon size={18} />
-              <span style={{ fontSize: '0.72rem', fontWeight: 700, marginLeft: '2px' }}>
+              <GlobeIcon size={17} />
+              <span style={{ fontSize: '0.7rem', fontWeight: 700, marginLeft: '2px' }}>
                 {language === 'en' ? 'BN' : 'EN'}
               </span>
             </button>
@@ -298,7 +299,7 @@ export const DashboardLayout = () => {
               title={theme === 'dark' ? t.nav.themeToggleLight : t.nav.themeToggleDark}
               aria-label="Toggle theme"
             >
-              {theme === 'dark' ? <SunIcon size={18} /> : <MoonIcon size={18} />}
+              {theme === 'dark' ? <SunIcon size={17} /> : <MoonIcon size={17} />}
             </button>
 
             <Link
@@ -313,22 +314,17 @@ export const DashboardLayout = () => {
               title={t.dashboard.notifications}
               aria-label="View notifications"
             >
-              <BellIcon size={18} />
+              <BellIcon size={17} />
               {unreadNotificationCount > 0 && <span className="badge-dot"></span>}
             </Link>
 
             <Link
               to="/"
-              className="btn btn-secondary"
-              style={{
-                fontSize: '0.82rem',
-                padding: '6px 12px',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '6px',
-              }}
+              className="btn btn-secondary btn-sm"
+              aria-label={t.dashboard.backToHome}
+              title={t.dashboard.backToHome}
             >
-              <span>{t.dashboard.backToHome}</span>
+              <span className="header-home-label">{t.dashboard.backToHome}</span>
               <ArrowRightIcon size={14} />
             </Link>
           </div>

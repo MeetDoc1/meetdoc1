@@ -178,9 +178,8 @@ export const PatientNotifications = () => {
                 {!item.read && (
                   <button
                     type="button"
-                    className="btn btn-ghost"
+                    className="btn btn-ghost btn-sm"
                     onClick={() => markNotificationAsRead(item.id)}
-                    style={{ fontSize: '0.75rem', padding: '4px 8px', whiteSpace: 'nowrap' }}
                   >
                     Mark read
                   </button>

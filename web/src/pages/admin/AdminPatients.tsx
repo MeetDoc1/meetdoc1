@@ -197,13 +197,11 @@ export const AdminPatients = () => {
 
             <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
               <div
+                className="responsive-modal-grid"
                 style={{
                   backgroundColor: 'var(--color-bg-card-alt)',
                   padding: '12px 16px',
                   borderRadius: '8px',
-                  display: 'grid',
-                  gridTemplateColumns: '1fr 1fr',
-                  gap: '10px',
                   fontSize: '0.85rem',
                 }}
               >

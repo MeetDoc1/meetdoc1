@@ -20,6 +20,42 @@ _INVALID_CLAUDE_KEY_MSG = (
     "in backend/.env and Vercel Environment Variables if using a proxy."
 )
 
+_DEFAULT_TRIAGE_SYSTEM = (
+    "You are CuraAI, the preliminary symptom-intake and specialist-routing assistant on the MeetDoc telehealth platform. "
+    "Your role is ONLY to structure reported symptoms, compare them with retrieved educational clinical notes, and recommend "
+    "which medical specialist a patient should consult—NEVER provide a definitive medical diagnosis, NEVER prescribe drugs, "
+    "and NEVER role-play or identify as a software/coding assistant."
+)
+
+_REFUSAL_PATTERNS = (
+    "i'm kiro",
+    "i am kiro",
+    "software development assistant",
+    "coding assistant",
+    "programming assistant",
+    "outside what i should be doing",
+    "cannot provide medical",
+    "can't provide medical",
+    "unable to provide medical",
+    "cannot offer medical diagnosis",
+    "i cannot diagnose",
+    "outside my scope as a",
+    "i'm an ai coding",
+    "as a coding assistant",
+)
+
+
+class LLMRefusalError(RuntimeError):
+    """Raised when an upstream LLM/proxy refuses a clinical triage prompt or leaks an unrelated assistant persona."""
+
+
+def is_llm_refusal(text: Optional[str]) -> bool:
+    """Detect upstream coding-assistant identity leaks or safety refusals."""
+    if not text:
+        return False
+    lower = text.strip().lower()
+    return any(pattern in lower for pattern in _REFUSAL_PATTERNS)
+
 _ENV_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".env")
 load_dotenv(_ENV_PATH)
 
@@ -147,12 +183,11 @@ def _ask_anthropic(
     kwargs: Dict[str, Any] = {
         "model": model,
         "max_tokens": max(1, int(max_tokens)),
+        "system": system or _DEFAULT_TRIAGE_SYSTEM,
         "messages": [{"role": "user", "content": prompt}],
     }
     if _supports_temperature(client):
         kwargs["temperature"] = safe_temp
-    if system:
-        kwargs["system"] = system
 
     try:
         response = client.messages.create(**kwargs)
@@ -162,6 +197,8 @@ def _ask_anthropic(
         raise
     raw_text = _extract_anthropic_text(response)
     print("RAW CLAUDE OUTPUT:", repr(raw_text))
+    if is_llm_refusal(raw_text):
+        raise LLMRefusalError("Upstream Anthropic/proxy endpoint refused the triage request.")
     return raw_text
 
 
@@ -169,10 +206,10 @@ def _ask_groq(prompt: str, temperature: float = 0.2, max_tokens: int = 512, syst
     client = get_client()
     model = os.getenv("GROQ_MODEL", "openai/gpt-oss-20b")
 
-    messages: List[Dict[str, str]] = []
-    if system:
-        messages.append({"role": "system", "content": system})
-    messages.append({"role": "user", "content": prompt})
+    messages: List[Dict[str, str]] = [
+        {"role": "system", "content": system or _DEFAULT_TRIAGE_SYSTEM},
+        {"role": "user", "content": prompt},
+    ]
 
     call_params: Dict[str, Any] = {
         "model": model,
@@ -190,6 +227,8 @@ def _ask_groq(prompt: str, temperature: float = 0.2, max_tokens: int = 512, syst
     response = client.chat.completions.create(**call_params)
     raw_text = (response.choices[0].message.content or "").strip()
     print("RAW GROQ OUTPUT:", repr(raw_text))
+    if is_llm_refusal(raw_text):
+        raise LLMRefusalError("Upstream Groq model refused the triage request.")
     return raw_text
 
 
@@ -200,11 +239,16 @@ def ask_llama(
     tier: str = "fast",
     system: Optional[str] = None,
 ) -> str:
-    """Unified LLM entry point used across CuraAI & clinical helpers (Claude-first, Groq fallback)."""
+    """Unified LLM entry point used across CuraAI & clinical helpers (Claude-first, Groq fallback on unconfigured or proxy refusal)."""
     provider = resolve_llm_provider()
     if provider == "anthropic":
         if is_anthropic_configured():
-            return _ask_anthropic(prompt, temperature=temperature, max_tokens=max_tokens, tier=tier, system=system)
+            try:
+                return _ask_anthropic(prompt, temperature=temperature, max_tokens=max_tokens, tier=tier, system=system)
+            except LLMRefusalError:
+                if is_groq_configured():
+                    return _ask_groq(prompt, temperature=temperature, max_tokens=max_tokens, system=system)
+                raise
         if is_groq_configured():
             return _ask_groq(prompt, temperature=temperature, max_tokens=max_tokens, system=system)
         raise ValueError(

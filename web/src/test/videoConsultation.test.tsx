@@ -4,7 +4,10 @@ import { MemoryRouter } from 'react-router-dom'
 import { LanguageProvider } from '../context/LanguageContext'
 import { useApp } from '../context/AppContext'
 import { ConsultationVideoRoom } from '../components/common/ConsultationVideoRoom'
+import { clearIceConfigCache, fetchIceConfiguration, getFallbackIceResolution } from '../lib/iceConfig'
+import { DoctorAppointments } from '../pages/doctor/DoctorAppointments'
 import { DoctorConsultation } from '../pages/doctor/DoctorConsultation'
+import { DoctorDashboard } from '../pages/doctor/DoctorDashboard'
 import { PatientAppointments } from '../pages/patient/PatientAppointments'
 import { PatientDashboard } from '../pages/patient/PatientDashboard'
 import type { Appointment, MedicalRecordItem } from '../types/models'
@@ -406,5 +409,151 @@ describe('Video Consultation Room (WebRTC + Jitsi Fallback & Portal Integration)
     expect(overviewJoinBtn).toBeEnabled()
     fireEvent.click(overviewJoinBtn)
     expect(await screen.findAllByRole('dialog', { name: /Video Consultation with Dr\. Nadia Islam/i })).toHaveLength(2)
+  })
+
+  it('Consult Now starts consultation immediately regardless of scheduled timing and auto-opens video room via ?autostart=1', async () => {
+    const updateAppointmentStatusMock = vi.fn().mockResolvedValue({ success: true })
+    const farFutureApt = makeApt({
+      id: 'apt-future-1',
+      customId: 'APT-9999',
+      date: '2099-12-31',
+      time: '11:30 PM',
+      status: 'UPCOMING',
+      meetingRoomId: 'room-future-1',
+    })
+
+    mockedUseApp.mockReturnValue({
+      currentDoctor: {
+        id: 'doc-1',
+        name: 'Dr. Nadia Islam',
+        nameBn: 'ডা. নাদিয়া ইসলাম',
+        specialty: 'Cardiology',
+        specialtyBn: 'কার্ডিওলজি',
+        availableSlots: ['10:00 AM', '11:30 PM'],
+      },
+      appointments: [farFutureApt],
+      blackoutDates: [],
+      schedule: [],
+      transactions: [],
+      patients: [],
+      medicalRecords: [],
+      updateAppointmentStatus: updateAppointmentStatusMock,
+    } as unknown as ReturnType<typeof useApp>)
+
+    const { unmount } = render(
+      <MemoryRouter>
+        <LanguageProvider>
+          <DoctorDashboard />
+        </LanguageProvider>
+      </MemoryRouter>
+    )
+
+    const dashConsultButtons = screen.getAllByRole('button', { name: /Consult Now/i })
+    expect(dashConsultButtons.length).toBeGreaterThanOrEqual(2)
+    fireEvent.click(dashConsultButtons[0])
+
+    await waitFor(() => {
+      expect(updateAppointmentStatusMock).toHaveBeenCalledWith('apt-future-1', 'IN_PROGRESS')
+    })
+
+    unmount()
+    updateAppointmentStatusMock.mockClear()
+
+    const { unmount: unmountApts } = render(
+      <MemoryRouter>
+        <LanguageProvider>
+          <DoctorAppointments />
+        </LanguageProvider>
+      </MemoryRouter>
+    )
+
+    const aptConsultBtn = screen.getByRole('button', { name: /Consult Now/i })
+    expect(aptConsultBtn).toBeEnabled()
+    fireEvent.click(aptConsultBtn)
+
+    await waitFor(() => {
+      expect(updateAppointmentStatusMock).toHaveBeenCalledWith('apt-future-1', 'IN_PROGRESS')
+    })
+
+    unmountApts()
+    updateAppointmentStatusMock.mockClear()
+
+    mockedUseApp.mockReturnValue({
+      currentDoctor: { id: 'doc-1', name: 'Dr. Nadia Islam' },
+      appointments: [farFutureApt],
+      medicalRecords: [],
+      saveClinicalNotes: vi.fn().mockResolvedValue({ success: true }),
+      completeConsultation: vi.fn().mockResolvedValue({ success: true }),
+      updateAppointmentStatus: updateAppointmentStatusMock,
+      getMedicalRecordDownloadUrl: vi.fn().mockResolvedValue(null),
+      addToast: vi.fn(),
+    } as unknown as ReturnType<typeof useApp>)
+
+    render(
+      <MemoryRouter initialEntries={['/doctor/consultations?appointmentId=apt-future-1&autostart=1']}>
+        <LanguageProvider>
+          <DoctorConsultation />
+        </LanguageProvider>
+      </MemoryRouter>
+    )
+
+    await waitFor(() => {
+      expect(updateAppointmentStatusMock).toHaveBeenCalledWith('apt-future-1', 'IN_PROGRESS')
+    })
+    expect(await screen.findByText(/Anisur Rahman · APT-9999/i)).toBeInTheDocument()
+    expect(screen.getByText('Waiting for Patient...')).toBeInTheDocument()
+  })
+
+  it('resolves free cross-network TURN/STUN servers from backend or falls back to OpenRelay TURN cleanly', async () => {
+    clearIceConfigCache()
+    const fallback = getFallbackIceResolution()
+    expect(fallback.hasTurn).toBe(true)
+    expect(fallback.rtcConfig.iceServers).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ urls: 'stun:stun.l.google.com:19302' }),
+        expect.objectContaining({ urls: 'turn:openrelay.metered.ca:443?transport=tcp' }),
+      ])
+    )
+
+    const prevLocation = window.location
+    Object.defineProperty(window, 'location', {
+      configurable: true,
+      value: { ...prevLocation, protocol: 'https:' },
+    })
+
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        provider: 'cloudflare',
+        hasTurn: true,
+        ttlSeconds: 3600,
+        iceServers: [
+          { urls: 'stun:stun.cloudflare.com:3478' },
+          {
+            urls: ['turn:turn.cloudflare.com:3478?transport=udp', 'turns:turn.cloudflare.com:5349?transport=tcp'],
+            username: 'cf-temp-user',
+            credential: 'cf-temp-pass',
+          },
+        ],
+      }),
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    try {
+      const resolved = await fetchIceConfiguration()
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/api/webrtc/ice-servers',
+        expect.objectContaining({ method: 'GET' })
+      )
+      expect(resolved.provider).toBe('cloudflare')
+      expect(resolved.hasTurn).toBe(true)
+      expect(resolved.rtcConfig.iceServers).toHaveLength(2)
+    } finally {
+      clearIceConfigCache()
+      Object.defineProperty(window, 'location', {
+        configurable: true,
+        value: prevLocation,
+      })
+    }
   })
 })

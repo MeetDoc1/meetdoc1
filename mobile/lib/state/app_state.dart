@@ -1696,7 +1696,12 @@ class AppState extends ChangeNotifier {
 
   /// Transitions an active appointment to IN_PROGRESS on the server before entry.
   /// Preserves an existing IN_PROGRESS status and rejects terminal statuses.
-  Future<ActionResult> startConsultation(Appointment appointment) async {
+  /// When [forceImmediate] is true, doctors can override timing gates immediately
+  /// (for emergency care or live testing).
+  Future<ActionResult> startConsultation(
+    Appointment appointment, {
+    bool forceImmediate = false,
+  }) async {
     if (appointment.status == 'IN_PROGRESS') {
       return const ActionResult(success: true);
     }
@@ -1707,7 +1712,7 @@ class AppState extends ChangeNotifier {
         error: 'Cannot start consultation for status ${appointment.status}.',
       );
     }
-    if (!canDoctorJoinCall(appointment)) {
+    if (!forceImmediate && !canDoctorJoinCall(appointment)) {
       return const ActionResult(
         success: false,
         error: 'Consultation can only be started from 10 minutes before start until slot end.',

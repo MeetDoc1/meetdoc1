@@ -166,7 +166,7 @@ export const DoctorProfileBookingPage = () => {
           </div>
 
           {/* Details */}
-          <div style={{ flex: 1, minWidth: '280px' }}>
+          <div style={{ flex: 1, minWidth: 'min(100%, 260px)' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
               <h1 style={{ fontSize: '1.5rem', fontWeight: 700, margin: 0, color: 'var(--color-text-title)' }}>
                 {doctorName}
@@ -259,13 +259,8 @@ export const DoctorProfileBookingPage = () => {
         <div className="dashboard-card-header">
           <div>
             <h2 className="dashboard-card-title">
-              {language === 'bn' ? 'সাক্ষাতকারের সময় ও স্লট নির্ধারণ' : 'Choose Appointment Slot'}
+              {language === 'bn' ? 'সাক্ষাতকারের স্লট নির্বাচন' : 'Choose Appointment Slot'}
             </h2>
-            <span style={{ fontSize: '0.82rem', color: 'var(--color-text-muted)' }}>
-              {language === 'bn'
-                ? 'আগামীকাল থেকে পরবর্তী ৭ দিনের যেকোনো সময় বেছে নিন।'
-                : 'Appointments can be booked for tomorrow through 7 days in advance.'}
-            </span>
           </div>
         </div>
 
@@ -278,13 +273,12 @@ export const DoctorProfileBookingPage = () => {
         />
 
         {/* Booking CTA button */}
-        <div style={{ marginTop: '1.5rem', display: 'flex', justifyContent: 'flex-end' }}>
+        <div style={{ marginTop: '1.25rem', display: 'flex', justifyContent: 'flex-end' }}>
           <button
             type="button"
-            className="btn btn-primary btn-lg"
+            className="btn btn-primary"
             disabled={!selectedSlot}
             onClick={handleOpenBookingModal}
-            style={{ minWidth: '220px', gap: '8px' }}
           >
             <span>
               {selectedSlot
@@ -295,7 +289,7 @@ export const DoctorProfileBookingPage = () => {
                 ? 'একটি স্লট নির্বাচন করুন'
                 : 'Select an Available Slot'}
             </span>
-            <ArrowRightIcon size={18} />
+            <ArrowRightIcon size={16} />
           </button>
         </div>
       </div>

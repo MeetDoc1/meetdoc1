@@ -2,6 +2,10 @@ import os
 from collections import defaultdict
 
 
+MIN_SIMILARITY_MAX_DISTANCE = 0.85
+OUT_OF_KB_DISTANCE = 1.05
+
+
 def group_by_disease(results):
 
     diseases = defaultdict(list)
@@ -131,71 +135,58 @@ def get_score_gap(disease_scores):
 
 
 def is_clear_winner(disease_scores):
-
     if not disease_scores:
         return False
 
-    if len(disease_scores) == 1:
-        return True
-
     best = disease_scores[0]
+    if best["average_distance"] > MIN_SIMILARITY_MAX_DISTANCE:
+        return False
 
-    score_gap = get_score_gap(
-        disease_scores
-    )
+    if len(disease_scores) == 1:
+        return best["average_distance"] <= 0.80
 
+    score_gap = get_score_gap(disease_scores)
     if (
         best["chunk_count"] >= 2
-        and
-        best["average_distance"] <= 0.90
-        and
-        score_gap >= 0.10
+        and best["average_distance"] <= 0.85
+        and score_gap >= 0.10
     ):
-
         return True
 
     return False
 
 
-def confidence_level(disease_scores):
+def is_out_of_kb_match(disease_scores):
+    """Return True when top RAG candidates fall below minimum semantic similarity."""
+    if not disease_scores:
+        return True
+    best = disease_scores[0]
+    return best["best_distance"] > MIN_SIMILARITY_MAX_DISTANCE and best["average_distance"] > 0.90
 
+
+def confidence_level(disease_scores):
     if not disease_scores:
         return "REJECT"
 
     best = disease_scores[0]
-
-    score_gap = get_score_gap(
-        disease_scores
-    )
-
-    best_distance = (
-        best["average_distance"]
-    )
-
-    chunk_count = (
-        best["chunk_count"]
-    )
+    score_gap = get_score_gap(disease_scores)
+    best_distance = best["average_distance"]
+    chunk_count = best["chunk_count"]
 
     if (
         best_distance <= 0.80
-        and
-        chunk_count >= 2
-        and
-        score_gap >= 0.10
+        and chunk_count >= 2
+        and score_gap >= 0.10
     ):
-
         return "HIGH"
 
     if (
-        best_distance <= 1.30
-        and
-        chunk_count >= 2
+        best_distance <= MIN_SIMILARITY_MAX_DISTANCE
+        and (chunk_count >= 2 or best["best_distance"] <= 0.65)
     ):
-
         return "MEDIUM"
 
-    if best_distance <= 1.50:
-
+    if best_distance <= OUT_OF_KB_DISTANCE:
         return "LOW"
 
     return "REJECT"
