@@ -14,7 +14,10 @@ import { useConsultationCall } from '../../hooks/useConsultationCall'
 import { draftSoapNotesWithAi } from '../../lib/aiClient'
 import { useApp } from '../../context/AppContext'
 import { formatDisplayId } from '../../utils/displayId'
-import { canDoctorEnterCall } from '../../utils/callEligibility'
+import {
+  canDoctorConsultNow,
+  startDoctorConsultationSession,
+} from '../../utils/callEligibility'
 import type { Appointment, MedicalRecordItem, PatientProfile } from '../../types/models'
 
 const DEFAULT_NOTES =
@@ -55,6 +58,7 @@ interface WorkspaceProps {
   heartbeatConsultationCall?: ReturnType<typeof useApp>['heartbeatConsultationCall']
   leaveConsultationCall?: ReturnType<typeof useApp>['leaveConsultationCall']
   uploadCallScreenshot?: ReturnType<typeof useApp>['uploadCallScreenshot']
+  uploadCallAudioRecording?: ReturnType<typeof useApp>['uploadCallAudioRecording']
   getMedicalRecordDownloadUrl: ReturnType<typeof useApp>['getMedicalRecordDownloadUrl']
 }
 
@@ -74,15 +78,10 @@ const DoctorConsultationWorkspace = ({
   heartbeatConsultationCall,
   leaveConsultationCall,
   uploadCallScreenshot,
+  uploadCallAudioRecording,
   getMedicalRecordDownloadUrl,
 }: WorkspaceProps) => {
-  const [nowMs, setNowMs] = useState<number>(() => Date.now())
-  useEffect(() => {
-    const id = window.setInterval(() => setNowMs(Date.now()), 1000)
-    return () => window.clearInterval(id)
-  }, [])
-
-  const canEnterVideo = canDoctorEnterCall(activeApt, nowMs)
+  const canEnterVideo = canDoctorConsultNow(activeApt)
   const [isCallOpen, setIsCallOpen] = useState<boolean>(
     canEnterVideo && (activeApt.status === 'IN_PROGRESS' || autoStart)
   )
@@ -125,11 +124,11 @@ const DoctorConsultationWorkspace = ({
   )
 
   const handleStartVideoCall = async () => {
-    if (!canDoctorEnterCall(activeApt, Date.now())) {
+    if (!canEnterVideo) {
       setSaveFeedback(
         activeApt.callClosed
           ? 'Video consultation ended after both participants exited and cannot be re-entered.'
-          : `Consultation call can only be started once the appointment time (${activeApt.time}) arrives.`
+          : 'Consultation is no longer active.'
       )
       return
     }
@@ -140,13 +139,12 @@ const DoctorConsultationWorkspace = ({
       await call.startOrRejoinCall()
     }
 
-    const res = enterConsultationCall
-      ? await enterConsultationCall(activeApt.id, 'doctor')
-      : activeApt.status !== 'IN_PROGRESS' &&
-          activeApt.status !== 'COMPLETED' &&
-          activeApt.status !== 'CANCELLED'
-        ? await updateAppointmentStatus(activeApt.id, 'IN_PROGRESS')
-        : { success: true }
+    const res = await startDoctorConsultationSession({
+      apt: activeApt,
+      immediate: true,
+      enterConsultationCall,
+      updateAppointmentStatus,
+    })
     if (!res.success && res.error) {
       setSaveFeedback(`Video room notice: ${res.error}`)
     } else {
@@ -155,29 +153,25 @@ const DoctorConsultationWorkspace = ({
     setStartingCall(false)
   }
 
-  // If opened directly with ?autostart=1 after appointment time arrives, sync IN_PROGRESS & attendance
+  // If opened directly with ?autostart=1 or already IN_PROGRESS, sync attendance/status cleanly
   useEffect(() => {
     if (!canEnterVideo || !isCallOpen || autoStartedRef.current) return
     autoStartedRef.current = true
     enteredCallRef.current = true
-    if (enterConsultationCall) {
-      void enterConsultationCall(activeApt.id, 'doctor').then((res) => {
-        if (!res.success && res.error) {
-          setSaveFeedback(`Video room status notice: ${res.error}`)
-        }
-      })
-    } else if (activeApt.status === 'UPCOMING' || activeApt.status === 'RESCHEDULED') {
-      void updateAppointmentStatus(activeApt.id, 'IN_PROGRESS').then((res) => {
-        if (!res.success && res.error) {
-          setSaveFeedback(`Video room active, status sync notice: ${res.error}`)
-        }
-      })
-    }
+    void startDoctorConsultationSession({
+      apt: activeApt,
+      immediate: true,
+      enterConsultationCall,
+      updateAppointmentStatus,
+    }).then((res) => {
+      if (!res.success && res.error) {
+        setSaveFeedback(`Video room status notice: ${res.error}`)
+      }
+    })
   }, [
     canEnterVideo,
     isCallOpen,
-    activeApt.id,
-    activeApt.status,
+    activeApt,
     enterConsultationCall,
     updateAppointmentStatus,
   ])
@@ -364,10 +358,10 @@ const DoctorConsultationWorkspace = ({
               disabled={!canEnterVideo || startingCall}
               title={
                 canEnterVideo
-                  ? 'Start video consultation'
+                  ? 'Start video consultation immediately regardless of scheduled slot time'
                   : activeApt.callClosed
                     ? 'Video call ended after both participants exited'
-                    : `Available once appointment time (${activeApt.time}) arrives`
+                    : 'Consultation is no longer active'
               }
             >
               <VideoIcon size={15} />
@@ -376,9 +370,7 @@ const DoctorConsultationWorkspace = ({
                   ? 'Starting...'
                   : activeApt.callClosed
                     ? 'Call Ended'
-                    : !canEnterVideo
-                      ? `Starts at ${activeApt.time}`
-                      : 'Start Video Call'}
+                    : 'Start Video Call'}
               </span>
             </button>
           )}
@@ -462,6 +454,24 @@ const DoctorConsultationWorkspace = ({
                     }
                   : undefined
               }
+              onSaveAudioRecording={
+                uploadCallAudioRecording
+                  ? async (payload) =>
+                      uploadCallAudioRecording({
+                        appointmentId: activeApt.id,
+                        meetingRoomId: activeApt.meetingRoomId,
+                        appointmentCustomId: activeApt.customId,
+                        doctorName,
+                        patientName: activeApt.patientName,
+                        recordedByRole: 'doctor',
+                        durationSeconds: payload.durationSeconds,
+                        sizeBytes: payload.sizeBytes,
+                        bitrateBps: payload.bitrateBps,
+                        mimeType: payload.mimeType,
+                        blob: payload.blob,
+                      })
+                  : undefined
+              }
               onHeartbeatCall={
                 heartbeatConsultationCall
                   ? () => void heartbeatConsultationCall(activeApt.id, 'doctor')
@@ -479,18 +489,12 @@ const DoctorConsultationWorkspace = ({
             <div className="dashboard-card" style={{ padding: '2rem', textAlign: 'center' }}>
               <VideoIcon size={32} className="text-teal" />
               <h3 style={{ margin: '10px 0 6px', fontSize: '1.05rem' }}>
-                {activeApt.callClosed
-                  ? 'Video Call Ended'
-                  : !canEnterVideo
-                    ? `Consultation Unlocks at ${activeApt.time}`
-                    : 'Video Room Ready'}
+                {activeApt.callClosed ? 'Video Call Ended' : 'Video Room Ready'}
               </h3>
               <p style={{ margin: '0 0 12px', fontSize: '0.84rem', color: 'var(--color-text-muted)' }}>
                 {activeApt.callClosed
                   ? 'Both doctor and patient have exited this consultation. Re-entry is disabled.'
-                  : !canEnterVideo
-                    ? `The Jitsi video call can only be opened when the prescribed appointment time (${activeApt.date} at ${activeApt.time}) arrives.`
-                    : 'Click "Start Video Call" above to launch the live Jitsi room.'}
+                  : 'Click "Start Video Call" above to launch the live Jitsi room.'}
               </p>
             </div>
           )}
@@ -814,6 +818,7 @@ export const DoctorConsultation = () => {
     heartbeatConsultationCall,
     leaveConsultationCall,
     uploadCallScreenshot,
+    uploadCallAudioRecording,
     getMedicalRecordDownloadUrl,
     medicalRecords,
     patients = [],
@@ -892,6 +897,7 @@ export const DoctorConsultation = () => {
       heartbeatConsultationCall={heartbeatConsultationCall}
       leaveConsultationCall={leaveConsultationCall}
       uploadCallScreenshot={uploadCallScreenshot}
+      uploadCallAudioRecording={uploadCallAudioRecording}
       getMedicalRecordDownloadUrl={getMedicalRecordDownloadUrl}
     />
   )

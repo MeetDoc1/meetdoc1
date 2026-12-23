@@ -25,7 +25,6 @@ import {
 } from '../../utils/paymentHold'
 import {
   canPatientEnterCall,
-  getAppointmentEndMs,
   withEffectiveAppointmentStatus,
 } from '../../utils/callEligibility'
 import type { Appointment } from '../../types/models'
@@ -44,6 +43,7 @@ export const PatientAppointments = () => {
     heartbeatConsultationCall,
     leaveConsultationCall,
     uploadCallScreenshot,
+    uploadCallAudioRecording,
   } = useApp()
   const specialtyOptions = useMemo(() => resolveSpecialtyOptions(specialties), [specialties])
 
@@ -193,8 +193,11 @@ export const PatientAppointments = () => {
     if (enterConsultationCall) {
       const res = await enterConsultationCall(apt.id, 'patient')
       if (!res.success) {
-        setPaymentActionError(res.error || 'Unable to enter video consultation.')
-        return
+        const isLegacyTimeGuard = /not arrived yet|has passed/i.test(res.error || '')
+        if (!isLegacyTimeGuard) {
+          setPaymentActionError(res.error || 'Unable to enter video consultation.')
+          return
+        }
       }
     }
     setActiveCallingApt(apt)
@@ -497,53 +500,42 @@ export const PatientAppointments = () => {
                                 </span>
                               </button>
                             )}
-                          {/* Join Call button: active only once scheduled time arrives, until doctor misses window or both exit */}
-                          {(apt.status === 'UPCOMING' || apt.status === 'RESCHEDULED' || apt.status === 'IN_PROGRESS') && (() => {
-                            const endMs = getAppointmentEndMs(apt)
-                            const windowPassedWithoutDoctor =
-                              apt.status !== 'IN_PROGRESS' && endMs !== null && nowMs > endMs
-                            return (
-                              <button
-                                type="button"
-                                className={`btn ${joinActive ? 'btn-primary' : 'btn-secondary'}`}
-                                disabled={!joinActive}
-                                onClick={() => void handleJoinPatientCall(apt)}
-                                style={{ padding: '6px 10px', fontSize: '0.78rem', gap: '4px' }}
-                                title={
-                                  joinActive
-                                    ? 'Click to enter HD virtual consultation'
-                                    : apt.callClosed
-                                    ? 'Call ended after both participants exited; re-entry is disabled'
-                                    : apt.paymentStatus === 'PENDING'
-                                    ? 'Complete payment first to unlock video consultation'
-                                    : windowPassedWithoutDoctor
-                                    ? 'Slot time passed and the doctor has not entered'
-                                    : 'Call button unlocks at scheduled appointment start time'
-                                }
-                              >
-                                <VideoIcon size={14} />
-                                <span>
-                                  {joinActive
-                                    ? apt.status === 'IN_PROGRESS'
-                                      ? language === 'bn'
-                                        ? 'ডাক্তার লাইভ • যুক্ত হোন'
-                                        : 'Doctor Live • Join Call'
-                                      : language === 'bn'
-                                      ? 'কল যুক্ত হোন'
-                                      : 'Join Call'
-                                    : apt.callClosed
+                          {/* Join Call button: open whenever paid, active, and not closed */}
+                          {(apt.status === 'UPCOMING' || apt.status === 'RESCHEDULED' || apt.status === 'IN_PROGRESS') && (
+                            <button
+                              type="button"
+                              className={`btn ${joinActive ? 'btn-primary' : 'btn-secondary'}`}
+                              disabled={!joinActive}
+                              onClick={() => void handleJoinPatientCall(apt)}
+                              style={{ padding: '6px 10px', fontSize: '0.78rem', gap: '4px' }}
+                              title={
+                                joinActive
+                                  ? 'Click to enter HD virtual consultation'
+                                  : apt.callClosed
+                                  ? 'Call ended after both participants exited; re-entry is disabled'
+                                  : 'Complete payment first to unlock video consultation'
+                              }
+                            >
+                              <VideoIcon size={14} />
+                              <span>
+                                {joinActive
+                                  ? apt.status === 'IN_PROGRESS'
                                     ? language === 'bn'
-                                      ? 'কল শেষ হয়েছে'
-                                      : 'Call Ended'
-                                    : windowPassedWithoutDoctor
-                                    ? language === 'bn'
-                                      ? 'ডাক্তার যোগ দেননি'
-                                      : 'Doctor Not Joined'
-                                    : 'Starts at ' + apt.time}
-                                </span>
-                              </button>
-                            )
-                          })()}
+                                      ? 'ডাক্তার লাইভ • যুক্ত হোন'
+                                      : 'Doctor Live • Join Call'
+                                    : language === 'bn'
+                                    ? 'কল যুক্ত হোন'
+                                    : 'Join Call'
+                                  : apt.callClosed
+                                  ? language === 'bn'
+                                    ? 'কল শেষ হয়েছে'
+                                    : 'Call Ended'
+                                  : language === 'bn'
+                                  ? 'পেমেন্ট বাকি'
+                                  : 'Payment Due'}
+                              </span>
+                            </button>
+                          )}
 
                           {/* View details */}
                           <button
@@ -971,6 +963,24 @@ export const PatientAppointments = () => {
                     blob: payload.blob,
                   })
                 }
+              : undefined
+          }
+          onSaveAudioRecording={
+            uploadCallAudioRecording
+              ? async (payload) =>
+                  uploadCallAudioRecording({
+                    appointmentId: activeCallingApt.id,
+                    meetingRoomId: activeCallingApt.meetingRoomId,
+                    appointmentCustomId: activeCallingApt.customId,
+                    doctorName: activeCallingApt.doctorName,
+                    patientName: currentPatient?.name || activeCallingApt.patientName,
+                    recordedByRole: 'patient',
+                    durationSeconds: payload.durationSeconds,
+                    sizeBytes: payload.sizeBytes,
+                    bitrateBps: payload.bitrateBps,
+                    mimeType: payload.mimeType,
+                    blob: payload.blob,
+                  })
               : undefined
           }
           onHeartbeatCall={

@@ -613,17 +613,17 @@ class _DoctorCalendarTabState extends State<DoctorCalendarTab> {
                         apt.callClosed
                             ? (lang == 'bn' ? 'কল শেষ' : 'Call Ended')
                             : canStart
-                            ? (lang == 'bn' ? 'কল শুরু' : 'Start Call')
-                            : 'Starts ${apt.time}',
+                            ? (lang == 'bn' ? 'এখনই কনসাল্ট' : 'Consult Now')
+                            : (lang == 'bn' ? 'অনুপলব্ধ' : 'Unavailable'),
                         style: const TextStyle(fontSize: 11),
                       ),
                     ),
                     IconButton(
                       tooltip: canStart
-                          ? 'Open Consultation Room'
+                          ? 'Consult Now / Open Room'
                           : apt.callClosed
                           ? 'Call ended after both exited'
-                          : 'Starts at ${apt.time}',
+                          : 'Consultation unavailable',
                       icon: Icon(
                         Icons.arrow_forward_ios_rounded,
                         size: 14,

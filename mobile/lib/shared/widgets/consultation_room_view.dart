@@ -37,8 +37,10 @@ Uri buildJitsiMeetingUri(
   final name = Uri.encodeComponent(
     (displayName ?? '').trim().isNotEmpty ? displayName!.trim() : 'MeetDoc User',
   );
+  // Disable 2-party direct P2P so audio/video relays through the Jitsi Videobridge (JVB)
+  // across separate networks (e.g. WiFi <-> mobile carrier NAT).
   return Uri.parse(
-    '$base/$room#config.prejoinPageEnabled=false&config.disableDeepLinking=true&userInfo.displayName="$name"',
+    '$base/$room#config.prejoinPageEnabled=false&config.disableDeepLinking=true&config.p2p.enabled=false&config.p2p.useStunTurn=true&config.useStunTurn=true&config.enableIceRestart=true&userInfo.displayName="$name"',
   );
 }
 
@@ -145,14 +147,23 @@ class _ConsultationRoomViewState extends State<ConsultationRoomView> {
       widget.role,
     );
     if (!res.success) {
-      if (mounted) {
-        setState(() {
-          _joiningInFlight = false;
-          _status = _JitsiCallStatus.error;
-          _statusDetail = res.error ?? 'Unable to enter video consultation.';
-        });
+      final err = res.error ?? '';
+      final isLegacyTimeGuard = RegExp(
+        r'not arrived yet|has passed',
+        caseSensitive: false,
+      ).hasMatch(err);
+      if (!isLegacyTimeGuard) {
+        if (mounted) {
+          setState(() {
+            _joiningInFlight = false;
+            _status = _JitsiCallStatus.error;
+            _statusDetail = err.isNotEmpty
+                ? err
+                : 'Unable to enter video consultation.';
+          });
+        }
+        return false;
       }
-      return false;
     }
     _enteredAttendance = true;
     _leftAttendance = false;
@@ -304,6 +315,14 @@ class _ConsultationRoomViewState extends State<ConsultationRoomView> {
           'startWithVideoMuted': _isVideoOff,
           'prejoinPageEnabled': false,
           'disableDeepLinking': true,
+          'useStunTurn': true,
+          'enableIceRestart': true,
+          // Force media relay via Jitsi Videobridge (JVB) instead of 2-party direct P2P
+          // so doctor (WiFi) and patient (mobile data / different WiFi) connect cleanly.
+          'p2p': {
+            'enabled': false,
+            'useStunTurn': true,
+          },
           'subject':
               'MeetDoc Consultation • ${widget.appointment.customId ?? widget.appointment.id}',
         },

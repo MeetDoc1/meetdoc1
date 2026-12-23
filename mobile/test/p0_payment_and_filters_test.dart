@@ -482,5 +482,97 @@ void main() {
         expect(find.textContaining('meetdoc-rahim-9231'), findsNothing);
       },
     );
+
+    testWidgets(
+      'DoctorAppointmentsTab provides separate Upcoming/Cancelled/No-Show tabs and sorts most upcoming first',
+      (WidgetTester tester) async {
+        final aptLatest = _makeAppointment(
+          'APT-LATE',
+          'UPCOMING',
+          date: '2026-12-25',
+          time: '16:00',
+        );
+        final aptSoonest = _makeAppointment(
+          'APT-SOON',
+          'UPCOMING',
+          date: '2026-12-17',
+          time: '09:00',
+        );
+        final aptLive = _makeAppointment(
+          'APT-LIVE',
+          'IN_PROGRESS',
+          date: '2026-12-16',
+          time: '11:00',
+        );
+        final aptCancelled = _makeAppointment(
+          'APT-CAN',
+          'CANCELLED',
+          date: '2026-12-16',
+          time: '10:00',
+        );
+        final aptNoShow = _makeAppointment(
+          'APT-NOS',
+          'NO_SHOW',
+          date: '2026-12-15',
+          time: '10:00',
+        );
+
+        final orderedPatient = filterPatientUpcomingAppointments(
+          [aptLatest, aptSoonest, aptLive, aptCancelled, aptNoShow],
+          'pat-1',
+        );
+        expect(orderedPatient.map((a) => a.id).toList(), [
+          'APT-LIVE',
+          'APT-SOON',
+          'APT-LATE',
+        ]);
+
+        final orderedDoctor = filterDoctorUpcomingAppointments(
+          [aptLatest, aptSoonest, aptLive, aptCancelled, aptNoShow],
+          'doc-1',
+        );
+        expect(orderedDoctor.map((a) => a.id).toList(), [
+          'APT-LIVE',
+          'APT-SOON',
+          'APT-LATE',
+        ]);
+
+        final state = _TestAppState(
+          testAppointments: [
+            aptLatest,
+            aptSoonest,
+            aptCancelled,
+            aptNoShow,
+          ],
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(body: DoctorAppointmentsTab(state: state)),
+          ),
+        );
+
+        expect(find.text('Upcoming (2)'), findsOneWidget);
+        expect(find.text('Cancelled (1)'), findsOneWidget);
+        expect(find.text('No-Show (1)'), findsOneWidget);
+
+        // Most upcoming (2026-12-17) appears above later date (2026-12-25)
+        final soonY = tester.getTopLeft(find.text('APT-SOON')).dy;
+        final lateY = tester.getTopLeft(find.text('APT-LATE')).dy;
+        expect(soonY, lessThan(lateY));
+
+        // Switch to Cancelled tab
+        await tester.tap(find.text('Cancelled (1)'));
+        await tester.pumpAndSettle();
+        expect(find.text('APT-CAN'), findsOneWidget);
+        expect(find.text('APT-SOON'), findsNothing);
+
+        // Switch to No-Show tab
+        await tester.tap(find.text('No-Show (1)'));
+        await tester.pumpAndSettle();
+        expect(find.text('APT-NOS'), findsOneWidget);
+        expect(find.text('APT-CAN'), findsNothing);
+      },
+    );
   });
 }

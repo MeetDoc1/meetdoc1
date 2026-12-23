@@ -4,6 +4,7 @@ export const AVATARS_BUCKET = 'avatars'
 export const MEDICAL_VAULT_BUCKET = 'medical_vault'
 export const DOCTOR_CREDENTIALS_BUCKET = 'doctor_credentials'
 export const CALL_SCREENSHOTS_BUCKET = 'call_screenshots'
+export const CALL_AUDIO_BUCKET = 'call_audio_recordings'
 
 const MAX_AVATAR_BYTES = 5 * 1024 * 1024 // 5 MB (matches 04_storage.sql)
 const MAX_MEDICAL_BYTES = 20 * 1024 * 1024 // 20 MB (matches 04_storage.sql)
@@ -235,6 +236,53 @@ export async function createCallScreenshotSignedUrl(
     .createSignedUrl(storagePath, expiresInSeconds)
   if (error || !data?.signedUrl) {
     throw new Error(error?.message || 'Unable to generate screenshot preview URL.')
+  }
+  return data.signedUrl
+}
+
+/**
+ * Uploads an ultra-compressed Opus consultation audio clip (~16 kbps mono) to
+ * `call_audio_recordings/{meetingRoomId}/{recordedDate}/{timestamp}_{role}_{rand}.{ext}`.
+ */
+export async function uploadCallAudioBlob(params: {
+  meetingRoomId: string
+  recordedDate: string
+  role: 'doctor' | 'patient'
+  blob: Blob
+  mimeType: string
+}): Promise<string> {
+  if (!isSupabaseConfigured) {
+    throw new Error('Supabase is not configured.')
+  }
+  const cleanMime = (params.mimeType || 'audio/webm').split(';')[0].trim().toLowerCase()
+  const ext = cleanMime === 'audio/ogg' ? 'ogg' : cleanMime === 'audio/mp4' ? 'm4a' : 'webm'
+  const suffix = Math.random().toString(36).slice(2, 8)
+  const storagePath = `${params.meetingRoomId}/${params.recordedDate}/${Date.now()}_${params.role}_${suffix}.${ext}`
+  const { error } = await supabase.storage
+    .from(CALL_AUDIO_BUCKET)
+    .upload(storagePath, params.blob, {
+      cacheControl: '3600',
+      upsert: false,
+      contentType: cleanMime,
+    })
+  if (error) {
+    throw new Error(`Audio upload failed: ${error.message}`)
+  }
+  return storagePath
+}
+
+export async function createCallAudioSignedUrl(
+  storagePath: string,
+  expiresInSeconds = 600
+): Promise<string> {
+  if (!isSupabaseConfigured) {
+    throw new Error('Supabase is not configured.')
+  }
+  const { data, error } = await supabase.storage
+    .from(CALL_AUDIO_BUCKET)
+    .createSignedUrl(storagePath, expiresInSeconds)
+  if (error || !data?.signedUrl) {
+    throw new Error(error?.message || 'Unable to generate secure audio playback URL.')
   }
   return data.signedUrl
 }

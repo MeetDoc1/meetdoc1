@@ -260,6 +260,26 @@ export interface CallScreenshotRecord {
   expiresAt: string
 }
 
+export interface CallAudioRecord {
+  id: string
+  appointmentId: string
+  meetingRoomId: string
+  appointmentCustomId?: string
+  doctorName: string
+  patientName: string
+  recordedByRole: 'doctor' | 'patient'
+  durationSeconds: number
+  sizeBytes: number
+  bitrateBps: number
+  mimeType: string
+  storagePath: string
+  recordedDate: string
+  recordedAt: string
+  expiresAt: string
+  /** Optional in-memory object URL fallback when offline or before Supabase migration 27 is applied */
+  localPreviewUrl?: string
+}
+
 export interface MedicalRecordItem {
   id: string
   customId?: string
