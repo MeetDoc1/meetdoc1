@@ -8,6 +8,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/supabase/supabase_config.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/voice/voice_navigation_bus.dart';
 import '../../models/models.dart';
 import '../../state/app_state.dart';
 
@@ -106,6 +107,7 @@ class _ConsultationRoomViewState extends State<ConsultationRoomView> {
   @override
   void initState() {
     super.initState();
+    VoiceNavigationBus.instance.setLiveCallActive(true);
     if (widget.autoJoin) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) {
@@ -117,6 +119,7 @@ class _ConsultationRoomViewState extends State<ConsultationRoomView> {
 
   @override
   void dispose() {
+    VoiceNavigationBus.instance.setLiveCallActive(false);
     _timer?.cancel();
     _heartbeatTimer?.cancel();
     _screenshotTimer?.cancel();

@@ -103,13 +103,78 @@ export function canDoctorEnterCall(
 }
 
 /**
+ * Doctor may launch an immediate "Consult Now" override at any time while
+ * an appointment is still active (UPCOMING/RESCHEDULED/IN_PROGRESS) and not closed.
+ */
+export function canDoctorConsultNow(
+  apt: Pick<Appointment, 'status' | 'callClosed'>
+): boolean {
+  return isActiveCallStatus(apt.status) && !apt.callClosed
+}
+
+interface StartDoctorCallDeps {
+  apt: Pick<Appointment, 'id' | 'status' | 'date' | 'time' | 'callClosed'>
+  nowMs?: number
+  immediate?: boolean
+  enterConsultationCall?: (
+    appointmentId: string,
+    role: 'doctor' | 'patient'
+  ) => Promise<{ success: boolean; error?: string }>
+  updateAppointmentStatus: (
+    appointmentId: string,
+    status: AppointmentStatus
+  ) => Promise<{ success: boolean; error?: string }>
+}
+
+/**
+ * Starts a doctor consultation via scheduled attendance RPC when slot time has
+ * arrived, or via immediate IN_PROGRESS status transition for Consult Now overrides.
+ */
+export async function startDoctorConsultationSession({
+  apt,
+  nowMs = Date.now(),
+  immediate = false,
+  enterConsultationCall,
+  updateAppointmentStatus,
+}: StartDoctorCallDeps): Promise<{ success: boolean; error?: string }> {
+  if (!canDoctorConsultNow(apt)) {
+    return {
+      success: false,
+      error: apt.callClosed
+        ? 'Video consultation has ended after both participants exited.'
+        : 'Consultation is no longer active.',
+    }
+  }
+
+  const slotArrived = canDoctorEnterCall(apt as Appointment, nowMs)
+  if (!immediate && !slotArrived) {
+    return {
+      success: false,
+      error: `Consultation call can only be started once the appointment time (${apt.time}) arrives.`,
+    }
+  }
+
+  if (slotArrived && enterConsultationCall) {
+    const rpcRes = await enterConsultationCall(apt.id, 'doctor')
+    if (rpcRes.success) return rpcRes
+    if (!immediate || !/not arrived yet/i.test(rpcRes.error || '')) {
+      return rpcRes
+    }
+  }
+
+  if (apt.status === 'UPCOMING' || apt.status === 'RESCHEDULED') {
+    return updateAppointmentStatus(apt.id, 'IN_PROGRESS')
+  }
+
+  return { success: true }
+}
+
+/**
  * Patient may click to enter a video call only when:
  * - The appointment is paid and not closed after both participants exited.
- * - The scheduled start time has arrived (no 10-minute early join window).
- * - If scheduled end time has already passed and the doctor has not entered
- *   (`status !== 'IN_PROGRESS'`), the patient cannot join.
- * - While `IN_PROGRESS` and not `callClosed`, the patient can join/stay even
- *   past scheduled end time until both exit.
+ * - While `IN_PROGRESS` (including when the doctor starts early via Consult Now)
+ *   and not `callClosed`, the patient can join/stay until both exit.
+ * - Otherwise, the scheduled start time has arrived and scheduled end time has not passed.
  */
 export function canPatientEnterCall(
   apt: Appointment,
@@ -121,7 +186,7 @@ export function canPatientEnterCall(
   const startMs = getAppointmentStartMs(apt)
   const endMs = getAppointmentEndMs(apt)
   if (startMs === null || endMs === null) return false
-  if (nowMs < startMs) return false
   if (apt.status === 'IN_PROGRESS') return true
+  if (nowMs < startMs) return false
   return nowMs <= endMs
 }

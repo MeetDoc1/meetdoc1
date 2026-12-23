@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import {
   BotIcon,
   SendIcon,
@@ -9,9 +9,14 @@ import {
   SparklesIcon,
   ArrowRightIcon,
   UserIcon,
+  MicIcon,
+  MicOffIcon,
+  VolumeIcon,
+  VolumeOffIcon,
 } from '../../components/Icons'
 import { useLanguage } from '../../context/useLanguage'
 import { useApp } from '../../context/AppContext'
+import { useVoiceRecognition, speakText, stopSpeaking } from '../../hooks/useVoiceRecognition'
 import { getApiBaseUrl } from '../../lib/apiConfig'
 import { askMedicalTriageWithAi, resetTriageSessionWithAi } from '../../lib/aiClient'
 import type { Doctor } from '../../types/doctor'
@@ -158,9 +163,12 @@ const SUGGESTED_PROMPTS: SuggestedPrompt[] = [
 export const PatientAiAssistant = () => {
   const { language } = useLanguage()
   const { doctors } = useApp()
+  const [searchParams, setSearchParams] = useSearchParams()
 
   const [sessionId, setSessionId] = useState<string>(() => `session-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`)
   const [inputMessage, setInputMessage] = useState('')
+  const [autoSpeak, setAutoSpeak] = useState(false)
+  const consumedPromptRef = useRef<string | null>(null)
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
       id: 'msg-init',
@@ -298,6 +306,9 @@ export const PatientAiAssistant = () => {
       }
 
       setMessages((prev) => [...prev, aiMsg])
+      if (autoSpeak && aiMsg.text) {
+        speakText(aiMsg.text.replace(/\*/g, ''), language)
+      }
 
       // Bind Symptom Summary chips exclusively to deduplicated backend present_symptoms
       if (Array.isArray(data.present_symptoms)) {
@@ -358,6 +369,36 @@ export const PatientAiAssistant = () => {
     }
   }
 
+  const dictation = useVoiceRecognition({
+    language,
+    mode: 'dictation',
+    preferredEngine: 'whisper',
+    onTranscriptReady: (transcript) => {
+      setInputMessage((prev) => (prev.trim() ? `${prev.trim()} ${transcript}` : transcript))
+    },
+  })
+
+  // Auto-consume ?prompt= handoff from global Voice Command Widget
+  useEffect(() => {
+    const promptParam = searchParams.get('prompt')?.trim()
+    if (!promptParam || consumedPromptRef.current === promptParam || isTyping) return
+    consumedPromptRef.current = promptParam
+
+    const nextParams = new URLSearchParams(searchParams)
+    nextParams.delete('prompt')
+    setSearchParams(nextParams, { replace: true })
+
+    const userMsg: ChatMessage = {
+      id: getNextMsgId(),
+      sender: 'user',
+      text: promptParam,
+      time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+    }
+    setMessages((prev) => [...prev, userMsg])
+    void sendQueryToBackend(promptParam)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams])
+
   const handleSelectPrompt = (prompt: SuggestedPrompt) => {
     if (isTyping) return
 
@@ -397,19 +438,45 @@ export const PatientAiAssistant = () => {
         <h2 className="portal-page-title">
           {language === 'bn' ? 'কিউরাএআই স্বাস্থ্য সহকারী' : 'CuraAI Assistant'}
         </h2>
-        <span
-          style={{
-            fontSize: '0.75rem',
-            fontWeight: 600,
-            color: '#9a3412',
-            backgroundColor: '#fff7ed',
-            border: '1px solid #fed7aa',
-            padding: '4px 10px',
-            borderRadius: '9999px',
-          }}
-        >
-          {language === 'bn' ? 'জরুরি অবস্থায় ৯৯৯ কল করুন' : 'Emergencies: Call 999'}
-        </span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            onClick={() => {
+              setAutoSpeak((prev) => {
+                if (prev) stopSpeaking()
+                return !prev
+              })
+            }}
+            aria-label={autoSpeak ? 'Disable read aloud' : 'Enable read aloud'}
+            title={
+              autoSpeak
+                ? language === 'bn'
+                  ? 'স্বয়ংক্রিয় ভয়েস পড়া বন্ধ করুন'
+                  : 'Auto-read AI replies: ON'
+                : language === 'bn'
+                ? 'স্বয়ংক্রিয় ভয়েস পড়া চালু করুন'
+                : 'Auto-read AI replies: OFF'
+            }
+            style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '0.76rem' }}
+          >
+            {autoSpeak ? <VolumeIcon size={15} /> : <VolumeOffIcon size={15} />}
+            <span>{autoSpeak ? (language === 'bn' ? 'ভয়েস চালু' : 'Voice ON') : (language === 'bn' ? 'ভয়েস বন্ধ' : 'Voice OFF')}</span>
+          </button>
+          <span
+            style={{
+              fontSize: '0.75rem',
+              fontWeight: 600,
+              color: '#9a3412',
+              backgroundColor: '#fff7ed',
+              border: '1px solid #fed7aa',
+              padding: '4px 10px',
+              borderRadius: '9999px',
+            }}
+          >
+            {language === 'bn' ? 'জরুরি অবস্থায় ৯৯৯ কল করুন' : 'Emergencies: Call 999'}
+          </span>
+        </div>
       </div>
 
       {/* Backend Connection Warning if triggered */}
@@ -694,11 +761,36 @@ export const PatientAiAssistant = () => {
                       style={{
                         fontSize: '0.68rem',
                         marginTop: '4px',
-                        textAlign: 'right',
-                        opacity: 0.7,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: isAi ? 'space-between' : 'flex-end',
+                        gap: '8px',
+                        opacity: 0.78,
                       }}
                     >
-                      {m.time}
+                      {isAi && (
+                        <button
+                          type="button"
+                          onClick={() => speakText(m.text.replace(/\*/g, ''), language)}
+                          aria-label={language === 'bn' ? 'উত্তর শুনুন' : 'Read reply aloud'}
+                          title={language === 'bn' ? 'উত্তর শুনুন' : 'Read reply aloud'}
+                          style={{
+                            border: 'none',
+                            background: 'transparent',
+                            color: 'inherit',
+                            cursor: 'pointer',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '4px',
+                            padding: '2px 4px',
+                            fontSize: '0.7rem',
+                          }}
+                        >
+                          <VolumeIcon size={12} />
+                          <span>{language === 'bn' ? 'শুনুন' : 'Listen'}</span>
+                        </button>
+                      )}
+                      <span>{m.time}</span>
                     </div>
                   </div>
 
@@ -769,15 +861,44 @@ export const PatientAiAssistant = () => {
               type="text"
               className="form-input"
               placeholder={
-                language === 'bn'
-                  ? 'আপনার লক্ষণ লিখুন...'
-                  : 'Describe how you feel (e.g., burning chest pain)...'
+                dictation.isListening
+                  ? language === 'bn'
+                    ? 'শুনছি... কথা বলুন'
+                    : 'Listening... speak your symptoms'
+                  : dictation.isTranscribing
+                  ? language === 'bn'
+                    ? 'ভয়েস লেখা হচ্ছে...'
+                    : 'Transcribing with Whisper...'
+                  : language === 'bn'
+                  ? 'আপনার লক্ষণ লিখুন বা মাইকে বলুন...'
+                  : 'Describe how you feel or tap Mic to speak...'
               }
-              value={inputMessage}
-              disabled={isTyping}
+              value={dictation.interimTranscript ? `${inputMessage}${inputMessage ? ' ' : ''}${dictation.interimTranscript}` : inputMessage}
+              disabled={isTyping || dictation.isTranscribing}
               onChange={(e) => setInputMessage(e.target.value)}
               style={{ flex: 1, fontSize: '0.86rem', minWidth: 0 }}
             />
+            {dictation.isSupported && (
+              <button
+                type="button"
+                className={`btn btn-sm ${dictation.isListening ? 'btn-danger' : 'btn-secondary'}`}
+                disabled={isTyping || dictation.isTranscribing}
+                onClick={dictation.toggleListening}
+                aria-label={dictation.isListening ? 'Stop symptom dictation' : 'Dictate symptoms with microphone'}
+                title={
+                  dictation.isListening
+                    ? language === 'bn'
+                      ? 'রেকর্ডিং বন্ধ করুন'
+                      : 'Stop recording'
+                    : language === 'bn'
+                    ? 'ভয়েসে উপসর্গ বলুন'
+                    : 'Speak symptoms (Whisper / Voice)'
+                }
+                style={{ padding: '6px 10px', flexShrink: 0 }}
+              >
+                {dictation.isListening ? <MicOffIcon size={15} /> : <MicIcon size={15} />}
+              </button>
+            )}
             <button
               type="submit"
               className="btn btn-primary btn-sm"

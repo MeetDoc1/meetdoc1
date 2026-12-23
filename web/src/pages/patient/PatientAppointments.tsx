@@ -193,8 +193,13 @@ export const PatientAppointments = () => {
     if (enterConsultationCall) {
       const res = await enterConsultationCall(apt.id, 'patient')
       if (!res.success) {
-        setPaymentActionError(res.error || 'Unable to enter video consultation.')
-        return
+        // Allow joining early when the doctor launched Consult Now (IN_PROGRESS) before slot start
+        const allowEarlyJoin =
+          apt.status === 'IN_PROGRESS' && /not arrived yet/i.test(res.error || '')
+        if (!allowEarlyJoin) {
+          setPaymentActionError(res.error || 'Unable to enter video consultation.')
+          return
+        }
       }
     }
     setActiveCallingApt(apt)

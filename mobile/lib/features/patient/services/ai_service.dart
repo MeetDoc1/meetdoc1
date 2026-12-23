@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 
+import '../../../core/voice/voice_command_models.dart';
+
 class CuraAiResponse {
   final String sessionId;
   final String status;
@@ -165,6 +167,70 @@ class AiService {
       return response.statusCode == 200;
     } catch (_) {
       return false;
+    } finally {
+      client.close();
+    }
+  }
+
+  /// Sends a base64 audio clip to FastAPI POST /transcribe (Groq Whisper)
+  Future<String> transcribeAudio({
+    required String audioBase64,
+    String mimeType = 'audio/m4a',
+    String language = 'en',
+    String mode = 'command',
+    Duration timeout = const Duration(seconds: 25),
+  }) async {
+    final client = HttpClient();
+    client.connectionTimeout = timeout;
+    try {
+      final uri = Uri.parse('$baseUrl/transcribe');
+      final request = await client.postUrl(uri).timeout(timeout);
+      request.headers.contentType = ContentType.json;
+      request.write(jsonEncode({
+        'audio_base64': audioBase64,
+        'mime_type': mimeType,
+        'language': language,
+        'mode': mode,
+      }));
+      final response = await request.close().timeout(timeout);
+      final responseBody = await response.transform(utf8.decoder).join();
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        final data = jsonDecode(responseBody) as Map<String, dynamic>;
+        return (data['transcript'] ?? '').toString().trim();
+      }
+      throw HttpException('Transcribe failed (${response.statusCode}): $responseBody', uri: uri);
+    } finally {
+      client.close();
+    }
+  }
+
+  /// Sends a free-form spoken transcript to FastAPI POST /voice-command for role-aware AI intent routing
+  Future<VoiceCommandResult> parseVoiceCommand({
+    required String transcript,
+    required String role,
+    required String language,
+    String? currentRoute,
+    Duration timeout = const Duration(seconds: 15),
+  }) async {
+    final client = HttpClient();
+    client.connectionTimeout = timeout;
+    try {
+      final uri = Uri.parse('$baseUrl/voice-command');
+      final request = await client.postUrl(uri).timeout(timeout);
+      request.headers.contentType = ContentType.json;
+      request.write(jsonEncode({
+        'transcript': transcript,
+        'role': role,
+        'language': language,
+        'current_route': currentRoute,
+      }));
+      final response = await request.close().timeout(timeout);
+      final responseBody = await response.transform(utf8.decoder).join();
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        final data = jsonDecode(responseBody) as Map<String, dynamic>;
+        return VoiceCommandResult.fromJson(data);
+      }
+      throw HttpException('Voice command failed (${response.statusCode}): $responseBody', uri: uri);
     } finally {
       client.close();
     }

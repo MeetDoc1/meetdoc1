@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import '../../state/app_state_provider.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/localization/app_translations.dart';
+import '../../core/voice/voice_command_models.dart';
+import '../../core/voice/voice_navigation_bus.dart';
 import '../../shared/widgets/brand_logo.dart';
 import 'screens/doctor_dashboard_tab.dart';
 import 'screens/doctor_calendar_tab.dart';
@@ -21,6 +23,52 @@ class DoctorShell extends StatefulWidget {
 
 class _DoctorShellState extends State<DoctorShell> {
   int _currentIndex = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    VoiceNavigationBus.instance.registerHandler(_handleVoiceCommand);
+  }
+
+  @override
+  void dispose() {
+    VoiceNavigationBus.instance.unregisterHandler(_handleVoiceCommand);
+    super.dispose();
+  }
+
+  void _handleVoiceCommand(VoiceCommandResult result) {
+    if (!mounted || result.action != 'navigate') return;
+    final state = AppStateProvider.of(context);
+    switch (result.target) {
+      case 'dashboard':
+        setState(() => _currentIndex = 0);
+        break;
+      case 'calendar':
+        setState(() => _currentIndex = 1);
+        break;
+      case 'appointments':
+        setState(() => _currentIndex = 2);
+        break;
+      case 'patients':
+        setState(() => _currentIndex = 3);
+        break;
+      case 'profile':
+        setState(() => _currentIndex = 4);
+        break;
+      case 'schedule':
+        Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => DoctorScheduleScreen(state: state)),
+        );
+        break;
+      case 'notifications':
+        Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => DoctorNotificationsScreen(state: state)),
+        );
+        break;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
