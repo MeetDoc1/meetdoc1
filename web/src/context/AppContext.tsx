@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react'
+import React, { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import type {
   Role,
@@ -143,6 +143,28 @@ export interface UpdateDoctorApplicationPayload {
   newCredentialFiles?: DoctorCredentialFileInput[]
 }
 
+export interface DoctorAccountSignUpPayload {
+  email: string
+  password: string
+  fullName: string
+  phone?: string
+  preferredLanguage?: 'en' | 'bn'
+}
+
+export interface DoctorOnboardingPayload {
+  fullName: string
+  fullNameBn?: string
+  phone?: string
+  bmdcRegNumber: string
+  nidNumber: string
+  specialty: string
+  degrees: string
+  affiliation?: string
+  gender?: DbDoctorGender
+  consultationFee?: number
+  credentialFiles: DoctorCredentialFileInput[]
+}
+
 export interface ResubmitDoctorApplicationPayload {
   applicationId: string
   userId: string
@@ -157,6 +179,8 @@ export interface ResubmitDoctorApplicationPayload {
   newCredentialFiles?: DoctorCredentialFileInput[]
 }
 
+export type AccountPortal = 'patient' | 'doctor' | 'doctor_pending' | 'admin' | null
+
 interface AppContextType {
   // Supabase & Auth state
   isSupabaseReady: boolean
@@ -168,21 +192,29 @@ interface AppContextType {
   dataError: string | null
 
   // Role & active authenticated entities
+  accountPortal: AccountPortal
   currentRole: Role
   currentPatient: PatientProfile | null
   currentDoctor: Doctor | null
+  myDoctorApplication: DoctorApplicationItem | null
+  applicantNotifications: NotificationItem[]
 
   // Auth Actions
   signIn: (
     email: string,
-    password: string
+    password: string,
+    preferredRole?: 'patient' | 'doctor'
   ) => Promise<{
     success: boolean
     role?: Role
     error?: string
+    needsDoctorOnboarding?: boolean
     infoRequestedApplication?: DoctorApplicationItem
   }>
-  signInWithGoogle: (redirectPath?: string | null) => Promise<{ success: boolean; error?: string }>
+  signInWithGoogle: (
+    redirectPath?: string | null,
+    preferredRole?: 'patient' | 'doctor'
+  ) => Promise<{ success: boolean; error?: string }>
   signUpPatient: (params: {
     email: string
     password: string
@@ -190,8 +222,13 @@ interface AppContextType {
     phone?: string
     preferredLanguage?: 'en' | 'bn'
   }) => Promise<{ success: boolean; requiresEmailVerification?: boolean; error?: string }>
+  signUpDoctorAccount: (
+    params: DoctorAccountSignUpPayload
+  ) => Promise<{ success: boolean; requiresEmailVerification?: boolean; error?: string }>
   signUpDoctor: (params: DoctorSignUpPayload) => Promise<ActionResult>
+  submitDoctorOnboarding: (params: DoctorOnboardingPayload) => Promise<ActionResult>
   resubmitDoctorApplication: (payload: ResubmitDoctorApplicationPayload) => Promise<ActionResult>
+  refreshMyDoctorApplication: () => Promise<DoctorApplicationItem | null>
   signOut: () => Promise<void>
   refreshAllData: () => Promise<void>
 
@@ -505,12 +542,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [session, setSession] = useState<Session | null>(null)
   const [authUser, setAuthUser] = useState<AuthUserProfile | null>(null)
   const [authLoading, setAuthLoading] = useState<boolean>(isSupabaseConfigured)
+  const resolvedUserIdRef = useRef<string | null>(null)
   const [dataLoading, setDataLoading] = useState<boolean>(false)
   const [dataError, setDataError] = useState<string | null>(null)
 
   const [specialties, setSpecialties] = useState<SpecialtyItem[]>([])
   const [doctors, setDoctors] = useState<Doctor[]>([])
   const [doctorApplications, setDoctorApplications] = useState<DoctorApplicationItem[]>([])
+  const [myDoctorApplication, setMyDoctorApplication] = useState<DoctorApplicationItem | null>(null)
+  const [applicantNotifications, setApplicantNotifications] = useState<NotificationItem[]>([])
   const [patients, setPatients] = useState<PatientProfile[]>([])
   const [appointments, setAppointments] = useState<Appointment[]>([])
   const [doctorSchedules, setDoctorSchedules] = useState<Record<string, DoctorScheduleDay[]>>({})
@@ -526,6 +566,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const clearPrivateCollections = useCallback(() => {
     setPatients([])
     setDoctorApplications([])
+    setMyDoctorApplication(null)
+    setApplicantNotifications([])
     setAppointments([])
     setTransactions([])
     setNotifications([])
@@ -535,39 +577,175 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setMedicalRecords([])
   }, [])
 
-  const loadProfileForSession = useCallback(async (activeSession: Session | null): Promise<AuthUserProfile | null> => {
-    if (!isSupabaseConfigured || !activeSession?.user) {
-      setAuthUser(null)
-      return null
-    }
+  const loadApplicantStateForUser = useCallback(
+    async (userId: string | null | undefined): Promise<DoctorApplicationItem | null> => {
+      if (!isSupabaseConfigured || !userId) {
+        setMyDoctorApplication(null)
+        setApplicantNotifications([])
+        return null
+      }
 
-    const { data, error } = await supabase
-      .from('profiles')
-      .select('*')
-      .eq('id', activeSession.user.id)
-      .maybeSingle()
+      const [appRes, notifRes] = await Promise.all([
+        supabase.from('doctor_applications').select('*').eq('user_id', userId).maybeSingle(),
+        supabase
+          .from('notifications')
+          .select('*')
+          .eq('recipient_id', userId)
+          .order('created_at', { ascending: false })
+          .limit(20),
+      ])
 
-    if (error) {
-      console.error('Failed to fetch authenticated profile:', error.message)
-      setDataError(`Unable to load user profile: ${error.message}`)
-      setAuthUser(null)
-      return null
-    }
+      const mappedApp = appRes.data
+        ? mapDoctorApplicationRow(appRes.data as DbDoctorApplicationRow)
+        : null
+      setMyDoctorApplication(mappedApp)
 
-    if (!data) {
-      setDataError('Authenticated user has no matching row in public.profiles.')
-      setAuthUser(null)
-      return null
-    }
+      if (notifRes.data) {
+        setApplicantNotifications(
+          (notifRes.data as DbNotificationRow[]).map((n) => ({
+            id: n.id,
+            recipientRole: n.recipient_role,
+            recipientId: n.recipient_id,
+            title: n.title,
+            titleBn: n.title_bn || n.title,
+            message: n.message,
+            messageBn: n.message_bn || n.message,
+            timestamp: formatTimestamp(n.created_at),
+            read: n.read,
+            category: n.category,
+            link: n.link || undefined,
+          }))
+        )
+      }
 
-    const mapped = mapProfile(data as DbProfileRow)
-    if (mapped.accountStatus !== 'active') {
-      setAuthUser(null)
-      return null
-    }
-    setAuthUser(mapped)
-    return mapped
-  }, [])
+      return mappedApp
+    },
+    []
+  )
+
+  const synchronizeAuthSession = useCallback(
+    async (
+      incomingSession: Session | null
+    ): Promise<{ session: Session | null; profile: AuthUserProfile | null }> => {
+      if (!isSupabaseConfigured || !incomingSession?.user) {
+        resolvedUserIdRef.current = null
+        setSession(null)
+        setAuthUser(null)
+        setMyDoctorApplication(null)
+        setApplicantNotifications([])
+        return { session: null, profile: null }
+      }
+
+      resolvedUserIdRef.current = incomingSession.user.id
+      let activeSession = incomingSession
+      let pendingOAuthIntent: 'patient' | 'doctor' | null = null
+      try {
+        const urlParams = new URLSearchParams(window.location.search)
+        const qIntent = urlParams.get('oauth_intent')
+        const sIntent =
+          window.sessionStorage.getItem('meetdoc_oauth_intent') ||
+          window.sessionStorage.getItem('meetdoc_oauth_role')
+        const rawIntent = qIntent || sIntent
+        if (rawIntent === 'doctor' || rawIntent === 'patient') {
+          pendingOAuthIntent = rawIntent
+        }
+        window.sessionStorage.removeItem('meetdoc_oauth_intent')
+        window.sessionStorage.removeItem('meetdoc_oauth_role')
+      } catch {
+        // sessionStorage unavailable
+      }
+
+      const [profRes, appState] = await Promise.all([
+        supabase.from('profiles').select('*').eq('id', activeSession.user.id).maybeSingle(),
+        loadApplicantStateForUser(activeSession.user.id),
+      ])
+
+      if (profRes.error) {
+        console.error('Failed to fetch authenticated profile:', profRes.error.message)
+        setDataError(`Unable to load user profile: ${profRes.error.message}`)
+        setSession(activeSession)
+        setAuthUser(null)
+        return { session: activeSession, profile: null }
+      }
+
+      if (!profRes.data) {
+        setDataError('Authenticated user has no matching row in public.profiles.')
+        setSession(activeSession)
+        setAuthUser(null)
+        return { session: activeSession, profile: null }
+      }
+
+      const mapped = mapProfile(profRes.data as DbProfileRow)
+      let currentSignupIntent = activeSession.user.user_metadata?.signup_intent as
+        | string
+        | undefined
+
+      // Permanently bind Google registration role in Supabase Auth user_metadata
+      if (mapped.role !== 'doctor' && mapped.role !== 'admin') {
+        if (Boolean(appState) || currentSignupIntent === 'doctor') {
+          if (currentSignupIntent !== 'doctor') {
+            currentSignupIntent = 'doctor'
+            const { data: updated } = await supabase.auth.updateUser({
+              data: { signup_intent: 'doctor' },
+            })
+            if (updated.user) {
+              activeSession = { ...activeSession, user: updated.user }
+            }
+          }
+        } else if (pendingOAuthIntent === 'doctor' && currentSignupIntent !== 'patient') {
+          const { count: existingPatientApts } = await supabase
+            .from('appointments')
+            .select('id', { count: 'exact', head: true })
+          if ((existingPatientApts ?? 0) === 0) {
+            currentSignupIntent = 'doctor'
+            const { data: updated } = await supabase.auth.updateUser({
+              data: { signup_intent: 'doctor' },
+            })
+            if (updated.user) {
+              activeSession = { ...activeSession, user: updated.user }
+            }
+          } else {
+            currentSignupIntent = 'patient'
+            const { data: updated } = await supabase.auth.updateUser({
+              data: { signup_intent: 'patient' },
+            })
+            if (updated.user) {
+              activeSession = { ...activeSession, user: updated.user }
+            }
+          }
+        } else if (currentSignupIntent !== 'patient') {
+          currentSignupIntent = 'patient'
+          const { data: updated } = await supabase.auth.updateUser({
+            data: { signup_intent: 'patient' },
+          })
+          if (updated.user) {
+            activeSession = { ...activeSession, user: updated.user }
+          }
+        }
+      }
+
+      setSession(activeSession)
+
+      if (mapped.accountStatus === 'suspended') {
+        setAuthUser(mapped)
+        return { session: activeSession, profile: null }
+      }
+
+      const isDoctorPendingAccount =
+        mapped.role !== 'doctor' &&
+        mapped.role !== 'admin' &&
+        (Boolean(appState && appState.status !== 'APPROVED') || currentSignupIntent === 'doctor')
+
+      if (mapped.accountStatus !== 'active' || isDoctorPendingAccount) {
+        setAuthUser(null)
+        return { session: activeSession, profile: null }
+      }
+
+      setAuthUser(mapped)
+      return { session: activeSession, profile: mapped }
+    },
+    [loadApplicantStateForUser]
+  )
 
   const loadAllData = useCallback(
     async (activeProfile: AuthUserProfile | null) => {
@@ -917,6 +1095,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     await loadAllData(authUser)
   }, [authUser, loadAllData])
 
+  const refreshMyDoctorApplication = useCallback(async () => {
+    const uid = session?.user?.id
+    if (!uid) return null
+    const updatedApp = await loadApplicantStateForUser(uid)
+    if (updatedApp?.status === 'APPROVED' && session) {
+      const { profile } = await synchronizeAuthSession(session)
+      if (profile) {
+        await loadAllData(profile)
+      }
+    }
+    return updatedApp
+  }, [session, loadApplicantStateForUser, synchronizeAuthSession, loadAllData])
+
   // Bootstrap Supabase auth session + listener
   useEffect(() => {
     if (!isSupabaseConfigured) {
@@ -929,8 +1120,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setAuthLoading(true)
       const { data } = await supabase.auth.getSession()
       if (!isMounted) return
-      setSession(data.session)
-      const profile = await loadProfileForSession(data.session)
+      const { profile } = await synchronizeAuthSession(data.session)
       if (!isMounted) return
       await loadAllData(profile)
       if (isMounted) setAuthLoading(false)
@@ -938,12 +1128,47 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     void init()
 
-    const { data: authSub } = supabase.auth.onAuthStateChange((_event, nextSession) => {
-      setSession(nextSession)
+    const { data: authSub } = supabase.auth.onAuthStateChange((event, nextSession) => {
+      // Initial session is handled once by init()
+      if (event === 'INITIAL_SESSION') {
+        return
+      }
+
+      const nextUid = nextSession?.user?.id ?? null
+
+      // Tab switch / window refocus / token refresh for the ALREADY-authenticated user:
+      // Update token silently in place — NEVER toggle authLoading or unmount active pages!
+      if (
+        event === 'TOKEN_REFRESHED' ||
+        event === 'USER_UPDATED' ||
+        (nextUid !== null && nextUid === resolvedUserIdRef.current)
+      ) {
+        if (nextSession) {
+          setSession(nextSession)
+        }
+        return
+      }
+
+      if (event === 'SIGNED_OUT' || !nextSession) {
+        resolvedUserIdRef.current = null
+        setSession(null)
+        setAuthUser(null)
+        setMyDoctorApplication(null)
+        setApplicantNotifications([])
+        clearPrivateCollections()
+        void loadAllData(null)
+        if (isMounted) setAuthLoading(false)
+        return
+      }
+
+      // Genuinely new login session (only on fresh login)
+      resolvedUserIdRef.current = nextUid
+      setAuthLoading(true)
       void (async () => {
-        const profile = await loadProfileForSession(nextSession)
+        const { profile } = await synchronizeAuthSession(nextSession)
+        if (!isMounted) return
         await loadAllData(profile)
-        setAuthLoading(false)
+        if (isMounted) setAuthLoading(false)
       })()
     })
 
@@ -951,7 +1176,34 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       isMounted = false
       authSub.subscription.unsubscribe()
     }
-  }, [loadProfileForSession, loadAllData])
+  }, [synchronizeAuthSession, loadAllData, clearPrivateCollections])
+
+  // Live Realtime updates for doctor applicants waiting on /doctor-onboarding
+  useEffect(() => {
+    if (!isSupabaseConfigured || !session?.user?.id) return
+    const uid = session.user.id
+    const onboardingChannel = supabase
+      .channel(`meetdoc-onboarding-${uid}`)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'doctor_applications', filter: `user_id=eq.${uid}` },
+        () => {
+          void refreshMyDoctorApplication()
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'notifications', filter: `recipient_id=eq.${uid}` },
+        () => {
+          void loadApplicantStateForUser(uid)
+        }
+      )
+      .subscribe()
+
+    return () => {
+      void supabase.removeChannel(onboardingChannel)
+    }
+  }, [session?.user?.id, refreshMyDoctorApplication, loadApplicantStateForUser])
 
   // Cross-platform Supabase Realtime subscriptions
   useEffect(() => {
@@ -1005,6 +1257,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // Derived active identities strictly from authenticated Supabase user
   const currentRole: Role = authUser?.role ?? 'patient'
 
+  const accountPortal = useMemo<AccountPortal>(() => {
+    if (authUser) {
+      if (authUser.role === 'admin') return 'admin'
+      if (authUser.role === 'doctor') return 'doctor'
+      if (
+        (myDoctorApplication && myDoctorApplication.status !== 'APPROVED') ||
+        session?.user?.user_metadata?.signup_intent === 'doctor'
+      ) {
+        return 'doctor_pending'
+      }
+      return 'patient'
+    }
+    if (
+      session?.user &&
+      (Boolean(myDoctorApplication) || session.user.user_metadata?.signup_intent === 'doctor')
+    ) {
+      return myDoctorApplication?.status === 'APPROVED' ? 'doctor' : 'doctor_pending'
+    }
+    return null
+  }, [authUser, session, myDoctorApplication])
+
   const currentPatient = useMemo<PatientProfile | null>(() => {
     if (!authUser || authUser.role !== 'patient') return null
     return patients.find((p) => p.userId === authUser.id) || null
@@ -1046,13 +1319,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // --- Auth Actions ---
   const signIn = async (
     email: string,
-    password: string
+    password: string,
+    _preferredRole?: 'patient' | 'doctor'
   ): Promise<{
     success: boolean
     role?: Role
     error?: string
+    needsDoctorOnboarding?: boolean
     infoRequestedApplication?: DoctorApplicationItem
   }> => {
+    void _preferredRole
     if (!isSupabaseConfigured) {
       return {
         success: false,
@@ -1066,6 +1342,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (error || !data.session) {
       return { success: false, error: error?.message || 'Invalid credentials.' }
     }
+    resolvedUserIdRef.current = data.session.user.id
 
     const { data: rawProfile, error: profError } = await supabase
       .from('profiles')
@@ -1081,55 +1358,57 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
 
     const profile = mapProfile(rawProfile as DbProfileRow)
-    if (profile.accountStatus !== 'active') {
-      let statusMessage = 'Your account is currently inactive. Please contact platform administration.'
-      if (profile.accountStatus === 'suspended') {
-        statusMessage = 'Your account has been suspended by platform administration.'
-      } else {
-        const { data: appRow } = await supabase
-          .from('doctor_applications')
-          .select('*')
-          .eq('user_id', profile.id)
-          .maybeSingle()
-
-        if (appRow) {
-          const mappedApp = mapDoctorApplicationRow(appRow as DbDoctorApplicationRow)
-          if (mappedApp.status === 'INFO_REQUESTED') {
-            // Keep session active ONLY for the inline resubmit form (authUser remains null so dashboards stay locked)
-            setSession(data.session)
-            setAuthUser(null)
-            return {
-              success: false,
-              infoRequestedApplication: mappedApp,
-              error:
-                mappedApp.infoRequestMessage ||
-                'Platform administration requested additional information before approving your doctor account.',
-            }
-          }
-          if (mappedApp.status === 'PENDING') {
-            statusMessage =
-              'Your doctor registration request is currently pending Admin approval. You can sign in as soon as an administrator approves your credentials.'
-          } else if (mappedApp.status === 'REJECTED') {
-            statusMessage = mappedApp.rejectionReason
-              ? `Your doctor registration request was declined: ${mappedApp.rejectionReason}`
-              : 'Your doctor registration request was declined by platform administration.'
-          }
-        }
-      }
+    if (profile.accountStatus === 'suspended') {
+      resolvedUserIdRef.current = null
       await supabase.auth.signOut()
       setSession(null)
       setAuthUser(null)
-      return { success: false, error: statusMessage }
+      return {
+        success: false,
+        error: 'Your account has been suspended by platform administration.',
+      }
+    }
+
+    const appState = await loadApplicantStateForUser(profile.id)
+    const isDoctorPending =
+      profile.role !== 'doctor' &&
+      profile.role !== 'admin' &&
+      (Boolean(appState && appState.status !== 'APPROVED') ||
+        data.session.user.user_metadata?.signup_intent === 'doctor')
+
+    // Unapproved Doctor accounts (inactive OR registered as doctor) go exclusively to /doctor-onboarding
+    if (isDoctorPending) {
+      setSession(data.session)
+      setAuthUser(null)
+      return {
+        success: true,
+        needsDoctorOnboarding: true,
+        infoRequestedApplication:
+          appState?.status === 'INFO_REQUESTED' ? appState : undefined,
+      }
+    }
+
+    if (profile.accountStatus !== 'active') {
+      resolvedUserIdRef.current = null
+      await supabase.auth.signOut()
+      setSession(null)
+      setAuthUser(null)
+      return {
+        success: false,
+        error: 'Your account is currently inactive. Please contact platform administration.',
+      }
     }
 
     setSession(data.session)
     setAuthUser(profile)
     await loadAllData(profile)
+
     return { success: true, role: profile.role }
   }
 
   const signInWithGoogle = async (
-    redirectPath?: string | null
+    redirectPath?: string | null,
+    registrationRole?: 'patient' | 'doctor'
   ): Promise<{ success: boolean; error?: string }> => {
     if (!isSupabaseConfigured) {
       return {
@@ -1160,11 +1439,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     }
 
-    const safeTarget =
-      redirectPath && redirectPath.startsWith('/')
-        ? `/login?redirect=${encodeURIComponent(redirectPath)}`
-        : '/login'
-    const redirectTo = `${window.location.origin}${safeTarget}`
+    try {
+      window.sessionStorage.removeItem('meetdoc_oauth_role')
+      if (registrationRole === 'doctor' || registrationRole === 'patient') {
+        window.sessionStorage.setItem('meetdoc_oauth_intent', registrationRole)
+      } else {
+        window.sessionStorage.removeItem('meetdoc_oauth_intent')
+      }
+    } catch {
+      // sessionStorage unavailable
+    }
+
+    const params = new URLSearchParams()
+    if (redirectPath && redirectPath.startsWith('/')) {
+      params.set('redirect', redirectPath)
+    }
+    if (registrationRole === 'doctor' || registrationRole === 'patient') {
+      params.set('oauth_intent', registrationRole)
+    }
+    const qs = params.toString()
+    const redirectTo = `${window.location.origin}/login${qs ? `?${qs}` : ''}`
     const { error } = await supabase.auth.signInWithOAuth({
       provider: 'google',
       options: { redirectTo },
@@ -1173,6 +1467,138 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return { success: false, error: error.message }
     }
     return { success: true }
+  }
+
+  const signUpDoctorAccount = async (
+    params: DoctorAccountSignUpPayload
+  ): Promise<{ success: boolean; requiresEmailVerification?: boolean; error?: string }> => {
+    if (!isSupabaseConfigured) {
+      return {
+        success: false,
+        error: 'Supabase is not configured. Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY to web/.env.',
+      }
+    }
+
+    const { data, error } = await supabase.auth.signUp({
+      email: params.email.trim(),
+      password: params.password,
+      options: {
+        data: {
+          full_name: params.fullName.trim(),
+          phone: params.phone?.trim() || null,
+          preferred_language: params.preferredLanguage || 'en',
+          signup_intent: 'doctor',
+        },
+      },
+    })
+
+    if (error) {
+      return { success: false, error: error.message }
+    }
+    if (!data.user) {
+      return { success: false, error: 'Unable to create doctor account. Please try again.' }
+    }
+    if (Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+      return {
+        success: false,
+        error: 'An account with this email already exists. Please sign in under the Doctor tab to continue.',
+      }
+    }
+
+    if (data.session) {
+      resolvedUserIdRef.current = data.session.user.id
+      setSession(data.session)
+      setAuthUser(null)
+      await loadApplicantStateForUser(data.session.user.id)
+      return { success: true, requiresEmailVerification: false }
+    }
+
+    return { success: true, requiresEmailVerification: true }
+  }
+
+  const submitDoctorOnboarding = async (params: DoctorOnboardingPayload): Promise<ActionResult> => {
+    if (!isSupabaseConfigured) {
+      return {
+        success: false,
+        error: 'Supabase is not configured. Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY to web/.env.',
+      }
+    }
+
+    const activeUser = session?.user
+    if (!activeUser?.id || !activeUser.email) {
+      return {
+        success: false,
+        error: 'Please sign in as a Doctor with Google or Email before uploading your certifications.',
+      }
+    }
+
+    if (!params.bmdcRegNumber.trim()) {
+      return { success: false, error: 'BMDC License / Registration ID is required.' }
+    }
+    if (!params.nidNumber.trim()) {
+      return { success: false, error: 'National ID (NID) or Passport number is required.' }
+    }
+    if (!params.degrees.trim()) {
+      return { success: false, error: 'Medical degree / qualification (e.g. MBBS, FCPS) is required.' }
+    }
+
+    const hasBmdc = params.credentialFiles.some((f) => f.type === 'bmdc_certificate')
+    const hasNid = params.credentialFiles.some((f) => f.type === 'nid')
+    const hasDegree = params.credentialFiles.some((f) => f.type === 'medical_degree')
+    if (!hasBmdc || !hasNid || !hasDegree) {
+      return {
+        success: false,
+        error:
+          'All 3 certifications are required: BMDC Registration Certificate, Medical Degree (MBBS / relevant certification), and NID / Passport.',
+      }
+    }
+
+    const uploadedDocuments: DoctorCredentialDocument[] = []
+    try {
+      for (const item of params.credentialFiles) {
+        const uploaded = await uploadDoctorCredentialFile(
+          activeUser.id,
+          item.type,
+          item.label,
+          item.file
+        )
+        uploadedDocuments.push(uploaded)
+      }
+    } catch (uploadErr) {
+      return {
+        success: false,
+        error: uploadErr instanceof Error ? uploadErr.message : 'Failed to upload verification document.',
+      }
+    }
+
+    const rpcParams: RpcSubmitDoctorApplicationParams = {
+      p_user_id: activeUser.id,
+      p_email: activeUser.email,
+      p_full_name: params.fullName.trim(),
+      p_bmdc_reg_number: params.bmdcRegNumber.trim(),
+      p_specialty: params.specialty.trim(),
+      p_phone: params.phone?.trim() || null,
+      p_degrees: params.degrees.trim(),
+      p_affiliation: (params.affiliation || 'Independent Practice').trim() || 'Independent Practice',
+      p_gender: params.gender || 'male',
+      p_consultation_fee:
+        params.consultationFee && params.consultationFee > 0 ? Math.round(params.consultationFee) : 800,
+      p_full_name_bn: (params.fullNameBn || params.fullName).trim(),
+      p_nid_number: params.nidNumber.trim(),
+      p_documents: uploadedDocuments,
+    }
+
+    const { error: rpcError } = await supabase.rpc('submit_doctor_application', rpcParams)
+    if (rpcError) {
+      return { success: false, error: rpcError.message }
+    }
+
+    await loadApplicantStateForUser(activeUser.id)
+    return {
+      success: true,
+      message:
+        'Your doctor profile and certifications (BMDC, Medical Degree, NID/Passport) have been sent to Admin for approval. You will receive an in-app notification and email once reviewed.',
+    }
   }
 
   const signUpPatient = async (params: {
@@ -1196,6 +1622,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           full_name: params.fullName.trim(),
           phone: params.phone?.trim() || null,
           preferred_language: params.preferredLanguage || 'en',
+          signup_intent: 'patient',
         },
       },
     })
@@ -1203,8 +1630,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return { success: false, error: error.message }
     }
     if (data.session) {
-      setSession(data.session)
-      const profile = await loadProfileForSession(data.session)
+      const { profile } = await synchronizeAuthSession(data.session)
       await loadAllData(profile)
       return { success: true, requiresEmailVerification: false }
     }
@@ -1349,17 +1775,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return { success: false, error: error.message }
     }
 
-    await supabase.auth.signOut()
-    setSession(null)
-    setAuthUser(null)
+    await loadApplicantStateForUser(payload.userId)
     return {
       success: true,
       message:
-        'Your updated information and documents have been resubmitted for Admin review. You can sign in once approved.',
+        'Your updated certifications and response have been resubmitted to Admin for review. You will be notified as soon as Admin responds.',
     }
   }
 
   const signOut = async (): Promise<void> => {
+    resolvedUserIdRef.current = null
     if (isSupabaseConfigured) {
       await supabase.auth.signOut()
     }
@@ -1598,7 +2023,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         .update({ avatar_url: publicUrl })
         .eq('id', authUser.id)
       if (error) return { success: false, error: error.message }
-      const refreshed = await loadProfileForSession(session)
+      const { profile: refreshed } = await synchronizeAuthSession(session)
       await loadAllData(refreshed)
       return { success: true, url: publicUrl }
     } catch (err) {
@@ -1849,18 +2274,75 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return { success: true }
   }
 
+  const dispatchDoctorDecisionEmail = async (payload: {
+    to?: string
+    doctorName?: string
+    decision: 'APPROVED' | 'REJECTED' | 'INFO_REQUESTED'
+    message?: string
+    consultationFee?: number
+    bmdcRegNumber?: string
+  }): Promise<{ sent: boolean; note: string }> => {
+    if (!payload.to || !session?.access_token || typeof fetch !== 'function') {
+      return { sent: false, note: 'In-app notification delivered.' }
+    }
+    try {
+      const res = await fetch('/api/notifications/doctor-decision', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session.access_token}`,
+        },
+        body: JSON.stringify(payload),
+      })
+      const data = (await res.json().catch(() => ({}))) as {
+        sent?: boolean
+        provider?: string
+        reason?: string
+        error?: string
+      }
+      if (res.ok && data.sent) {
+        return {
+          sent: true,
+          note: `In-app notification and confirmation email sent to ${payload.to}.`,
+        }
+      }
+      return {
+        sent: false,
+        note:
+          data.reason ||
+          data.error ||
+          'In-app notification delivered (configure RESEND_API_KEY in Vercel for external email delivery).',
+      }
+    } catch {
+      return {
+        sent: false,
+        note: 'In-app notification delivered (email service unreachable).',
+      }
+    }
+  }
+
   const approveDoctorApplication = async (
     applicationId: string,
     consultationFee?: number
   ): Promise<ActionResult> => {
     if (!isSupabaseConfigured) return { success: false, error: 'Supabase is not configured.' }
+    const targetApp = doctorApplications.find((a) => a.id === applicationId)
     const { error } = await supabase.rpc('admin_approve_doctor_application', {
       p_application_id: applicationId,
       p_consultation_fee: consultationFee && consultationFee > 0 ? Math.round(consultationFee) : null,
     })
     if (error) return { success: false, error: error.message }
+
+    const emailRes = await dispatchDoctorDecisionEmail({
+      to: targetApp?.email,
+      doctorName: targetApp?.fullName,
+      decision: 'APPROVED',
+      consultationFee: consultationFee || targetApp?.consultationFee,
+      bmdcRegNumber: targetApp?.bmdcRegNumber,
+    })
+
     await refreshAllData()
-    return { success: true }
+    return { success: true, message: emailRes.note }
   }
 
   const rejectDoctorApplication = async (
@@ -1868,13 +2350,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     reason?: string
   ): Promise<ActionResult> => {
     if (!isSupabaseConfigured) return { success: false, error: 'Supabase is not configured.' }
+    const targetApp = doctorApplications.find((a) => a.id === applicationId)
     const { error } = await supabase.rpc('admin_reject_doctor_application', {
       p_application_id: applicationId,
       p_reason: reason?.trim() || null,
     })
     if (error) return { success: false, error: error.message }
+
+    const emailRes = await dispatchDoctorDecisionEmail({
+      to: targetApp?.email,
+      doctorName: targetApp?.fullName,
+      decision: 'REJECTED',
+      message: reason?.trim() || undefined,
+      bmdcRegNumber: targetApp?.bmdcRegNumber,
+    })
+
     await refreshAllData()
-    return { success: true }
+    return { success: true, message: emailRes.note }
   }
 
   const requestMoreInfoDoctorApplication = async (
@@ -1885,13 +2377,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!message.trim()) {
       return { success: false, error: 'Please enter the details or documents needed from the doctor.' }
     }
+    const targetApp = doctorApplications.find((a) => a.id === applicationId)
     const { error } = await supabase.rpc('admin_request_more_info', {
       p_application_id: applicationId,
       p_message: message.trim(),
     })
     if (error) return { success: false, error: error.message }
+
+    const emailRes = await dispatchDoctorDecisionEmail({
+      to: targetApp?.email,
+      doctorName: targetApp?.fullName,
+      decision: 'INFO_REQUESTED',
+      message: message.trim(),
+      bmdcRegNumber: targetApp?.bmdcRegNumber,
+    })
+
     await refreshAllData()
-    return { success: true }
+    return { success: true, message: emailRes.note }
   }
 
   const updateDoctorApplication = async (
@@ -2044,7 +2546,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     }
 
-    const refreshed = await loadProfileForSession(session)
+    const { profile: refreshed } = await synchronizeAuthSession(session)
     await loadAllData(refreshed)
     return { success: true }
   }
@@ -2125,14 +2627,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         authLoading,
         dataLoading,
         dataError,
+        accountPortal,
         currentRole,
         currentPatient,
         currentDoctor,
+        myDoctorApplication,
+        applicantNotifications,
         signIn,
         signInWithGoogle,
         signUpPatient,
+        signUpDoctorAccount,
         signUpDoctor,
+        submitDoctorOnboarding,
         resubmitDoctorApplication,
+        refreshMyDoctorApplication,
         signOut,
         refreshAllData,
         specialties,
@@ -2193,6 +2701,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       {children}
     </AppContext.Provider>
   )
+}
+
+// eslint-disable-next-line react-refresh/only-export-components
+export const useOptionalApp = () => {
+  return useContext(AppContext)
 }
 
 // eslint-disable-next-line react-refresh/only-export-components

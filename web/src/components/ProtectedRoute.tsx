@@ -15,7 +15,7 @@ function getDashboardForRole(role: Role): string {
 }
 
 export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ allowedRoles, children }) => {
-  const { authLoading, isAuthenticated, authUser } = useApp()
+  const { authLoading, isAuthenticated, authUser, accountPortal } = useApp()
   const location = useLocation()
 
   if (authLoading) {
@@ -33,6 +33,11 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ allowedRoles, ch
         Verifying authenticated session...
       </div>
     )
+  }
+
+  // Doctors registered via Google or Email awaiting verification only see their Doctor Verification workspace
+  if (accountPortal === 'doctor_pending') {
+    return <Navigate to="/doctor-onboarding" replace />
   }
 
   if (!isAuthenticated || !authUser) {

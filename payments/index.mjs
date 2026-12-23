@@ -7,6 +7,11 @@ import {
   getBkashConfig,
   settleAppointmentInSupabase,
 } from './bkashClient.mjs'
+import {
+  getEmailConfig,
+  sendDoctorDecisionEmail,
+  verifyAdminCaller,
+} from './emailNotifier.mjs'
 
 export function createPaymentsApp({ env = process.env, fetchImpl = globalThis.fetch } = {}) {
   const app = express()
@@ -220,6 +225,46 @@ export function createPaymentsApp({ env = process.env, fetchImpl = globalThis.fe
   // Mount at both /api/bkash (Vercel services path preservation) and root (standalone local)
   app.use('/api/bkash', router)
   app.use('/', router)
+
+  const notificationRouter = express.Router()
+
+  notificationRouter.get('/status', (_req, res) => {
+    const emailCfg = getEmailConfig(env)
+    res.json({
+      configured: emailCfg.configured,
+      provider: emailCfg.provider,
+    })
+  })
+
+  notificationRouter.post('/doctor-decision', async (req, res) => {
+    try {
+      const authCheck = await verifyAdminCaller(env, req.headers.authorization, fetchImpl)
+      if (!authCheck.ok) {
+        res.status(authCheck.status).json({ sent: false, error: authCheck.error })
+        return
+      }
+
+      const { to, doctorName, decision, message, consultationFee, bmdcRegNumber } = req.body || {}
+      if (!['APPROVED', 'REJECTED', 'INFO_REQUESTED'].includes(decision)) {
+        res.status(400).json({ sent: false, error: 'decision must be APPROVED, REJECTED, or INFO_REQUESTED.' })
+        return
+      }
+
+      const result = await sendDoctorDecisionEmail(
+        env,
+        { to, doctorName, decision, message, consultationFee, bmdcRegNumber },
+        fetchImpl
+      )
+      res.json(result)
+    } catch (err) {
+      res.status(502).json({
+        sent: false,
+        error: err instanceof Error ? err.message : 'Failed to deliver decision email.',
+      })
+    }
+  })
+
+  app.use('/api/notifications', notificationRouter)
 
   return app
 }

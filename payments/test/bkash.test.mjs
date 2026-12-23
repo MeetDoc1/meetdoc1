@@ -9,6 +9,10 @@ import {
   getBkashConfig,
   settleAppointmentInSupabase,
 } from '../bkashClient.mjs'
+import {
+  buildDoctorDecisionEmail,
+  sendDoctorDecisionEmail,
+} from '../emailNotifier.mjs'
 
 test('buildSupabaseServerHeaders omits Authorization Bearer for opaque sb_secret_ keys', () => {
   const opaqueHeaders = buildSupabaseServerHeaders('sb_secret_example_opaque_key')
@@ -236,4 +240,45 @@ test('settleAppointmentInSupabase with RESCHEDULING_FEE patches pending reschedu
   assert.equal(calls[1].method, 'PATCH')
   assert.match(calls[1].url, /appointments\?id=eq\.apt-resched-1/)
   assert.equal(calls[1].body.payment_expires_at, null)
+})
+
+test('sendDoctorDecisionEmail builds and sends APPROVED/INFO_REQUESTED/REJECTED emails via Resend', async () => {
+  const infoContent = buildDoctorDecisionEmail({
+    doctorName: 'Dr. Nadia Islam',
+    decision: 'INFO_REQUESTED',
+    message: 'Please upload the back side of your NID.',
+    appUrl: 'https://meetdoc-live.vercel.app',
+  })
+  assert.match(infoContent.subject, /Additional Certification/i)
+  assert.match(infoContent.html, /back side of your NID/i)
+
+  // Graceful fallback when no email API key is configured
+  const unconfigured = await sendDoctorDecisionEmail(
+    {},
+    { to: 'nadia@clinic.bd', doctorName: 'Dr. Nadia', decision: 'APPROVED' }
+  )
+  assert.equal(unconfigured.sent, false)
+  assert.equal(unconfigured.configured, false)
+
+  // Sends cleanly when RESEND_API_KEY is configured
+  let sentPayload = null
+  const mockFetch = async (url, opts) => {
+    sentPayload = { url, body: JSON.parse(opts.body) }
+    return { ok: true, status: 200, json: async () => ({ id: 'email_123' }) }
+  }
+  const delivered = await sendDoctorDecisionEmail(
+    { RESEND_API_KEY: 're_test_key', EMAIL_FROM: 'MeetDoc <noreply@meetdoc.health>' },
+    {
+      to: 'nadia@clinic.bd',
+      doctorName: 'Dr. Nadia Islam',
+      decision: 'APPROVED',
+      bmdcRegNumber: 'A-91234',
+      consultationFee: 1000,
+    },
+    mockFetch
+  )
+  assert.equal(delivered.sent, true)
+  assert.equal(delivered.provider, 'resend')
+  assert.equal(sentPayload.url, 'https://api.resend.com/emails')
+  assert.deepEqual(sentPayload.body.to, ['nadia@clinic.bd'])
 })

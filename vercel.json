@@ -30,6 +30,12 @@
       }
     },
     {
+      "source": "/api/notifications/(.*)",
+      "destination": {
+        "service": "payments"
+      }
+    },
+    {
       "source": "/api/(.*)",
       "destination": {
         "service": "backend"
