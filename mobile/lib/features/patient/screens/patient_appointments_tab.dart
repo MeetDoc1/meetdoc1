@@ -184,9 +184,10 @@ class _PatientAppointmentsTabState extends State<PatientAppointmentsTab>
             SnackBar(
               content: Text(
                 res.success
-                    ? (lang == 'bn'
-                          ? 'অ্যাপয়েন্টমেন্ট পুনর্নির্ধারিত হয়েছে ($newDate, $newTime)'
-                          : 'Rescheduled in Supabase to $newDate at $newTime (৳300 fee pending).')
+                    ? (res.message ??
+                          (lang == 'bn'
+                              ? 'অ্যাপয়েন্টমেন্ট পুনর্নির্ধারিত হয়েছে ($newDate, $newTime)'
+                              : 'Rescheduled in Supabase to $newDate at $newTime (৳300 fee pending).'))
                     : (res.error ?? 'Reschedule failed.'),
               ),
               backgroundColor: res.success

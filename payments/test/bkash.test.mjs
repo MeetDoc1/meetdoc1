@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {
   buildSupabaseServerHeaders,
   clearTokenCache,
+  computeAuthoritativePaymentAmount,
   createBkashCheckout,
   executeBkashCheckout,
   getBkashConfig,
@@ -135,4 +136,101 @@ test('executeBkashCheckout verifies Completed status and settles appointment in 
     mockFetch
   )
   assert.equal(settled.settled, true)
+})
+
+test('computeAuthoritativePaymentAmount includes rescheduling fee for both PENDING and PAID appointments', () => {
+  // Unpaid appointment rescheduled once (+300): total due = 1200 + 300 = 1500
+  const unpaidWithResched = computeAuthoritativePaymentAmount(
+    {
+      consultation_fee: 1200,
+      rescheduling_fee: 300,
+      payment_status: 'PENDING',
+      pendingInitialFee: 1200,
+      pendingRescheduleFee: 300,
+    },
+    'ALL'
+  )
+  assert.equal(unpaidWithResched.alreadyPaid, false)
+  assert.equal(unpaidWithResched.amount, 1500)
+  assert.equal(unpaidWithResched.purpose, 'ALL')
+  assert.equal(unpaidWithResched.includesInitial, true)
+  assert.equal(unpaidWithResched.includesReschedule, true)
+
+  // Already-paid appointment rescheduled once (+300): total due = 300 only
+  const paidWithResched = computeAuthoritativePaymentAmount(
+    {
+      consultation_fee: 1200,
+      rescheduling_fee: 300,
+      payment_status: 'PAID',
+      pendingInitialFee: 0,
+      pendingRescheduleFee: 300,
+    },
+    'ALL'
+  )
+  assert.equal(paidWithResched.alreadyPaid, false)
+  assert.equal(paidWithResched.amount, 300)
+  assert.equal(paidWithResched.purpose, 'RESCHEDULING_FEE')
+
+  // Standalone reschedule fee checkout on an unpaid appointment: charges 300 only
+  const standaloneResched = computeAuthoritativePaymentAmount(
+    {
+      consultation_fee: 1200,
+      rescheduling_fee: 300,
+      payment_status: 'PENDING',
+      pendingInitialFee: 1200,
+      pendingRescheduleFee: 300,
+    },
+    'RESCHEDULING_FEE'
+  )
+  assert.equal(standaloneResched.alreadyPaid, false)
+  assert.equal(standaloneResched.amount, 300)
+  assert.equal(standaloneResched.purpose, 'RESCHEDULING_FEE')
+
+  // Fully paid with zero pending reschedule fees
+  const fullyPaid = computeAuthoritativePaymentAmount(
+    {
+      consultation_fee: 1200,
+      rescheduling_fee: 300,
+      payment_status: 'PAID',
+      pendingInitialFee: 0,
+      pendingRescheduleFee: 0,
+    },
+    'ALL'
+  )
+  assert.equal(fullyPaid.alreadyPaid, true)
+})
+
+test('settleAppointmentInSupabase with RESCHEDULING_FEE patches only pending rescheduling fee rows', async () => {
+  const calls = []
+  const mockFetch = async (url, opts) => {
+    calls.push({ url, method: opts.method, body: JSON.parse(opts.body) })
+    return {
+      ok: true,
+      status: 200,
+      json: async () => [{ id: 'txn-resched-1', status: 'PAID' }],
+    }
+  }
+
+  const cfg = getBkashConfig({
+    SUPABASE_URL: 'https://mubtuzslqoujoelzpxbg.supabase.co',
+    SUPABASE_SECRET_KEY: 'sb_secret_live_server_key',
+  })
+
+  const res = await settleAppointmentInSupabase(
+    cfg,
+    {
+      appointmentId: 'apt-resched-1',
+      trxID: 'BKA_RESCHED_99',
+      paymentMethod: 'bKash',
+      paymentPurpose: 'RESCHEDULING_FEE',
+    },
+    mockFetch
+  )
+
+  assert.equal(res.settled, true)
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0].method, 'PATCH')
+  assert.match(calls[0].url, /event_type=eq\.RESCHEDULING_FEE&status=eq\.PENDING/)
+  assert.equal(calls[0].body.status, 'PAID')
+  assert.equal(calls[0].body.transaction_reference, 'BKA_RESCHED_99')
 })

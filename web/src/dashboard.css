@@ -488,41 +488,64 @@
   max-width: 620px;
   width: 100%;
   max-height: 90vh;
-  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   box-shadow: var(--shadow-xl);
   border: 1px solid var(--color-border);
+}
+
+.modal-dialog > form {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
 }
 
 .modal-dialog-lg {
   max-width: 840px;
 }
 
+.modal-dialog-checkout {
+  max-width: 860px;
+  max-height: min(92vh, 740px);
+  border-radius: 22px;
+}
+
 .modal-header {
-  padding: 1.25rem 1.5rem;
+  padding: 1.1rem 1.4rem;
   border-bottom: 1px solid var(--color-border);
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-shrink: 0;
+  background: var(--color-bg-card);
 }
 
 .modal-title {
-  font-size: 1.15rem;
+  font-size: 1.1rem;
   font-weight: 700;
   color: var(--color-text-title);
   margin: 0;
 }
 
 .modal-body {
-  padding: 1.5rem;
+  padding: 1.25rem 1.4rem;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
 }
 
 .modal-footer {
-  padding: 1.25rem 1.5rem;
+  padding: 1rem 1.4rem;
   border-top: 1px solid var(--color-border);
   display: flex;
   align-items: center;
   justify-content: flex-end;
   gap: 10px;
+  flex-shrink: 0;
+  background: var(--color-bg-card);
 }
 
 /* Empty State */
@@ -692,5 +715,982 @@
   .modal-footer {
     padding: 1rem;
   }
+  .bkash-method-grid {
+    grid-template-columns: 1fr;
+  }
 }
+
+/* ==========================================================================
+   MeetDoc × bKash Premium Payment UI (Pre-Checkout, Handoff & Post-Payment)
+   ========================================================================== */
+.btn-bkash {
+  background: linear-gradient(135deg, #e2136e 0%, #c80f60 100%);
+  color: #ffffff;
+  border: 1px solid #c20e5c;
+  box-shadow: 0 8px 20px -6px rgba(226, 19, 110, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  min-height: 44px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.16s ease, background 0.16s ease;
+}
+
+.btn-bkash:hover:not(:disabled) {
+  background: linear-gradient(135deg, #d11064 0%, #b10b53 100%);
+  color: #ffffff;
+  box-shadow: 0 12px 24px -6px rgba(226, 19, 110, 0.56), inset 0 1px 0 rgba(255, 255, 255, 0.26);
+  transform: translateY(-2px);
+}
+
+.btn-bkash:active:not(:disabled) {
+  transform: translateY(0) scale(0.985);
+}
+
+.btn-bkash:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+  transform: none;
+}
+
+/* Pre-checkout 3-step micro-rail */
+.checkout-step-rail {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--color-bg-page);
+  border: 1px solid var(--color-border);
+}
+
+.checkout-step-item {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--color-text-muted);
+}
+
+.checkout-step-item.is-active {
+  color: var(--color-text-title);
+}
+
+.checkout-step-num {
+  width: 20px;
+  height: 20px;
+  border-radius: 9999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.68rem;
+  font-weight: 800;
+  flex-shrink: 0;
+  background: var(--color-border);
+  color: var(--color-text-muted);
+}
+
+.checkout-step-item.is-active .checkout-step-num {
+  background: #e2136e;
+  color: #ffffff;
+  box-shadow: 0 0 0 3px rgba(226, 19, 110, 0.16);
+}
+
+/* Consultation pass summary strip */
+.checkout-pass-card {
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: var(--color-bg-card-alt);
+  border: 1px solid var(--color-border);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.checkout-pass-avatar {
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  background: var(--color-secondary);
+  color: #ffffff;
+  font-weight: 800;
+  font-size: 1rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.checkout-fee-amount {
+  font-size: 1.45rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  color: var(--color-text-title);
+  line-height: 1.1;
+}
+
+/* Payment Method Selector */
+.bkash-method-grid {
+  display: grid;
+  grid-template-columns: 1.35fr 1fr 1fr;
+  gap: 8px;
+}
+
+.payment-method-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 68px;
+  padding: 10px 8px;
+  border-radius: 14px;
+  border: 1.5px solid var(--color-border);
+  background: var(--color-bg-card);
+  color: var(--color-text-body);
+  cursor: pointer;
+  transition: transform 0.15s ease, border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.payment-method-card:hover {
+  border-color: var(--color-border-hover);
+  background: var(--color-bg-card-alt);
+  transform: translateY(-1px);
+}
+
+.payment-method-card:active {
+  transform: scale(0.985);
+}
+
+.payment-method-card.active {
+  border-color: var(--color-primary);
+  background: var(--color-primary-light);
+  color: var(--color-primary);
+  box-shadow: 0 0 0 3px rgba(73, 127, 6, 0.12);
+}
+
+.payment-method-card.is-bkash.active {
+  border-color: #e2136e;
+  background: linear-gradient(180deg, #fff5f9 0%, #ffe9f2 100%);
+  color: #9d174d;
+  box-shadow: 0 6px 18px -8px rgba(226, 19, 110, 0.35), 0 0 0 2px rgba(226, 19, 110, 0.14);
+}
+
+[data-theme="dark"] .payment-method-card.is-bkash.active {
+  background: linear-gradient(180deg, rgba(226, 19, 110, 0.2) 0%, rgba(226, 19, 110, 0.12) 100%);
+  color: #fbcfe8;
+}
+
+.payment-method-sub {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.69rem;
+  font-weight: 700;
+  color: var(--color-text-muted);
+  letter-spacing: 0.01em;
+}
+
+.payment-method-live-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background: #16a34a;
+  box-shadow: 0 0 0 2px rgba(22, 163, 74, 0.22);
+}
+
+.payment-method-card.is-bkash.active .payment-method-sub {
+  color: #be185d;
+}
+
+[data-theme="dark"] .payment-method-card.is-bkash.active .payment-method-sub {
+  color: #fbcfe8;
+}
+
+/* bKash Gateway Trust Banner */
+.bkash-status-banner {
+  padding: 13px 15px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #fff5f9 0%, #fdf2f8 100%);
+  border: 1px solid rgba(226, 19, 110, 0.28);
+  color: #7d1441;
+  font-size: 0.8rem;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+[data-theme="dark"] .bkash-status-banner {
+  background: rgba(226, 19, 110, 0.12);
+  border-color: rgba(244, 114, 182, 0.38);
+  color: #fce7f3;
+}
+
+.bkash-sandbox-chip {
+  padding: 3px 9px;
+  border-radius: 9999px;
+  border: 1px solid rgba(226, 19, 110, 0.32);
+  background: rgba(255, 255, 255, 0.88);
+  color: #9d174d;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.72rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
+}
+
+.bkash-sandbox-chip:hover,
+.bkash-sandbox-chip.is-selected {
+  background: #e2136e;
+  border-color: #e2136e;
+  color: #ffffff;
+}
+
+.bkash-sandbox-chip:active {
+  transform: scale(0.96);
+}
+
+[data-theme="dark"] .bkash-sandbox-chip {
+  background: rgba(226, 19, 110, 0.22);
+  color: #fbcfe8;
+}
+
+.bkash-mode-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: 9999px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  background: rgba(226, 19, 110, 0.1);
+  color: #be185d;
+  border: 1px solid rgba(226, 19, 110, 0.26);
+}
+
+[data-theme="dark"] .bkash-mode-pill {
+  background: rgba(226, 19, 110, 0.24);
+  color: #fbcfe8;
+  border-color: rgba(244, 114, 182, 0.42);
+}
+
+/* Pre-checkout Handoff Overlay */
+.bkash-handoff-stage {
+  padding: 38px 24px 32px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 16px;
+}
+
+.bkash-bridge-visual {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  margin-bottom: 4px;
+}
+
+.bkash-bridge-node {
+  width: 56px;
+  height: 56px;
+  border-radius: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--color-bg-card);
+  border: 1px solid var(--color-border);
+  box-shadow: var(--shadow-md);
+}
+
+.bkash-bridge-node.is-bkash {
+  background: #e2136e;
+  border-color: #c80f60;
+  box-shadow: 0 10px 24px -8px rgba(226, 19, 110, 0.5);
+  overflow: hidden;
+  padding: 0;
+}
+
+.bkash-bridge-track {
+  position: relative;
+  width: 78px;
+  height: 3px;
+  border-radius: 9999px;
+  background: var(--color-border);
+  overflow: hidden;
+}
+
+.bkash-bridge-pulse {
+  position: absolute;
+  top: 0;
+  left: -40%;
+  width: 45%;
+  height: 100%;
+  border-radius: 9999px;
+  background: linear-gradient(90deg, #5e9d0c 0%, #e2136e 100%);
+  animation: bkashBridgeFlow 1.35s ease-in-out infinite;
+}
+
+@keyframes bkashBridgeFlow {
+  0% {
+    left: -45%;
+  }
+  100% {
+    left: 105%;
+  }
+}
+
+/* Two-column Split Checkout Layout (Zero Scroll on Desktop) */
+.checkout-split-body {
+  display: grid;
+  grid-template-columns: 1.12fr 0.96fr;
+  gap: 1.25rem;
+  align-items: start;
+}
+
+.checkout-left-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.checkout-right-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  padding: 14px;
+  border-radius: 16px;
+  background: var(--color-bg-card-alt);
+  border: 1px solid var(--color-border);
+}
+
+.checkout-header-steps {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 9999px;
+  background: var(--color-bg-page);
+  border: 1px solid var(--color-border);
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--color-text-muted);
+}
+
+.checkout-header-steps .is-current {
+  color: #e2136e;
+}
+
+.checkout-order-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--color-border);
+  font-size: 0.82rem;
+}
+
+.checkout-order-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  color: var(--color-text-muted);
+}
+
+.checkout-order-row.is-total {
+  padding-top: 8px;
+  margin-top: 4px;
+  border-top: 1px solid var(--color-border);
+  color: var(--color-text-title);
+  font-weight: 800;
+  font-size: 0.96rem;
+}
+
+.checkout-footer-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.checkout-footer-trust {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.76rem;
+  color: var(--color-text-muted);
+  font-weight: 600;
+}
+
+/* Standalone Distraction-Free Top Bar for Post-Payment Page */
+.bkash-standalone-nav {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  background: rgba(249, 250, 247, 0.88);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border-bottom: 1px solid var(--color-border);
+}
+
+[data-theme="dark"] .bkash-standalone-nav {
+  background: rgba(17, 24, 46, 0.88);
+}
+
+.bkash-standalone-nav-inner {
+  max-width: 1040px;
+  margin: 0 auto;
+  height: 64px;
+  padding: 0 1.25rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+/* Post-Payment Editorial 2-Column Stage */
+.bkash-result-page {
+  min-height: calc(100vh - 64px);
+  padding: 2rem 1.25rem 3.5rem;
+  background:
+    radial-gradient(ellipse 68% 44% at 25% 0%, rgba(226, 19, 110, 0.08) 0%, transparent 62%),
+    radial-gradient(ellipse 58% 42% at 82% 8%, rgba(94, 157, 12, 0.09) 0%, transparent 60%),
+    var(--color-bg-page);
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+}
+
+[data-theme="dark"] .bkash-result-page {
+  background:
+    radial-gradient(ellipse 68% 44% at 25% 0%, rgba(226, 19, 110, 0.16) 0%, transparent 62%),
+    radial-gradient(ellipse 58% 42% at 82% 8%, rgba(94, 157, 12, 0.13) 0%, transparent 60%),
+    var(--color-bg-page);
+}
+
+.bkash-result-shell {
+  width: 100%;
+  max-width: 560px;
+  position: relative;
+  animation: bkashCardEnter 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.bkash-result-shell.is-wide {
+  max-width: 980px;
+}
+
+.bkash-success-grid {
+  display: grid;
+  grid-template-columns: 1.15fr 0.85fr;
+  gap: 1.5rem;
+  align-items: start;
+}
+
+.bkash-side-column {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.bkash-side-card {
+  background: var(--color-bg-card);
+  border: 1px solid var(--color-border);
+  border-radius: 20px;
+  padding: 18px 20px;
+  box-shadow: var(--shadow-md);
+}
+
+.bkash-vertical-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 14px;
+}
+
+.bkash-vstep {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  text-align: left;
+}
+
+.bkash-vstep-badge {
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.75rem;
+  font-weight: 800;
+  flex-shrink: 0;
+  background: var(--color-secondary-light);
+  color: var(--color-secondary);
+}
+
+.bkash-vstep.is-done .bkash-vstep-badge {
+  background: var(--color-teal-light);
+  color: var(--color-primary);
+}
+
+@media (max-width: 860px) {
+  .checkout-split-body,
+  .bkash-success-grid {
+    grid-template-columns: 1fr;
+  }
+  .modal-dialog-checkout {
+    max-width: 580px;
+    max-height: 92vh;
+  }
+  .checkout-header-steps {
+    display: none;
+  }
+}
+
+@keyframes bkashCardEnter {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Celebratory micro-burst particles (one-shot, pure CSS) */
+.bkash-burst-layer {
+  position: absolute;
+  top: 52px;
+  left: 50%;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+  z-index: 4;
+}
+
+.bkash-burst-dot {
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  border-radius: 3px;
+  opacity: 0;
+  animation: bkashBurstPop 1.05s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes bkashBurstPop {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.3) rotate(0deg);
+  }
+  18% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--bx), var(--by)) scale(1) rotate(var(--br));
+  }
+}
+
+/* Perforated Digital Receipt / Consultation Pass */
+.bkash-pass-ticket {
+  background: var(--color-bg-card);
+  border: 1px solid var(--color-border);
+  border-radius: 24px;
+  box-shadow: var(--shadow-xl);
+  overflow: hidden;
+  position: relative;
+}
+
+.bkash-pass-top-band {
+  height: 5px;
+  background: linear-gradient(90deg, #212c61 0%, #5e9d0c 52%, #e2136e 100%);
+}
+
+.bkash-pass-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 18px 24px 16px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.bkash-pass-hero {
+  padding: 28px 24px 22px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.bkash-verified-seal {
+  width: 68px;
+  height: 68px;
+  border-radius: 9999px;
+  background: radial-gradient(circle, rgba(94, 157, 12, 0.2) 0%, rgba(94, 157, 12, 0.06) 68%, transparent 100%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+}
+
+.bkash-verified-seal-inner {
+  width: 52px;
+  height: 52px;
+  border-radius: 9999px;
+  background: linear-gradient(135deg, #5e9d0c 0%, #3d7204 100%);
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 10px 22px -6px rgba(94, 157, 12, 0.55);
+  animation: bkashSealPop 0.5s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+@keyframes bkashSealPop {
+  from {
+    transform: scale(0.55);
+    opacity: 0;
+  }
+  to {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+.bkash-check-path {
+  stroke-dasharray: 42;
+  stroke-dashoffset: 42;
+  animation: bkashCheckDraw 0.55s cubic-bezier(0.22, 1, 0.36, 1) 0.18s forwards;
+}
+
+@keyframes bkashCheckDraw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.bkash-hero-amount {
+  font-size: 2.35rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.03em;
+  color: var(--color-text-title);
+  line-height: 1.05;
+}
+
+.bkash-status-verified-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: 9999px;
+  font-size: 0.74rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  background: var(--color-teal-light);
+  color: var(--color-primary);
+  border: 1px solid var(--color-primary-border);
+}
+
+/* Perforated Ticket Tear Line */
+.bkash-ticket-divider {
+  position: relative;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  padding: 0 24px;
+}
+
+.bkash-ticket-divider::before,
+.bkash-ticket-divider::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  width: 24px;
+  height: 24px;
+  border-radius: 9999px;
+  background: var(--color-bg-page);
+  border: 1px solid var(--color-border);
+  transform: translateY(-50%);
+}
+
+.bkash-ticket-divider::before {
+  left: -13px;
+}
+
+.bkash-ticket-divider::after {
+  right: -13px;
+}
+
+.bkash-ticket-dash {
+  width: 100%;
+  border-top: 1.5px dashed var(--color-border);
+}
+
+/* Consultation summary strip inside the pass */
+.bkash-pass-visit-box {
+  margin: 0 24px 6px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: var(--color-bg-card-alt);
+  border: 1px solid var(--color-border);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  text-align: left;
+}
+
+/* Receipt Ledger Rows */
+.bkash-pass-ledger {
+  padding: 8px 24px 22px;
+  text-align: left;
+}
+
+.bkash-receipt-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--color-border);
+  font-size: 0.86rem;
+}
+
+.bkash-receipt-row:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+
+.bkash-receipt-label {
+  color: var(--color-text-muted);
+  font-weight: 500;
+}
+
+.bkash-receipt-value {
+  color: var(--color-text-title);
+  font-weight: 700;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Action Bar inside Pass */
+.bkash-pass-actions {
+  padding: 6px 24px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.bkash-pass-secondary-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+/* Verification live checklist */
+.bkash-verify-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  text-align: left;
+  margin: 18px 24px 24px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: var(--color-bg-page);
+  border: 1px solid var(--color-border);
+}
+
+.bkash-verify-step {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.83rem;
+  color: var(--color-text-muted);
+}
+
+.bkash-verify-step.is-done {
+  color: var(--color-text-title);
+  font-weight: 600;
+}
+
+.bkash-verify-step.is-active {
+  color: #e2136e;
+  font-weight: 700;
+}
+
+.bkash-verify-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 9999px;
+  background: var(--color-border);
+  flex-shrink: 0;
+}
+
+.bkash-verify-step.is-done .bkash-verify-dot {
+  background: #5e9d0c;
+}
+
+.bkash-verify-step.is-active .bkash-verify-dot {
+  background: #e2136e;
+  box-shadow: 0 0 0 4px rgba(226, 19, 110, 0.18);
+  animation: bkashPulseDot 1.2s ease-in-out infinite;
+}
+
+@keyframes bkashPulseDot {
+  0%, 100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(1.22);
+    opacity: 0.72;
+  }
+}
+
+/* Post-payment "What Happens Next" 3-Step Timeline */
+.bkash-next-timeline {
+  margin-top: 16px;
+  padding: 18px 20px;
+  border-radius: 18px;
+  background: var(--color-bg-card);
+  border: 1px solid var(--color-border);
+  box-shadow: var(--shadow-sm);
+}
+
+.bkash-next-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.bkash-next-step {
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--color-bg-page);
+  border: 1px solid var(--color-border);
+  text-align: left;
+}
+
+.bkash-next-step-num {
+  width: 24px;
+  height: 24px;
+  border-radius: 8px;
+  font-size: 0.72rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 8px;
+  background: var(--color-secondary-light);
+  color: var(--color-secondary);
+}
+
+.bkash-next-step.is-complete .bkash-next-step-num {
+  background: var(--color-teal-light);
+  color: var(--color-primary);
+}
+
+/* Reschedule bKash summary box */
+.reschedule-bkash-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #fff5f9 0%, #fdf2f8 100%);
+  border: 1px solid rgba(226, 19, 110, 0.25);
+  margin-bottom: 1rem;
+}
+
+[data-theme="dark"] .reschedule-bkash-box {
+  background: rgba(226, 19, 110, 0.13);
+  border-color: rgba(244, 114, 182, 0.35);
+}
+
+@media (max-width: 640px) {
+  .checkout-step-rail {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+  .bkash-method-grid {
+    grid-template-columns: 1fr;
+  }
+  .bkash-next-grid,
+  .bkash-pass-secondary-row {
+    grid-template-columns: 1fr;
+  }
+  .bkash-pass-header,
+  .bkash-pass-hero,
+  .bkash-pass-ledger,
+  .bkash-pass-actions {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+  .bkash-pass-visit-box {
+    margin-left: 16px;
+    margin-right: 16px;
+  }
+  .bkash-hero-amount {
+    font-size: 2rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bkash-result-shell,
+  .bkash-burst-dot,
+  .bkash-verified-seal-inner,
+  .bkash-check-path,
+  .bkash-bridge-pulse,
+  .bkash-verify-step.is-active .bkash-verify-dot {
+    animation: none !important;
+  }
+  .bkash-check-path {
+    stroke-dashoffset: 0;
+  }
+  .bkash-burst-layer {
+    display: none;
+  }
+}
+
+@media print {
+  .navbar,
+  .footer,
+  .bkash-standalone-nav,
+  .bkash-side-column,
+  .bkash-pass-actions,
+  .bkash-next-timeline,
+  .bkash-burst-layer {
+    display: none !important;
+  }
+  .bkash-success-grid {
+    grid-template-columns: 1fr !important;
+  }
+  .bkash-result-page {
+    padding: 0;
+    background: #ffffff !important;
+  }
+  .bkash-pass-ticket {
+    box-shadow: none;
+    border: 1px solid #cbd5e1;
+  }
+}
+
 

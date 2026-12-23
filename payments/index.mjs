@@ -1,5 +1,6 @@
 import express from 'express'
 import {
+  computeAuthoritativePaymentAmount,
   createBkashCheckout,
   executeBkashCheckout,
   fetchAuthoritativeAppointment,
@@ -52,22 +53,36 @@ export function createPaymentsApp({ env = process.env, fetchImpl = globalThis.fe
         payerReference,
         callbackOrigin,
         source = 'web',
+        paymentPurpose = 'ALL',
       } = req.body || {}
 
+      let effectivePurpose = paymentPurpose === 'RESCHEDULING_FEE' ? 'RESCHEDULING_FEE' : 'ALL'
       let authoritativeAmount = amount
       let invoiceNumber = customId || (appointmentId ? `APT-${String(appointmentId).slice(0, 8)}` : `MD-${Date.now()}`)
 
       if (appointmentId && config.supabaseSettlementConfigured) {
         const apt = await fetchAuthoritativeAppointment(config, appointmentId, fetchImpl)
-        if (apt.payment_status === 'PAID') {
-          res.status(409).json({ error: 'This appointment has already been paid.' })
+        const computed = computeAuthoritativePaymentAmount(apt, effectivePurpose)
+        if (computed.alreadyPaid) {
+          res.status(409).json({
+            error:
+              effectivePurpose === 'RESCHEDULING_FEE'
+                ? 'There is no pending rescheduling fee for this appointment.'
+                : 'This appointment has already been paid.',
+          })
           return
         }
-        authoritativeAmount = apt.consultation_fee
+        authoritativeAmount = computed.amount
+        effectivePurpose = computed.purpose
         if (apt.custom_id) {
           invoiceNumber = apt.custom_id
         }
       }
+
+      const merchantInvoiceNumber =
+        effectivePurpose === 'RESCHEDULING_FEE'
+          ? `${invoiceNumber}-R${Date.now().toString(36).slice(-4).toUpperCase()}`
+          : invoiceNumber
 
       const origin =
         typeof callbackOrigin === 'string' && /^https?:\/\/[^/\s]+$/i.test(callbackOrigin.trim())
@@ -77,6 +92,7 @@ export function createPaymentsApp({ env = process.env, fetchImpl = globalThis.fe
       const query = new URLSearchParams()
       if (appointmentId) query.set('appointmentId', String(appointmentId))
       if (invoiceNumber) query.set('customId', String(invoiceNumber))
+      query.set('purpose', effectivePurpose)
 
       let callbackURL
       if (source === 'mobile') {
@@ -92,13 +108,14 @@ export function createPaymentsApp({ env = process.env, fetchImpl = globalThis.fe
           amount: authoritativeAmount,
           payerReference: payerReference || invoiceNumber,
           callbackURL,
-          merchantInvoiceNumber: invoiceNumber,
+          merchantInvoiceNumber,
         },
         fetchImpl
       )
 
       res.json({
         success: true,
+        paymentPurpose: effectivePurpose,
         ...checkout,
       })
     } catch (err) {
@@ -111,23 +128,30 @@ export function createPaymentsApp({ env = process.env, fetchImpl = globalThis.fe
   router.post('/execute', async (req, res) => {
     try {
       const config = getBkashConfig(env)
-      const { paymentID, appointmentId } = req.body || {}
+      const { paymentID, appointmentId, paymentPurpose = 'ALL' } = req.body || {}
 
       if (!paymentID) {
         res.status(400).json({ error: 'paymentID is required.' })
         return
       }
 
+      const normalizedPurpose = paymentPurpose === 'RESCHEDULING_FEE' ? 'RESCHEDULING_FEE' : 'ALL'
       const executed = await executeBkashCheckout(config, paymentID, fetchImpl)
       const settlement = await settleAppointmentInSupabase(
         config,
-        { appointmentId, trxID: executed.trxID, paymentMethod: 'bKash' },
+        {
+          appointmentId,
+          trxID: executed.trxID,
+          paymentMethod: 'bKash',
+          paymentPurpose: normalizedPurpose,
+        },
         fetchImpl
       )
 
       res.json({
         success: true,
         status: 'PAID',
+        paymentPurpose: normalizedPurpose,
         paymentID: executed.paymentID,
         trxID: executed.trxID,
         amount: executed.amount,
@@ -151,6 +175,7 @@ export function createPaymentsApp({ env = process.env, fetchImpl = globalThis.fe
     const appointmentId = typeof req.query.appointmentId === 'string' ? req.query.appointmentId : ''
     const customId = typeof req.query.customId === 'string' ? req.query.customId : ''
     const source = typeof req.query.source === 'string' ? req.query.source : 'web'
+    const purpose = req.query.purpose === 'RESCHEDULING_FEE' ? 'RESCHEDULING_FEE' : 'ALL'
 
     const redirectBase =
       source === 'mobile'
@@ -160,6 +185,7 @@ export function createPaymentsApp({ env = process.env, fetchImpl = globalThis.fe
     const params = new URLSearchParams()
     if (appointmentId) params.set('appointmentId', appointmentId)
     if (customId) params.set('customId', customId)
+    params.set('purpose', purpose)
 
     if (status !== 'success' || !paymentID) {
       params.set('status', status || 'cancelled')
@@ -171,12 +197,18 @@ export function createPaymentsApp({ env = process.env, fetchImpl = globalThis.fe
       const executed = await executeBkashCheckout(config, paymentID, fetchImpl)
       await settleAppointmentInSupabase(
         config,
-        { appointmentId, trxID: executed.trxID, paymentMethod: 'bKash' },
+        {
+          appointmentId,
+          trxID: executed.trxID,
+          paymentMethod: 'bKash',
+          paymentPurpose: purpose,
+        },
         fetchImpl
       )
       params.set('status', 'success')
       params.set('trxID', executed.trxID)
       params.set('paymentID', executed.paymentID)
+      if (executed.amount) params.set('amount', String(executed.amount))
       res.redirect(302, `${redirectBase}?${params.toString()}`)
     } catch (err) {
       params.set('status', 'failure')

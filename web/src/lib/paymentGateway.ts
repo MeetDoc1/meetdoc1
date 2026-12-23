@@ -22,12 +22,15 @@ export interface BkashGatewayStatus {
   mode: 'sandbox' | 'live'
 }
 
+export type BkashPaymentPurpose = 'ALL' | 'RESCHEDULING_FEE'
+
 export interface BkashCreateSessionRequest {
   appointmentId: string
   customId?: string
   amount: number
   payerReference?: string
   callbackOrigin?: string
+  paymentPurpose?: BkashPaymentPurpose
 }
 
 export interface BkashCreateSessionResult {
@@ -37,6 +40,7 @@ export interface BkashCreateSessionResult {
   currency: string
   merchantInvoiceNumber: string
   mode: 'sandbox' | 'live'
+  paymentPurpose?: BkashPaymentPurpose
 }
 
 export interface BkashExecuteResult {
@@ -47,6 +51,7 @@ export interface BkashExecuteResult {
   amount?: string
   currency?: string
   merchantInvoiceNumber?: string | null
+  paymentPurpose?: BkashPaymentPurpose
   settled: boolean
   settlementNotice?: string | null
 }
@@ -104,6 +109,7 @@ export async function createBkashPaymentSession(
       amount: req.amount,
       payerReference: req.payerReference,
       callbackOrigin: req.callbackOrigin || window.location.origin,
+      paymentPurpose: req.paymentPurpose || 'ALL',
       source: 'web',
     }),
   })
@@ -129,6 +135,7 @@ export async function createBkashPaymentSession(
 export async function executeBkashPaymentSession(params: {
   paymentID: string
   appointmentId?: string
+  paymentPurpose?: BkashPaymentPurpose
 }): Promise<BkashExecuteResult> {
   const res = await fetch(`${getBkashApiBaseUrl()}/execute`, {
     method: 'POST',

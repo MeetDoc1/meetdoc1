@@ -136,7 +136,7 @@ export async function fetchAuthoritativeAppointment(config, appointmentId, fetch
   }
 
   const res = await fetchImpl(
-    `${config.supabaseUrl}/rest/v1/appointments?id=eq.${encodeURIComponent(appointmentId)}&select=id,custom_id,consultation_fee,payment_status,status`,
+    `${config.supabaseUrl}/rest/v1/appointments?id=eq.${encodeURIComponent(appointmentId)}&select=id,custom_id,consultation_fee,rescheduling_fee,payment_status,status`,
     {
       method: 'GET',
       headers: buildSupabaseServerHeaders(config.supabaseSecretKey),
@@ -161,7 +161,100 @@ export async function fetchAuthoritativeAppointment(config, appointmentId, fetch
     throw new Error('Appointment not found in Supabase.')
   }
 
-  return rows[0]
+  const apt = rows[0]
+
+  // Fetch pending ledger entries (INITIAL_BOOKING + RESCHEDULING_FEE) so reschedule charges are always included
+  let pendingRows = []
+  try {
+    const ledgerRes = await fetchImpl(
+      `${config.supabaseUrl}/rest/v1/payments_and_refunds?appointment_id=eq.${encodeURIComponent(appointmentId)}&status=eq.PENDING&select=id,event_type,amount`,
+      {
+        method: 'GET',
+        headers: buildSupabaseServerHeaders(config.supabaseSecretKey),
+      }
+    )
+    if (ledgerRes.ok) {
+      const parsed = await ledgerRes.json().catch(() => [])
+      if (Array.isArray(parsed)) pendingRows = parsed
+    }
+  } catch {
+    pendingRows = []
+  }
+
+  const pendingRescheduleFee = pendingRows
+    .filter((row) => row.event_type === 'RESCHEDULING_FEE')
+    .reduce((sum, row) => sum + (Number(row.amount) || 0), 0)
+
+  const pendingInitialFee = pendingRows
+    .filter((row) => row.event_type === 'INITIAL_BOOKING')
+    .reduce((sum, row) => sum + (Number(row.amount) || 0), 0)
+
+  return {
+    ...apt,
+    pendingRows,
+    pendingRescheduleFee,
+    pendingInitialFee,
+  }
+}
+
+export function computeAuthoritativePaymentAmount(apt, paymentPurpose = 'ALL') {
+  const normalizedPurpose = paymentPurpose === 'RESCHEDULING_FEE' ? 'RESCHEDULING_FEE' : 'ALL'
+  const consultationFee = Number(apt?.consultation_fee) || 0
+  const reschedulingFeeColumn = Number(apt?.rescheduling_fee) || 0
+  const pendingRescheduleFee = Number(apt?.pendingRescheduleFee) || 0
+  const pendingInitialFee = Number(apt?.pendingInitialFee) || 0
+  const isInitialPaid = apt?.payment_status === 'PAID'
+
+  if (normalizedPurpose === 'RESCHEDULING_FEE') {
+    const due = pendingRescheduleFee > 0 ? pendingRescheduleFee : reschedulingFeeColumn
+    if (due <= 0) {
+      return {
+        alreadyPaid: true,
+        amount: 0,
+        purpose: 'RESCHEDULING_FEE',
+        includesInitial: false,
+        includesReschedule: false,
+      }
+    }
+    return {
+      alreadyPaid: false,
+      amount: due,
+      purpose: 'RESCHEDULING_FEE',
+      includesInitial: false,
+      includesReschedule: true,
+    }
+  }
+
+  const initialDue = isInitialPaid
+    ? 0
+    : pendingInitialFee > 0
+    ? pendingInitialFee
+    : consultationFee
+  const rescheduleDue =
+    pendingRescheduleFee > 0
+      ? pendingRescheduleFee
+      : isInitialPaid
+      ? 0
+      : reschedulingFeeColumn
+
+  const totalDue = initialDue + rescheduleDue
+  if (totalDue <= 0) {
+    return {
+      alreadyPaid: true,
+      amount: 0,
+      purpose: 'ALL',
+      includesInitial: false,
+      includesReschedule: false,
+    }
+  }
+
+  return {
+    alreadyPaid: false,
+    amount: totalDue,
+    purpose: initialDue === 0 && rescheduleDue > 0 ? 'RESCHEDULING_FEE' : 'ALL',
+    includesInitial: initialDue > 0,
+    includesReschedule: rescheduleDue > 0,
+  }
 }
 
 export async function createBkashCheckout(
@@ -275,7 +368,7 @@ export async function executeBkashCheckout(config, paymentID, fetchImpl = global
 
 export async function settleAppointmentInSupabase(
   config,
-  { appointmentId, trxID, paymentMethod = 'bKash' },
+  { appointmentId, trxID, paymentMethod = 'bKash', paymentPurpose = 'ALL' },
   fetchImpl = globalThis.fetch
 ) {
   if (!appointmentId) {
@@ -285,6 +378,45 @@ export async function settleAppointmentInSupabase(
     return {
       settled: false,
       reason: 'SUPABASE_SECRET_KEY is not configured on the payment server.',
+    }
+  }
+
+  const normalizedPurpose = paymentPurpose === 'RESCHEDULING_FEE' ? 'RESCHEDULING_FEE' : 'ALL'
+
+  // Settle ONLY pending RESCHEDULING_FEE ledger rows when paying a standalone reschedule fee
+  // (avoids marking an unpaid INITIAL_BOOKING consultation fee as PAID prematurely).
+  if (normalizedPurpose === 'RESCHEDULING_FEE') {
+    const patchRes = await fetchImpl(
+      `${config.supabaseUrl}/rest/v1/payments_and_refunds?appointment_id=eq.${encodeURIComponent(appointmentId)}&event_type=eq.RESCHEDULING_FEE&status=eq.PENDING`,
+      {
+        method: 'PATCH',
+        headers: buildSupabaseServerHeaders(config.supabaseSecretKey, {
+          'Content-Type': 'application/json',
+          Prefer: 'return=representation',
+        }),
+        body: JSON.stringify({
+          status: 'PAID',
+          payment_method: paymentMethod,
+          transaction_reference: trxID,
+        }),
+      }
+    )
+
+    const patchedBody = await patchRes.json().catch(() => ([]))
+    if (!patchRes.ok) {
+      const errMsg =
+        (patchedBody && (patchedBody.message || patchedBody.hint)) ||
+        `Supabase rescheduling fee settlement failed (HTTP ${patchRes.status})`
+      throw new Error(errMsg)
+    }
+
+    return {
+      settled: true,
+      data: {
+        success: true,
+        payment_purpose: 'RESCHEDULING_FEE',
+        settled_rows: Array.isArray(patchedBody) ? patchedBody.length : 0,
+      },
     }
   }
 
@@ -303,6 +435,26 @@ export async function settleAppointmentInSupabase(
   const body = await res.json().catch(() => ({}))
   if (!res.ok) {
     throw new Error(body.message || body.hint || `Supabase settlement failed (HTTP ${res.status})`)
+  }
+
+  // Also settle any pending RESCHEDULING_FEE ledger entries idempotently (works even before re-running migration 08)
+  try {
+    await fetchImpl(
+      `${config.supabaseUrl}/rest/v1/payments_and_refunds?appointment_id=eq.${encodeURIComponent(appointmentId)}&event_type=eq.RESCHEDULING_FEE&status=eq.PENDING`,
+      {
+        method: 'PATCH',
+        headers: buildSupabaseServerHeaders(config.supabaseSecretKey, {
+          'Content-Type': 'application/json',
+        }),
+        body: JSON.stringify({
+          status: 'PAID',
+          payment_method: paymentMethod,
+          transaction_reference: trxID,
+        }),
+      }
+    )
+  } catch {
+    // Best-effort secondary ledger sweep; RPC handles atomically once migration 08 is updated.
   }
 
   return { settled: true, data: body }

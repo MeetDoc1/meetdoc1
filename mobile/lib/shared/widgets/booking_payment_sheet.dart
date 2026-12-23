@@ -271,11 +271,27 @@ class _BookingPaymentSheetState extends State<BookingPaymentSheet> {
             const SizedBox(height: 8),
             Row(
               children: [
-                _buildMethodCard('bKash', 'bKash', const Color(0xFFD12053)),
+                _buildMethodCard(
+                  label: lang == 'bn' ? 'বিকাশ' : 'bKash',
+                  subtitle: lang == 'bn' ? 'সরাসরি পেমেন্ট' : 'Instant',
+                  value: 'bKash',
+                  brandColor: const Color(0xFFE2136E),
+                  isBkash: true,
+                ),
                 const SizedBox(width: 8),
-                _buildMethodCard('Nagad', 'Nagad', const Color(0xFFF7941D)),
+                _buildMethodCard(
+                  label: lang == 'bn' ? 'নগদ' : 'Nagad',
+                  subtitle: lang == 'bn' ? 'রিজার্ভ' : 'Reserve',
+                  value: 'Nagad',
+                  brandColor: const Color(0xFFF7941D),
+                ),
                 const SizedBox(width: 8),
-                _buildMethodCard('Card', 'Visa/Mastercard', AppColors.accent),
+                _buildMethodCard(
+                  label: 'Card',
+                  subtitle: lang == 'bn' ? 'রিজার্ভ' : 'Reserve',
+                  value: 'Visa/Mastercard',
+                  brandColor: AppColors.accent,
+                ),
               ],
             ),
             const SizedBox(height: 20),
@@ -285,6 +301,12 @@ class _BookingPaymentSheetState extends State<BookingPaymentSheet> {
               width: double.infinity,
               height: 48,
               child: FilledButton(
+                style: _selectedMethod == 'bKash'
+                    ? FilledButton.styleFrom(
+                        backgroundColor: const Color(0xFFE2136E),
+                        foregroundColor: Colors.white,
+                      )
+                    : null,
                 onPressed: _isProcessing ? null : _handleConfirm,
                 child: _isProcessing
                     ? const SizedBox(
@@ -295,12 +317,26 @@ class _BookingPaymentSheetState extends State<BookingPaymentSheet> {
                           color: Colors.white,
                         ),
                       )
-                    : Text(
-                        '${AppTranslations.get('confirmAndPay', lang)} (৳$fee)',
-                        style: const TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.bold,
-                        ),
+                    : Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (_selectedMethod == 'bKash') ...[
+                            const _BkashBirdIcon(size: 20, white: true),
+                            const SizedBox(width: 8),
+                          ],
+                          Text(
+                            _selectedMethod == 'bKash'
+                                ? (lang == 'bn'
+                                      ? 'বিকাশে পেমেন্ট (৳$fee)'
+                                      : 'Pay with bKash (৳$fee)')
+                                : '${AppTranslations.get('confirmAndPay', lang)} (৳$fee)',
+                            style: const TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ],
                       ),
               ),
             ),
@@ -310,13 +346,19 @@ class _BookingPaymentSheetState extends State<BookingPaymentSheet> {
     );
   }
 
-  Widget _buildMethodCard(String label, String value, Color brandColor) {
+  Widget _buildMethodCard({
+    required String label,
+    required String subtitle,
+    required String value,
+    required Color brandColor,
+    bool isBkash = false,
+  }) {
     final isSelected = _selectedMethod == value;
     return Expanded(
       child: GestureDetector(
         onTap: () => setState(() => _selectedMethod = value),
         child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 10),
+          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 6),
           decoration: BoxDecoration(
             color: isSelected
                 ? brandColor.withValues(alpha: 0.12)
@@ -325,11 +367,14 @@ class _BookingPaymentSheetState extends State<BookingPaymentSheet> {
               color: isSelected ? brandColor : AppColors.lightBorder,
               width: isSelected ? 2 : 1,
             ),
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(12),
           ),
           child: Column(
             children: [
-              Icon(Icons.payment_rounded, color: brandColor, size: 20),
+              if (isBkash)
+                const _BkashBirdIcon(size: 22)
+              else
+                Icon(Icons.payment_rounded, color: brandColor, size: 20),
               const SizedBox(height: 4),
               Text(
                 label,
@@ -339,8 +384,53 @@ class _BookingPaymentSheetState extends State<BookingPaymentSheet> {
                   color: isSelected ? brandColor : AppColors.lightTextBody,
                 ),
               ),
+              const SizedBox(height: 2),
+              Text(
+                subtitle,
+                style: TextStyle(
+                  fontSize: 10,
+                  fontWeight: FontWeight.w600,
+                  color: isSelected
+                      ? brandColor.withValues(alpha: 0.85)
+                      : AppColors.lightTextMuted,
+                ),
+              ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _BkashBirdIcon extends StatelessWidget {
+  final double size;
+  final bool white;
+
+  const _BkashBirdIcon({this.size = 22, this.white = false});
+
+  @override
+  Widget build(BuildContext context) {
+    final radius = (size * 0.24).clamp(4.0, 10.0);
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(radius),
+        border: Border.all(
+          color: white
+              ? Colors.white.withValues(alpha: 0.55)
+              : const Color(0xFFE2136E).withValues(alpha: 0.2),
+          width: white ? 1.3 : 1,
+        ),
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(radius - 1),
+        child: Image.asset(
+          'assets/images/bkash-logo.png',
+          width: size,
+          height: size,
+          fit: BoxFit.cover,
         ),
       ),
     );

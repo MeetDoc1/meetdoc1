@@ -24,6 +24,9 @@ DECLARE
   v_apt record;
   v_patient_user_id uuid;
   v_updated_txn_count integer := 0;
+  v_settled_resched_total integer := 0;
+  v_settled_resched_count integer := 0;
+  v_total_settled integer := 0;
   v_custom_txn_id text;
   v_clean_ref text := NULLIF(trim(COALESCE(p_payment_reference, '')), '');
   v_method text := CASE
@@ -51,7 +54,15 @@ BEGIN
     RAISE EXCEPTION 'Appointment not found.';
   END IF;
 
-  IF v_apt.payment_status = 'PAID' THEN
+  -- Check if any pending RESCHEDULING_FEE rows exist for this appointment
+  SELECT COALESCE(SUM(amount), 0), COUNT(*)
+  INTO v_settled_resched_total, v_settled_resched_count
+  FROM public.payments_and_refunds
+  WHERE appointment_id = p_appointment_id
+    AND event_type = 'RESCHEDULING_FEE'
+    AND status = 'PENDING';
+
+  IF v_apt.payment_status = 'PAID' AND v_settled_resched_count = 0 THEN
     RETURN jsonb_build_object(
       'success', true,
       'already_paid', true,
@@ -62,49 +73,66 @@ BEGIN
     );
   END IF;
 
-  UPDATE public.appointments
-  SET payment_status = 'PAID',
-      updated_at = now()
-  WHERE id = p_appointment_id;
+  -- Settle any pending RESCHEDULING_FEE rows (applies whether initial consultation was already PAID or PENDING)
+  IF v_settled_resched_count > 0 THEN
+    UPDATE public.payments_and_refunds
+    SET status = 'PAID',
+        payment_method = v_method,
+        transaction_reference = v_clean_ref
+    WHERE appointment_id = p_appointment_id
+      AND event_type = 'RESCHEDULING_FEE'
+      AND status = 'PENDING';
+  END IF;
 
-  UPDATE public.payments_and_refunds
-  SET status = 'PAID',
-      payment_method = v_method,
-      transaction_reference = v_clean_ref
-  WHERE appointment_id = p_appointment_id
-    AND event_type = 'INITIAL_BOOKING';
+  IF v_apt.payment_status <> 'PAID' THEN
+    UPDATE public.appointments
+    SET payment_status = 'PAID',
+        updated_at = now()
+    WHERE id = p_appointment_id;
 
-  GET DIAGNOSTICS v_updated_txn_count = ROW_COUNT;
+    UPDATE public.payments_and_refunds
+    SET status = 'PAID',
+        payment_method = v_method,
+        transaction_reference = v_clean_ref
+    WHERE appointment_id = p_appointment_id
+      AND event_type = 'INITIAL_BOOKING';
 
-  IF v_updated_txn_count = 0 THEN
-    CREATE SEQUENCE IF NOT EXISTS public.seq_txn_custom_id START WITH 1001;
-    v_custom_txn_id := 'TXN-' || nextval('public.seq_txn_custom_id')::text;
+    GET DIAGNOSTICS v_updated_txn_count = ROW_COUNT;
 
-    INSERT INTO public.payments_and_refunds (
-      custom_id,
-      appointment_id,
-      patient_id,
-      doctor_id,
-      event_type,
-      amount,
-      doctor_share,
-      platform_fee,
-      payment_method,
-      transaction_reference,
-      status
-    ) VALUES (
-      v_custom_txn_id,
-      v_apt.id,
-      v_apt.patient_id,
-      v_apt.doctor_id,
-      'INITIAL_BOOKING',
-      v_apt.consultation_fee,
-      v_apt.doctor_share,
-      v_apt.platform_fee,
-      v_method,
-      v_clean_ref,
-      'PAID'
-    );
+    IF v_updated_txn_count = 0 THEN
+      CREATE SEQUENCE IF NOT EXISTS public.seq_txn_custom_id START WITH 1001;
+      v_custom_txn_id := 'TXN-' || nextval('public.seq_txn_custom_id')::text;
+
+      INSERT INTO public.payments_and_refunds (
+        custom_id,
+        appointment_id,
+        patient_id,
+        doctor_id,
+        event_type,
+        amount,
+        doctor_share,
+        platform_fee,
+        payment_method,
+        transaction_reference,
+        status
+      ) VALUES (
+        v_custom_txn_id,
+        v_apt.id,
+        v_apt.patient_id,
+        v_apt.doctor_id,
+        'INITIAL_BOOKING',
+        v_apt.consultation_fee,
+        v_apt.doctor_share,
+        v_apt.platform_fee,
+        v_method,
+        v_clean_ref,
+        'PAID'
+      );
+    END IF;
+
+    v_total_settled := v_apt.consultation_fee + v_settled_resched_total;
+  ELSE
+    v_total_settled := v_settled_resched_total;
   END IF;
 
   v_patient_user_id := v_apt.patient_user_id;
@@ -124,8 +152,8 @@ BEGIN
       v_patient_user_id,
       'Payment Confirmed via ' || v_method,
       v_method || ' পেমেন্ট সফল হয়েছে',
-      'Your payment of ৳' || v_apt.consultation_fee || ' for ' || v_apt.custom_id || ' was verified (TrxID: ' || v_clean_ref || ').',
-      v_apt.custom_id || '-এর জন্য ৳' || v_apt.consultation_fee || ' পেমেন্ট যাচাই হয়েছে (TrxID: ' || v_clean_ref || ')।',
+      'Your payment of ৳' || v_total_settled || ' for ' || v_apt.custom_id || ' was verified (TrxID: ' || v_clean_ref || ').',
+      v_apt.custom_id || '-এর জন্য ৳' || v_total_settled || ' পেমেন্ট যাচাই হয়েছে (TrxID: ' || v_clean_ref || ')।',
       'appointment',
       '/patient/appointments'
     );
@@ -137,6 +165,8 @@ BEGIN
     'appointment_id', v_apt.id,
     'custom_id', v_apt.custom_id,
     'payment_status', 'PAID',
+    'total_settled', v_total_settled,
+    'rescheduling_fee_settled', v_settled_resched_total,
     'transaction_reference', v_clean_ref
   );
 END;

@@ -1309,7 +1309,28 @@ class AppState extends ChangeNotifier {
         },
       );
       await refreshAllData();
-      return const ActionResult(success: true);
+
+      String? notice;
+      if (SupabaseConfig.isPaymentGatewayConfigured) {
+        final matching = _appointments.where((a) => a.id == appointmentId);
+        final apt = matching.isNotEmpty ? matching.first : null;
+        final checkout = await BkashPaymentService.startCheckout(
+          appointmentId: appointmentId,
+          customId: apt?.customId,
+          amount: 300,
+          payerReference: currentPatient.phone,
+          paymentPurpose: 'RESCHEDULING_FEE',
+        );
+        if (checkout.launched) {
+          notice =
+              'Rescheduled to $newDate at $newTime. Complete the ৳300 rescheduling fee in bKash.';
+        } else if (checkout.error != null) {
+          notice =
+              'Rescheduled to $newDate at $newTime (৳300 fee pending — ${checkout.error}).';
+        }
+      }
+
+      return ActionResult(success: true, message: notice);
     } on PostgrestException catch (e) {
       return ActionResult(success: false, error: e.message);
     } catch (e) {

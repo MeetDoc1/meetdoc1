@@ -13,14 +13,15 @@ import {
 } from '../../components/Icons'
 import { StatusBadge } from '../../components/common/StatusBadge'
 import { SlotPicker7Day } from '../../components/common/SlotPicker7Day'
+import { BkashBirdMark, BkashLogo } from '../../components/common/BkashLogo'
 import { useLanguage } from '../../context/useLanguage'
 import { useApp } from '../../context/AppContext'
-import { createBkashPaymentSession, fetchBkashStatus } from '../../lib/paymentGateway'
+import { createBkashPaymentSession, fetchBkashStatus, type BkashPaymentPurpose } from '../../lib/paymentGateway'
 import type { Appointment } from '../../types/models'
 
 export const PatientAppointments = () => {
   const { language } = useLanguage()
-  const { currentPatient, appointments, rescheduleAppointment, cancelAppointment } = useApp()
+  const { currentPatient, appointments, transactions, rescheduleAppointment, cancelAppointment } = useApp()
 
   const [activeTab, setActiveTab] = useState<'upcoming' | 'completed' | 'cancelled' | 'all'>('upcoming')
   const [searchTerm, setSearchTerm] = useState('')
@@ -30,6 +31,7 @@ export const PatientAppointments = () => {
   const [reschedulingApt, setReschedulingApt] = useState<Appointment | null>(null)
   const [newRescheduleSlot, setNewRescheduleSlot] = useState<{ date: string; time: string } | null>(null)
   const [rescheduleError, setRescheduleError] = useState<string | null>(null)
+  const [isRescheduling, setIsRescheduling] = useState(false)
 
   // Cancellation state
   const [cancellingApt, setCancellingApt] = useState<Appointment | null>(null)
@@ -57,14 +59,47 @@ export const PatientAppointments = () => {
     }
   }, [])
 
-  const handlePayWithBkash = async (apt: Appointment) => {
+  const getAppointmentPaymentDue = (apt: Appointment) => {
+    const reschedTxns = transactions.filter(
+      (t) => t.appointmentId === apt.id && t.eventType === 'RESCHEDULING_FEE'
+    )
+    const pendingReschedFromLedger = reschedTxns
+      .filter((t) => t.status === 'PENDING')
+      .reduce((sum, t) => sum + t.totalAmount, 0)
+
+    const pendingRescheduleFee =
+      reschedTxns.length > 0
+        ? pendingReschedFromLedger
+        : apt.paymentStatus === 'PENDING'
+        ? apt.reschedulingFee || 0
+        : 0
+
+    const consultationDue = apt.paymentStatus === 'PENDING' ? apt.consultationFee : 0
+    const totalDue = consultationDue + pendingRescheduleFee
+    const purpose: BkashPaymentPurpose =
+      consultationDue === 0 && pendingRescheduleFee > 0 ? 'RESCHEDULING_FEE' : 'ALL'
+
+    return {
+      consultationDue,
+      pendingRescheduleFee,
+      totalDue,
+      purpose,
+    }
+  }
+
+  const handlePayWithBkash = async (
+    apt: Appointment,
+    options?: { amountOverride?: number; paymentPurpose?: BkashPaymentPurpose }
+  ) => {
     setPaymentActionError(null)
     setPayingAptId(apt.id)
     try {
+      const due = getAppointmentPaymentDue(apt)
       const checkout = await createBkashPaymentSession({
         appointmentId: apt.id,
         customId: apt.customId,
-        amount: apt.consultationFee,
+        amount: options?.amountOverride ?? (due.totalDue > 0 ? due.totalDue : apt.consultationFee),
+        paymentPurpose: options?.paymentPurpose ?? due.purpose,
         payerReference: currentPatient?.phone || undefined,
         callbackOrigin: window.location.origin,
       })
@@ -145,18 +180,48 @@ export const PatientAppointments = () => {
     return diffDays >= 1
   }
 
-  // Handle Reschedule submit
+  // Handle Reschedule submit (atomically reschedule in Supabase, then launch bKash for ৳300 fee)
   const handleConfirmReschedule = async () => {
     if (!reschedulingApt || !newRescheduleSlot) return
     setRescheduleError(null)
-    const res = await rescheduleAppointment(reschedulingApt.id, newRescheduleSlot.date, newRescheduleSlot.time)
-    if (res.success) {
-      setReschedulingApt(null)
-      setNewRescheduleSlot(null)
-      setRescheduleError(null)
-    } else {
+    setIsRescheduling(true)
+    const targetApt = reschedulingApt
+    const res = await rescheduleAppointment(targetApt.id, newRescheduleSlot.date, newRescheduleSlot.time)
+    if (!res.success) {
+      setIsRescheduling(false)
       setRescheduleError(res.error || 'Failed to reschedule.')
+      return
     }
+
+    if (bkashReady) {
+      try {
+        const checkout = await createBkashPaymentSession({
+          appointmentId: targetApt.id,
+          customId: targetApt.customId,
+          amount: 300,
+          paymentPurpose: 'RESCHEDULING_FEE',
+          payerReference: currentPatient?.phone || undefined,
+          callbackOrigin: window.location.origin,
+        })
+        window.location.assign(checkout.bkashURL)
+        return
+      } catch (bkashErr) {
+        setIsRescheduling(false)
+        setReschedulingApt(null)
+        setNewRescheduleSlot(null)
+        setPaymentActionError(
+          `Slot rescheduled successfully, but bKash checkout could not launch (${
+            bkashErr instanceof Error ? bkashErr.message : 'gateway error'
+          }). You can pay the ৳300 rescheduling fee anytime using the Pay with bKash button below.`
+        )
+        return
+      }
+    }
+
+    setIsRescheduling(false)
+    setReschedulingApt(null)
+    setNewRescheduleSlot(null)
+    setRescheduleError(null)
   }
 
   // Handle Cancel submit
@@ -320,16 +385,17 @@ export const PatientAppointments = () => {
                 {filteredAppointments.map((apt) => {
                   const joinActive = isJoinCallActive(apt)
                   const allowResched = canReschedule(apt)
+                  const paymentDue = getAppointmentPaymentDue(apt)
 
                   return (
                     <tr key={apt.id}>
                       <td>
                         <span style={{ fontWeight: 700, color: 'var(--color-primary)' }}>{apt.id}</span>
-                        {apt.reschedulingFee && (
+                        {apt.reschedulingFee ? (
                           <div style={{ fontSize: '0.7rem', color: '#b45309', fontWeight: 600 }}>
                             +৳{apt.reschedulingFee} Resched Fee
                           </div>
-                        )}
+                        ) : null}
                       </td>
                       <td>
                         <div>
@@ -353,7 +419,17 @@ export const PatientAppointments = () => {
                         )}
                       </td>
                       <td>
-                        <strong>৳{apt.consultationFee}</strong>
+                        <strong>
+                          ৳{apt.consultationFee}
+                          {apt.reschedulingFee ? ` + ৳${apt.reschedulingFee}` : ''}
+                        </strong>
+                        {paymentDue.pendingRescheduleFee > 0 && (
+                          <div style={{ fontSize: '0.72rem', color: '#be185d', fontWeight: 600 }}>
+                            {paymentDue.consultationDue > 0
+                              ? `Total due: ৳${paymentDue.totalDue}`
+                              : `৳${paymentDue.pendingRescheduleFee} resched fee due`}
+                          </div>
+                        )}
                         <div style={{ marginTop: '2px' }}>
                           <StatusBadge status={apt.paymentStatus} />
                         </div>
@@ -364,25 +440,33 @@ export const PatientAppointments = () => {
                       <td style={{ textAlign: 'right' }}>
                         <div style={{ display: 'inline-flex', gap: '6px', alignItems: 'center', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
                           {bkashReady &&
-                            apt.paymentStatus === 'PENDING' &&
+                            paymentDue.totalDue > 0 &&
                             (apt.status === 'UPCOMING' || apt.status === 'RESCHEDULED') && (
                               <button
                                 type="button"
-                                className="btn btn-primary"
+                                className="btn btn-bkash"
                                 disabled={payingAptId === apt.id}
                                 onClick={() => void handlePayWithBkash(apt)}
                                 style={{
-                                  padding: '6px 10px',
+                                  padding: '6px 11px',
                                   fontSize: '0.78rem',
-                                  background: '#e2136e',
-                                  boxShadow: 'none',
+                                  gap: '6px',
                                 }}
                               >
-                                {payingAptId === apt.id
-                                  ? 'Redirecting...'
-                                  : language === 'bn'
-                                  ? 'বিকাশে পেমেন্ট'
-                                  : 'Pay with bKash'}
+                                <BkashBirdMark size={15} tone="white" />
+                                <span>
+                                  {payingAptId === apt.id
+                                    ? language === 'bn'
+                                      ? 'রিডাইরেক্ট হচ্ছে...'
+                                      : 'Redirecting...'
+                                    : paymentDue.purpose === 'RESCHEDULING_FEE'
+                                    ? language === 'bn'
+                                      ? `বিকাশে ৳${paymentDue.totalDue} ফি`
+                                      : `Pay ৳${paymentDue.totalDue} Resched`
+                                    : language === 'bn'
+                                    ? `বিকাশে ৳${paymentDue.totalDue}`
+                                    : `Pay ৳${paymentDue.totalDue} with bKash`}
+                                </span>
                               </button>
                             )}
                           {/* Join Call button: active if start time within 10 min window */}
@@ -516,7 +600,15 @@ export const PatientAppointments = () => {
                 </div>
                 <div>
                   <span style={{ color: 'var(--color-text-muted)', fontSize: '0.78rem' }}>Total Fee:</span>
-                  <div><strong>৳{selectedAppointment.consultationFee}</strong> ({selectedAppointment.paymentStatus})</div>
+                  <div>
+                    <strong>
+                      ৳{selectedAppointment.consultationFee}
+                      {selectedAppointment.reschedulingFee
+                        ? ` + ৳${selectedAppointment.reschedulingFee} Resched`
+                        : ''}
+                    </strong>{' '}
+                    ({selectedAppointment.paymentStatus})
+                  </div>
                 </div>
                 <div>
                   <span style={{ color: 'var(--color-text-muted)', fontSize: '0.78rem' }}>Meeting Room:</span>
@@ -558,6 +650,36 @@ export const PatientAppointments = () => {
               )}
             </div>
             <div className="modal-footer">
+              {(() => {
+                const detailDue = getAppointmentPaymentDue(selectedAppointment)
+                if (
+                  !bkashReady ||
+                  detailDue.totalDue <= 0 ||
+                  (selectedAppointment.status !== 'UPCOMING' &&
+                    selectedAppointment.status !== 'RESCHEDULED')
+                ) {
+                  return null
+                }
+                return (
+                  <button
+                    type="button"
+                    className="btn btn-bkash"
+                    disabled={payingAptId === selectedAppointment.id}
+                    onClick={() => void handlePayWithBkash(selectedAppointment)}
+                  >
+                    <BkashBirdMark size={17} tone="white" />
+                    <span>
+                      {payingAptId === selectedAppointment.id
+                        ? language === 'bn'
+                          ? 'রিডাইরেক্ট হচ্ছে...'
+                          : 'Redirecting to bKash...'
+                        : language === 'bn'
+                        ? `বিকাশে পেমেন্ট (৳${detailDue.totalDue})`
+                        : `Pay with bKash (৳${detailDue.totalDue})`}
+                    </span>
+                  </button>
+                )
+              })()}
               <button type="button" className="btn btn-secondary" onClick={() => setSelectedAppointment(null)}>
                 {language === 'bn' ? 'বন্ধ করুন' : 'Close'}
               </button>
@@ -580,12 +702,34 @@ export const PatientAppointments = () => {
             </div>
 
             <div className="modal-body">
+              {/* Reschedule bKash fee summary */}
+              {bkashReady && (
+                <div className="reschedule-bkash-box">
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                    <BkashLogo size="sm" language={language} />
+                    <div>
+                      <div style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--color-text-title)' }}>
+                        {language === 'bn' ? 'বিকাশ রিস্কেডিউল ফি' : 'bKash Reschedule Checkout'}
+                      </div>
+                      <div style={{ fontSize: '0.73rem', color: 'var(--color-text-muted)' }}>
+                        {language === 'bn'
+                          ? 'নতুন স্লট নিশ্চিত হলে ৳৩০০ পরিশোধের জন্য বিকাশে নেওয়া হবে'
+                          : 'Launches bKash immediately to settle the ৳300 reschedule fee'}
+                      </div>
+                    </div>
+                  </div>
+                  <strong style={{ fontSize: '1.1rem', color: '#e2136e', fontVariantNumeric: 'tabular-nums' }}>
+                    ৳300
+                  </strong>
+                </div>
+              )}
+
               {/* Policy alert */}
               <div
                 style={{
                   backgroundColor: '#fef3c7',
                   border: '1px solid #fde68a',
-                  borderRadius: '8px',
+                  borderRadius: '10px',
                   padding: '10px 14px',
                   marginBottom: '1rem',
                   fontSize: '0.82rem',
@@ -622,20 +766,38 @@ export const PatientAppointments = () => {
             </div>
 
             <div className="modal-footer">
-              <button type="button" className="btn btn-ghost" onClick={() => setReschedulingApt(null)}>
+              <button
+                type="button"
+                className="btn btn-ghost"
+                disabled={isRescheduling}
+                onClick={() => setReschedulingApt(null)}
+              >
                 {language === 'bn' ? 'বাতিল' : 'Cancel'}
               </button>
               <button
                 type="button"
-                className="btn btn-primary"
-                disabled={!newRescheduleSlot}
-                onClick={handleConfirmReschedule}
+                className={bkashReady ? 'btn btn-bkash' : 'btn btn-primary'}
+                disabled={!newRescheduleSlot || isRescheduling}
+                onClick={() => void handleConfirmReschedule()}
               >
+                {bkashReady && <BkashBirdMark size={17} tone="white" />}
                 <span>
-                  {newRescheduleSlot
-                    ? language === 'bn'
-                      ? `নতুন স্লট নিশ্চিত করুন (৳৩০০ ফি)`
-                      : `Confirm Reschedule (৳300 Fee)`
+                  {isRescheduling
+                    ? bkashReady
+                      ? language === 'bn'
+                        ? 'বিকাশে রিডাইরেক্ট হচ্ছে...'
+                        : 'Rescheduling & launching bKash...'
+                      : 'Rescheduling...'
+                    : newRescheduleSlot
+                    ? bkashReady
+                      ? language === 'bn'
+                        ? 'নতুন স্লট ও বিকাশে ৳৩০০ পেমেন্ট'
+                        : 'Confirm & Pay ৳300 with bKash'
+                      : language === 'bn'
+                      ? 'নতুন স্লট নিশ্চিত করুন (৳৩০০ ফি)'
+                      : 'Confirm Reschedule (৳300 Fee)'
+                    : language === 'bn'
+                    ? 'একটি নতুন স্লট নির্বাচন করুন'
                     : 'Select a New Slot'}
                 </span>
               </button>
