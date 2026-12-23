@@ -74,7 +74,9 @@ class _PatientAppointmentsTabState extends State<PatientAppointmentsTab>
               ),
               child: Text(
                 isDelayRefund
-                    ? 'Delay Guarantee: Because the doctor delayed this visit (+${apt.delayMinutes}m), you get a 100% full refund (৳${apt.consultationFee}) with zero penalty.'
+                    ? (lang == 'bn'
+                        ? 'বিলম্ব গ্যারান্টি: ডাক্তার এই ভিজিটটি +${apt.delayMinutes} মিনিট বিলম্বিত করায় আপনি কোনো জরিমানা ছাড়াই ১০০% পূর্ণ রিফান্ড (৳${apt.consultationFee}) পাবেন।'
+                        : 'Delay Guarantee: Because the doctor delayed this visit (+${apt.delayMinutes}m), you get a 100% full refund (৳${apt.consultationFee}) with zero penalty.')
                     : isOver24h
                     ? (lang == 'bn'
                           ? 'নীতিমালা: ২৪ ঘণ্টার বেশি পূর্বে বাতিল করায় ৮০% রিফান্ড (৳${(apt.consultationFee * 0.8).round()}) প্রদান করা হবে।'
@@ -97,7 +99,7 @@ class _PatientAppointmentsTabState extends State<PatientAppointmentsTab>
                     ? 'বাতিলের কারণ'
                     : 'Reason for Cancellation',
                 hintText: isDelayRefund
-                    ? 'Doctor schedule delayed'
+                    ? (lang == 'bn' ? 'ডাক্তারের শিডিউল বিলম্বিত' : 'Doctor schedule delayed')
                     : (lang == 'bn'
                           ? 'জরুরি কারণ উল্লেখ করুন'
                           : 'e.g. Schedule emergency'),
@@ -129,7 +131,7 @@ class _PatientAppointmentsTabState extends State<PatientAppointmentsTab>
                               (lang == 'bn'
                                   ? 'অ্যাপয়েন্টমেন্ট বাতিল করা হয়েছে'
                                   : 'Appointment cancelled in Supabase.'))
-                        : (res.error ?? 'Cancellation failed.'),
+                        : (res.error ?? (lang == 'bn' ? 'বাতিল ব্যর্থ হয়েছে।' : 'Cancellation failed.')),
                   ),
                   backgroundColor: res.success
                       ? AppColors.success
@@ -139,7 +141,7 @@ class _PatientAppointmentsTabState extends State<PatientAppointmentsTab>
             },
             child: Text(
               isDelayRefund
-                  ? 'Confirm 100% Refund'
+                  ? (lang == 'bn' ? '১০০% রিফান্ড নিশ্চিত করুন' : 'Confirm 100% Refund')
                   : (lang == 'bn' ? 'বাতিল নিশ্চিত করুন' : 'Confirm Cancel'),
             ),
           ),
@@ -553,7 +555,9 @@ class _PatientAppointmentsTabState extends State<PatientAppointmentsTab>
                       const SizedBox(width: 6),
                       Expanded(
                         child: Text(
-                          'Shifted +${apt.delayMinutes}m${apt.originalTime != null ? " (was ${apt.originalTime})" : ""}${apt.delayOverflow ? " • Overflow" : apt.delayInGracePeriod ? " • Grace Period" : ""} (${apt.delayReason ?? "Delay"})',
+                          lang == 'bn'
+                              ? 'স্থানান্তরিত +${apt.delayMinutes}মি.${apt.originalTime != null ? " (পূর্বে ${apt.originalTime})" : ""}${apt.delayOverflow ? " • ওভারফ্লো" : apt.delayInGracePeriod ? " • গ্রেস পিরিয়ড" : ""} (${apt.delayReason ?? "বিলম্ব"})'
+                              : 'Shifted +${apt.delayMinutes}m${apt.originalTime != null ? " (was ${apt.originalTime})" : ""}${apt.delayOverflow ? " • Overflow" : apt.delayInGracePeriod ? " • Grace Period" : ""} (${apt.delayReason ?? "Delay"})',
                           style: const TextStyle(
                             fontSize: 11,
                             color: Colors.amber,
@@ -584,7 +588,9 @@ class _PatientAppointmentsTabState extends State<PatientAppointmentsTab>
                       const SizedBox(width: 6),
                       Expanded(
                         child: Text(
-                          'Prescription: ${apt.prescription!.diagnosis}',
+                          lang == 'bn'
+                              ? 'প্রেসক্রিপশন: ${apt.prescription!.diagnosis}'
+                              : 'Prescription: ${apt.prescription!.diagnosis}',
                           style: const TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.bold,
@@ -663,9 +669,9 @@ class _PatientAppointmentsTabState extends State<PatientAppointmentsTab>
                           ),
                         ),
                         onPressed: () => _showCancelDialog(apt),
-                        child: const Text(
-                          '100% Refund',
-                          style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold),
+                        child: Text(
+                          lang == 'bn' ? '১০০% রিফান্ড' : '100% Refund',
+                          style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold),
                         ),
                       )
                     else

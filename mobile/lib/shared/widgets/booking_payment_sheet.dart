@@ -287,7 +287,7 @@ class _BookingPaymentSheetState extends State<BookingPaymentSheet> {
                 ),
                 const SizedBox(width: 8),
                 _buildMethodCard(
-                  label: 'Card',
+                  label: lang == 'bn' ? 'কার্ড' : 'Card',
                   subtitle: lang == 'bn' ? 'রিজার্ভ' : 'Reserve',
                   value: 'Visa/Mastercard',
                   brandColor: AppColors.accent,

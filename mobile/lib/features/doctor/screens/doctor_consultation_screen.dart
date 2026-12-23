@@ -39,9 +39,6 @@ class _DoctorConsultationScreenState extends State<DoctorConsultationScreen> wit
   final _medDurationController = TextEditingController();
   final _medInstrController = TextEditingController();
 
-  bool _isMuted = false;
-  bool _isVideoOff = false;
-
   @override
   void initState() {
     super.initState();
@@ -151,10 +148,10 @@ class _DoctorConsultationScreenState extends State<DoctorConsultationScreen> wit
           controller: _tabController,
           labelColor: AppColors.primary,
           indicatorColor: AppColors.primary,
-          tabs: const [
-            Tab(icon: Icon(Icons.videocam_rounded), text: 'Live Feed'),
-            Tab(icon: Icon(Icons.note_alt_rounded), text: 'SOAP Notes'),
-            Tab(icon: Icon(Icons.medication_rounded), text: 'Prescription'),
+          tabs: [
+            Tab(icon: const Icon(Icons.videocam_rounded), text: lang == 'bn' ? 'লাইভ ভিডিও' : 'Live Feed'),
+            Tab(icon: const Icon(Icons.note_alt_rounded), text: lang == 'bn' ? 'SOAP নোট' : 'SOAP Notes'),
+            Tab(icon: const Icon(Icons.medication_rounded), text: lang == 'bn' ? 'প্রেসক্রিপশন' : 'Prescription'),
           ],
         ),
       ),
@@ -191,132 +188,58 @@ class _DoctorConsultationScreenState extends State<DoctorConsultationScreen> wit
   }
 
   Widget _buildVideoFeedTab(Appointment apt) {
-    return Container(
-      color: const Color(0xFF0F172A),
-      child: Column(
-        children: [
-          // Remote Video Surface
-          Expanded(
-            child: Stack(
+    if (apt.callClosed || !widget.state.canDoctorJoinCall(apt)) {
+      return ColoredBox(
+        color: const Color(0xFF0F172A),
+        child: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Center(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      CircleAvatar(
-                        radius: 50,
-                        backgroundColor: AppColors.accent,
-                        child: Text(
-                          apt.patientName.substring(0, 1),
-                          style: const TextStyle(fontSize: 40, color: Colors.white, fontWeight: FontWeight.bold),
-                        ),
-                      ),
-                      const SizedBox(height: 14),
-                      Text(
-                        apt.patientName,
-                        style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        'Reason: ${apt.reasonForVisit}',
-                        style: const TextStyle(color: Colors.white70, fontSize: 12),
-                      ),
-                      const SizedBox(height: 16),
-                      FilledButton.icon(
-                        icon: const Icon(Icons.video_call_rounded),
-                        label: Text(
-                          apt.callClosed
-                              ? 'Call Ended'
-                              : widget.state.canDoctorJoinCall(apt)
-                                  ? 'Enter Live Video Room'
-                                  : 'Unavailable',
-                        ),
-                        style: FilledButton.styleFrom(
-                          backgroundColor: AppColors.primary,
-                        ),
-                        onPressed: widget.state.canDoctorJoinCall(apt)
-                            ? () {
-                                Navigator.push(
-                                  context,
-                                  MaterialPageRoute(
-                                    builder: (_) => ConsultationRoomView(
-                                      appointment: apt,
-                                      role: 'doctor',
-                                      state: widget.state,
-                                      localDisplayName:
-                                          widget.state.currentDoctor.name,
-                                      localEmail:
-                                          widget.state.currentDoctor.email,
-                                    ),
-                                  ),
-                                );
-                              }
-                            : null,
-                      ),
-                    ],
+                CircleAvatar(
+                  radius: 44,
+                  backgroundColor: AppColors.accent,
+                  child: Text(
+                    apt.patientName.isNotEmpty ? apt.patientName[0] : 'P',
+                    style: const TextStyle(
+                      fontSize: 36,
+                      color: Colors.white,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
                 ),
-                Positioned(
-                  top: 12,
-                  left: 12,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: Colors.black54,
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: Text('Room: ${apt.meetingRoomId}', style: const TextStyle(color: Colors.white70, fontSize: 11)),
+                const SizedBox(height: 14),
+                Text(
+                  apt.patientName,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
                   ),
                 ),
-                Positioned(
-                  bottom: 12,
-                  right: 12,
-                  child: Container(
-                    width: 90,
-                    height: 120,
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF1E293B),
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: Colors.white30),
-                    ),
-                    child: Center(
-                      child: _isVideoOff
-                          ? const Icon(Icons.videocam_off, color: Colors.white54)
-                          : const Text('Dr. Self', style: TextStyle(color: Colors.white70, fontSize: 11)),
-                    ),
-                  ),
+                const SizedBox(height: 6),
+                Text(
+                  apt.callClosed
+                      ? 'This video consultation has ended and cannot be re-entered.'
+                      : 'Video room is currently unavailable for this appointment.',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: Colors.white70, fontSize: 12),
                 ),
               ],
             ),
           ),
+        ),
+      );
+    }
 
-          // In-Call Controls
-          Container(
-            padding: const EdgeInsets.symmetric(vertical: 12),
-            color: const Color(0xFF1E293B),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-              children: [
-                IconButton(
-                  icon: Icon(_isMuted ? Icons.mic_off : Icons.mic),
-                  color: _isMuted ? Colors.redAccent : Colors.white,
-                  onPressed: () => setState(() => _isMuted = !_isMuted),
-                ),
-                IconButton(
-                  icon: Icon(_isVideoOff ? Icons.videocam_off : Icons.videocam),
-                  color: _isVideoOff ? Colors.redAccent : Colors.white,
-                  onPressed: () => setState(() => _isVideoOff = !_isVideoOff),
-                ),
-                IconButton(
-                  icon: const Icon(Icons.call_end, color: Colors.white),
-                  style: IconButton.styleFrom(backgroundColor: Colors.red),
-                  onPressed: () => Navigator.pop(context),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
+    return ConsultationRoomView(
+      appointment: apt,
+      role: 'doctor',
+      state: widget.state,
+      localDisplayName: widget.state.currentDoctor.name,
+      localEmail: widget.state.currentDoctor.email,
+      embedded: true,
     );
   }
 

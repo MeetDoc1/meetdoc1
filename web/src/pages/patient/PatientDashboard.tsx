@@ -713,7 +713,7 @@ export const PatientDashboard = () => {
           onCaptureScreenshot={
             uploadCallScreenshot
               ? async (payload) => {
-                  await uploadCallScreenshot({
+                  return await uploadCallScreenshot({
                     appointmentId: activeCallingApt.id,
                     meetingRoomId: activeCallingApt.meetingRoomId,
                     appointmentCustomId: activeCallingApt.customId,

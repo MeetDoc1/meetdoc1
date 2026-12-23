@@ -82,12 +82,18 @@ class _MedicationReminderSettingsCardState
     );
     if (!mounted) return;
     setState(() => _saving = false);
+    final isBn = widget.state.language == 'bn';
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
           res.success
-              ? 'Pill reminder times saved to Supabase!'
-              : (res.error ?? 'Failed to save reminder times.'),
+              ? (isBn
+                  ? 'ওষুধের রিমাইন্ডার সময় সংরক্ষিত হয়েছে!'
+                  : 'Pill reminder times saved to Supabase!')
+              : (res.error ??
+                  (isBn
+                      ? 'রিমাইন্ডার সময় সংরক্ষণ করা যায়নি।'
+                      : 'Failed to save reminder times.')),
         ),
         backgroundColor: res.success ? AppColors.success : AppColors.danger,
       ),
@@ -95,14 +101,19 @@ class _MedicationReminderSettingsCardState
   }
 
   Future<void> _triggerTestAlert() async {
+    final isBn = widget.state.language == 'bn';
     final sent = await widget.state.triggerTestMedicationAlert();
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
           sent
-              ? 'Pill reminder alert triggered in your phone notification panel!'
-              : 'Notification test is available on Android devices.',
+              ? (isBn
+                  ? 'আপনার ফোনের নোটিফিকেশন প্যানেলে রিমাইন্ডার অ্যালার্ট পাঠানো হয়েছে!'
+                  : 'Pill reminder alert triggered in your phone notification panel!')
+              : (isBn
+                  ? 'নোটিফিকেশন টেস্ট শুধু অ্যান্ড্রয়েড ডিভাইসে উপলব্ধ।'
+                  : 'Notification test is available on Android devices.'),
         ),
         backgroundColor: sent ? AppColors.primary : Colors.orange,
       ),
@@ -113,17 +124,17 @@ class _MedicationReminderSettingsCardState
     final parts = <String>[];
     if (rem.morningDose) {
       parts.add(
-        '${lang == 'bn' ? 'সকাল' : 'Morning'} (${formatReminderTime12h(rem.morningTime)})',
+        '${lang == 'bn' ? 'সকাল' : 'Morning'} (${formatReminderTime12h(rem.morningTime, language: lang)})',
       );
     }
     if (rem.noonDose) {
       parts.add(
-        '${lang == 'bn' ? 'দুপুর' : 'Noon'} (${formatReminderTime12h(rem.noonTime)})',
+        '${lang == 'bn' ? 'দুপুর' : 'Noon'} (${formatReminderTime12h(rem.noonTime, language: lang)})',
       );
     }
     if (rem.nightDose) {
       parts.add(
-        '${lang == 'bn' ? 'রাত' : 'Night'} (${formatReminderTime12h(rem.nightTime)})',
+        '${lang == 'bn' ? 'রাত' : 'Night'} (${formatReminderTime12h(rem.nightTime, language: lang)})',
       );
     }
     return parts.join(' • ');
@@ -185,7 +196,7 @@ class _MedicationReminderSettingsCardState
               Expanded(
                 child: _TimeSlotButton(
                   label: lang == 'bn' ? 'সকাল' : 'Morning',
-                  time12h: formatReminderTime12h(_morningTime),
+                  time12h: formatReminderTime12h(_morningTime, language: lang),
                   enabled: _enabled,
                   onTap: () => _pickTime(
                     current: _morningTime,
@@ -197,7 +208,7 @@ class _MedicationReminderSettingsCardState
               Expanded(
                 child: _TimeSlotButton(
                   label: lang == 'bn' ? 'দুপুর' : 'Noon',
-                  time12h: formatReminderTime12h(_noonTime),
+                  time12h: formatReminderTime12h(_noonTime, language: lang),
                   enabled: _enabled,
                   onTap: () => _pickTime(
                     current: _noonTime,
@@ -209,7 +220,7 @@ class _MedicationReminderSettingsCardState
               Expanded(
                 child: _TimeSlotButton(
                   label: lang == 'bn' ? 'রাত' : 'Night',
-                  time12h: formatReminderTime12h(_nightTime),
+                  time12h: formatReminderTime12h(_nightTime, language: lang),
                   enabled: _enabled,
                   onTap: () => _pickTime(
                     current: _nightTime,
@@ -227,7 +238,7 @@ class _MedicationReminderSettingsCardState
                   onPressed: _saving ? null : _savePreferences,
                   child: Text(
                     _saving
-                        ? 'Saving...'
+                        ? (lang == 'bn' ? 'সংরক্ষণ হচ্ছে...' : 'Saving...')
                         : (lang == 'bn' ? 'সময় সংরক্ষণ করুন' : 'Save Times'),
                   ),
                 ),

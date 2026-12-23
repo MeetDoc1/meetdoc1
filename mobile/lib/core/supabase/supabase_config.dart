@@ -30,6 +30,11 @@ class SupabaseConfig {
     defaultValue: 'https://meet.ffmuc.net',
   );
 
+  static const String apiBaseUrl = String.fromEnvironment(
+    'API_BASE_URL',
+    defaultValue: 'https://meetdoc.websy.bd/api',
+  );
+
   static const String oauthRedirectUri =
       'com.meetdoc.meetdocmobile://login-callback';
 

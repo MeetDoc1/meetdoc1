@@ -170,7 +170,7 @@ class _SlotPickerSheetState extends State<SlotPickerSheet> {
                         ),
                         if (!hasSlots)
                           Text(
-                            'Full',
+                            lang == 'bn' ? 'পূর্ণ' : 'Full',
                             style: TextStyle(
                               fontSize: 9,
                               color: isSelected ? Colors.white70 : Colors.red,

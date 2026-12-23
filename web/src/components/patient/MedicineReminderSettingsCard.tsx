@@ -47,7 +47,12 @@ export const MedicineReminderSettingsCard = () => {
     try {
       const res = await updateMedicineReminderSettings(draft)
       if (!res.success) {
-        setErrorMsg(res.error || 'Could not save reminder times.')
+        setErrorMsg(
+          res.error ||
+            (language === 'bn'
+              ? 'রিমাইন্ডার সময় সংরক্ষণ করা যায়নি।'
+              : 'Could not save reminder times.')
+        )
         return
       }
       setSavedMsg(
@@ -243,7 +248,9 @@ export const MedicineReminderSettingsCard = () => {
 
           <button type="submit" className="btn btn-primary btn-sm" disabled={saving}>
             {saving
-              ? 'Saving...'
+              ? language === 'bn'
+                ? 'সংরক্ষণ হচ্ছে...'
+                : 'Saving...'
               : language === 'bn'
                 ? 'ওষুধের সময় সংরক্ষণ করুন'
                 : 'Save Medicine Times'}

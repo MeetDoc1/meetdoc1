@@ -19,6 +19,18 @@ class SupabaseMappers {
     return s.length >= 16 ? s.substring(0, 16) : s;
   }
 
+  static String _shortTime(dynamic raw, [String fallback = '10:00']) {
+    final s = (raw?.toString() ?? '').trim();
+    if (s.isEmpty) return fallback;
+    return s.length >= 5 ? s.substring(0, 5) : s.padRight(5);
+  }
+
+  static String? _optionalShortTime(dynamic raw) {
+    final s = (raw?.toString() ?? '').trim();
+    if (s.isEmpty) return null;
+    return s.length >= 5 ? s.substring(0, 5) : s.padRight(5);
+  }
+
   static String _shortDate(dynamic primary, [dynamic fallback]) {
     final raw = (primary?.toString() ?? fallback?.toString() ?? '').trim();
     if (raw.isEmpty) return '';
@@ -150,12 +162,8 @@ class SupabaseMappers {
       about: r['about']?.toString() ?? '',
       aboutBn: r['about_bn']?.toString() ?? r['about']?.toString() ?? '',
       age: age,
-      graceStartTime: (r['grace_start_time']?.toString() ?? '22:00')
-          .padRight(5)
-          .substring(0, 5),
-      graceEndTime: (r['grace_end_time']?.toString() ?? '23:00')
-          .padRight(5)
-          .substring(0, 5),
+      graceStartTime: _shortTime(r['grace_start_time'], '22:00'),
+      graceEndTime: _shortTime(r['grace_end_time'], '23:00'),
     );
   }
 
@@ -196,7 +204,7 @@ class SupabaseMappers {
   static BlackoutDate mapBlackoutDate(Map<String, dynamic> row) {
     return BlackoutDate(
       id: row['id'].toString(),
-      doctorId: row['doctor_id'].toString(),
+      doctorId: row['doctor_id']?.toString() ?? '',
       date: row['date'].toString(),
       reason: row['reason']?.toString() ?? '',
       reasonBn: row['reason_bn']?.toString(),
@@ -282,9 +290,9 @@ class SupabaseMappers {
         : null;
     final rawSpec = doc?['specialty']?.toString();
     return Appointment(
-      id: row['id'].toString(),
+      id: row['id']?.toString() ?? '',
       customId: row['custom_id']?.toString(),
-      patientId: row['patient_id'].toString(),
+      patientId: row['patient_id']?.toString() ?? '',
       patientCustomId: pat?['custom_id']?.toString(),
       patientName: patProf?['full_name']?.toString() ?? 'Patient',
       patientNameBn:
@@ -292,7 +300,7 @@ class SupabaseMappers {
           patProf?['full_name']?.toString() ??
           'রোগী',
       patientPhone: patProf?['phone']?.toString() ?? '',
-      doctorId: row['doctor_id'].toString(),
+      doctorId: row['doctor_id']?.toString() ?? '',
       doctorCustomId: doc?['custom_id']?.toString(),
       doctorName: docProf?['full_name']?.toString() ?? 'Doctor',
       doctorNameBn:
@@ -305,9 +313,7 @@ class SupabaseMappers {
         doc?['specialty_bn']?.toString(),
       ),
       date: row['appointment_date']?.toString() ?? '',
-      time: (row['start_time']?.toString() ?? '10:00')
-          .padRight(5)
-          .substring(0, 5),
+      time: _shortTime(row['start_time'], '10:00'),
       durationMinutes: (row['duration_minutes'] as num?)?.toInt() ?? 20,
       consultationFee: (row['consultation_fee'] as num?)?.toInt() ?? 0,
       doctorShare: (row['doctor_share'] as num?)?.toInt() ?? 0,
@@ -321,13 +327,22 @@ class SupabaseMappers {
       notes: row['clinical_notes']?.toString(),
       prescription: rx,
       meetingRoomId: row['meeting_room_id']?.toString() ?? '',
+      doctorInCall: row['doctor_in_call'] == true,
+      patientInCall: row['patient_in_call'] == true,
+      doctorEverJoined: row['doctor_ever_joined'] == true,
+      patientEverJoined: row['patient_ever_joined'] == true,
+      callClosed: row['call_closed'] == true,
+      callLastHeartbeatAt: DateTime.tryParse(
+        row['call_last_heartbeat_at']?.toString() ?? '',
+      )?.toUtc(),
+      callStartedAt: DateTime.tryParse(
+        row['call_started_at']?.toString() ?? '',
+      )?.toUtc(),
       isDelayed: row['is_delayed'] == true,
       delayMinutes: (row['delay_minutes'] as num?)?.toInt() ?? 0,
       delayReason: row['delay_reason']?.toString(),
       originalDate: row['original_appointment_date']?.toString(),
-      originalTime: row['original_start_time']?.toString().isNotEmpty == true
-          ? row['original_start_time'].toString().padRight(5).substring(0, 5)
-          : null,
+      originalTime: _optionalShortTime(row['original_start_time']),
       delayInGracePeriod: row['delay_in_grace_period'] == true,
       delayOverflow: row['delay_overflow'] == true,
       cancellationReason: row['cancellation_reason']?.toString(),

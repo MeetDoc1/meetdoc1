@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useContext, useEffect, useRef, useState } from 'react'
 import {
   VideoIcon,
   MicIcon,
@@ -16,11 +16,16 @@ import {
   useConsultationCall,
   type CallParticipantRole,
 } from '../../hooks/useConsultationCall'
+import { LanguageContext } from '../../context/useLanguage'
 import {
   captureCallScreenshotJpegBlob,
   computeElapsedCallSeconds,
-  getNextScreenshotDelayMs,
+  CALL_SCREENSHOT_FIRST_DELAY_MIN_MS,
+  CALL_SCREENSHOT_FIRST_DELAY_MAX_MS,
+  CALL_SCREENSHOT_INTERVAL_MIN_MS,
+  CALL_SCREENSHOT_INTERVAL_MAX_MS,
 } from '../../utils/callScreenshot'
+import { CallScreenshotScheduler } from '../../utils/callScreenshotScheduler'
 import {
   getDefaultVideoEngine,
   getJitsiDomain,
@@ -95,6 +100,9 @@ export const ConsultationVideoRoom = ({
   onStartOrResume,
 }: ConsultationVideoRoomProps) => {
   const initialEngine = getDefaultVideoEngine()
+  const langCtx = useContext(LanguageContext)
+  const language = langCtx?.language ?? 'en'
+  const isBn = language === 'bn'
   const internalCall = useConsultationCall({
     meetingRoomId,
     localUserId,
@@ -114,6 +122,10 @@ export const ConsultationVideoRoom = ({
   const secondaryRemoteVideoRef = useRef<HTMLVideoElement | null>(null)
   const chatEndRef = useRef<HTMLDivElement | null>(null)
   const sessionMountedAtRef = useRef<number>(0)
+  const autoOpenedJitsiRef = useRef<string | null>(null)
+  const onHeartbeatCallRef = useRef(onHeartbeatCall)
+  const onUnexpectedLeaveRef = useRef(onUnexpectedLeave)
+  const screenshotSchedulerRef = useRef<CallScreenshotScheduler | null>(null)
   const adminDoctorPeer = call.remotePeers?.find((p) => p.role === 'doctor')
   const adminPatientPeer = call.remotePeers?.find((p) => p.role === 'patient')
   const adminObserverActive = Boolean(call.remotePeers?.some((p) => p.role === 'admin'))
@@ -131,6 +143,9 @@ export const ConsultationVideoRoom = ({
     appointmentRef,
     onCaptureScreenshot,
     callState: call.callState,
+    localStream: call.localStream,
+    remoteStream: call.remoteStream,
+    secondaryRemoteStream: localRole === 'admin' ? (adminPatientPeer?.stream ?? null) : null,
   })
   useEffect(() => {
     if (!sessionMountedAtRef.current) {
@@ -150,6 +165,9 @@ export const ConsultationVideoRoom = ({
       appointmentRef,
       onCaptureScreenshot,
       callState: call.callState,
+      localStream: call.localStream,
+      remoteStream: localRole === 'admin' ? (adminDoctorPeer?.stream ?? null) : call.remoteStream,
+      secondaryRemoteStream: localRole === 'admin' ? (adminPatientPeer?.stream ?? null) : null,
     }
   })
 
@@ -158,6 +176,9 @@ export const ConsultationVideoRoom = ({
     if (!el) return
     if (el.srcObject !== call.localStream) {
       el.srcObject = call.localStream
+    }
+    if (call.localStream && typeof el.play === 'function') {
+      void el.play()?.catch(() => undefined)
     }
   }, [call.localStream, engine, isFullscreen])
 
@@ -168,7 +189,10 @@ export const ConsultationVideoRoom = ({
     if (el.srcObject !== stream) {
       el.srcObject = stream
     }
-  }, [call.remoteStream, adminDoctorPeer?.stream, localRole, engine, isFullscreen])
+    if (stream && typeof el.play === 'function') {
+      void el.play()?.catch(() => undefined)
+    }
+  }, [call.remoteStream, call.mediaVersion, adminDoctorPeer?.stream, localRole, engine, isFullscreen])
 
   useEffect(() => {
     const el = secondaryRemoteVideoRef.current
@@ -177,94 +201,147 @@ export const ConsultationVideoRoom = ({
     if (el.srcObject !== stream) {
       el.srcObject = stream
     }
-  }, [adminPatientPeer?.stream, localRole, engine, isFullscreen])
+    if (stream && typeof el.play === 'function') {
+      void el.play()?.catch(() => undefined)
+    }
+  }, [adminPatientPeer?.stream, call.mediaVersion, localRole, engine, isFullscreen])
 
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' })
   }, [call.chatMessages.length])
 
   useEffect(() => {
-    if (!onHeartbeatCall) return
-    onHeartbeatCall()
-    const id = window.setInterval(() => {
-      onHeartbeatCall()
-    }, 30_000)
-    return () => window.clearInterval(id)
-  }, [onHeartbeatCall])
+    onHeartbeatCallRef.current = onHeartbeatCall
+    onUnexpectedLeaveRef.current = onUnexpectedLeave
+  })
 
   useEffect(() => {
-    if (!onUnexpectedLeave) return
+    if (!onHeartbeatCallRef.current) return
+    onHeartbeatCallRef.current()
+    const id = window.setInterval(() => {
+      onHeartbeatCallRef.current?.()
+    }, 30_000)
+    return () => window.clearInterval(id)
+  }, [Boolean(onHeartbeatCall), meetingRoomId])
+
+  useEffect(() => {
+    if (!onUnexpectedLeaveRef.current) return
     const handlePageHide = () => {
-      onUnexpectedLeave()
+      onUnexpectedLeaveRef.current?.()
     }
     window.addEventListener('pagehide', handlePageHide)
     return () => window.removeEventListener('pagehide', handlePageHide)
-  }, [onUnexpectedLeave])
+  }, [Boolean(onUnexpectedLeave), meetingRoomId])
 
   useEffect(() => {
-    if (!onCaptureScreenshot) return
+    if (!onCaptureScreenshot) {
+      screenshotSchedulerRef.current?.dispose()
+      screenshotSchedulerRef.current = null
+      return
+    }
     let cancelled = false
-    let timerId: number | null = null
 
-    const scheduleNext = (isFirst: boolean) => {
-      if (cancelled) return
-      const delayMs = getNextScreenshotDelayMs(isFirst)
-      timerId = window.setTimeout(async () => {
-        if (cancelled) return
-        const snap = captureStateRef.current
-        try {
-          const doctorNameResolved =
-            snap.doctorName ||
-            (snap.localRole === 'doctor' ? snap.localName : snap.remoteDisplayName)
-          const patientNameResolved =
-            snap.patientName ||
-            (snap.localRole === 'patient' ? snap.localName : snap.remoteDisplayName)
-          const docPresentResolved =
-            snap.doctorPresent ??
-            (snap.localRole === 'doctor' || snap.callState === 'connected')
-          const patPresentResolved =
-            snap.patientPresent ??
-            (snap.localRole === 'patient' || snap.callState === 'connected')
-          const elapsedSeconds = computeElapsedCallSeconds(
-            snap.callStartedAt,
-            sessionMountedAtRef.current
-          )
-          const captured = await captureCallScreenshotJpegBlob({
-            remoteVideo: remoteVideoRef.current,
-            secondaryRemoteVideo: secondaryRemoteVideoRef.current,
-            localVideo: localVideoRef.current,
-            engine: snap.engine,
-            meetingRoomId: snap.meetingRoomId,
-            appointmentRef: snap.appointmentRef,
-            doctorName: doctorNameResolved,
-            patientName: patientNameResolved,
-            doctorPresent: docPresentResolved,
-            patientPresent: patPresentResolved,
-            capturedByRole: snap.localRole,
-            elapsedSeconds,
-          })
-          if (captured && !cancelled) {
-            await snap.onCaptureScreenshot?.({
-              blob: captured.blob,
-              elapsedSeconds,
-              doctorPresent: docPresentResolved,
-              patientPresent: patPresentResolved,
-              captureSource: captured.captureSource,
-            })
-          }
-        } catch {
-          // Non-blocking audit snapshot failure should never disrupt live consultation
+    const runCaptureOnce = async (): Promise<boolean> => {
+      if (cancelled) return false
+      const snap = captureStateRef.current
+      try {
+        if (snap.engine === 'jitsi') {
+          return false
         }
-        scheduleNext(false)
-      }, delayMs)
+        const doctorNameResolved =
+          snap.doctorName ||
+          (snap.localRole === 'doctor' ? snap.localName : snap.remoteDisplayName)
+        const patientNameResolved =
+          snap.patientName ||
+          (snap.localRole === 'patient' ? snap.localName : snap.remoteDisplayName)
+        const docPresentResolved =
+          snap.doctorPresent ??
+          (snap.localRole === 'doctor' || snap.callState === 'connected')
+        const patPresentResolved =
+          snap.patientPresent ??
+          (snap.localRole === 'patient' || snap.callState === 'connected')
+        const elapsedSeconds = computeElapsedCallSeconds(
+          snap.callStartedAt,
+          sessionMountedAtRef.current
+        )
+        // Ensure video elements are actively decoding frames before canvas capture
+        for (const el of [remoteVideoRef.current, secondaryRemoteVideoRef.current, localVideoRef.current]) {
+          if (el?.srcObject && el.paused && typeof el.play === 'function') {
+            void el.play()?.catch(() => undefined)
+          }
+        }
+        const captured = await captureCallScreenshotJpegBlob({
+          remoteVideo: remoteVideoRef.current,
+          secondaryRemoteVideo: secondaryRemoteVideoRef.current,
+          localVideo: localVideoRef.current,
+          remoteStream: snap.remoteStream,
+          secondaryRemoteStream: snap.secondaryRemoteStream,
+          localStream: snap.localStream,
+          engine: snap.engine,
+          meetingRoomId: snap.meetingRoomId,
+          appointmentRef: snap.appointmentRef,
+          doctorName: doctorNameResolved,
+          patientName: patientNameResolved,
+          doctorPresent: docPresentResolved,
+          patientPresent: patPresentResolved,
+          capturedByRole: snap.localRole,
+          elapsedSeconds,
+        })
+        if (!captured) {
+          console.info('[CallSnapshot] Waiting for playable video frame', {
+            remoteReady: remoteVideoRef.current?.readyState ?? -1,
+            remoteW: remoteVideoRef.current?.videoWidth ?? 0,
+            localReady: localVideoRef.current?.readyState ?? -1,
+            localW: localVideoRef.current?.videoWidth ?? 0,
+            engine: snap.engine,
+            room: snap.meetingRoomId,
+          })
+          return false
+        }
+        if (cancelled) return false
+        const res = (await snap.onCaptureScreenshot?.({
+          blob: captured.blob,
+          elapsedSeconds,
+          doctorPresent: docPresentResolved,
+          patientPresent: patPresentResolved,
+          captureSource: captured.captureSource,
+        })) as { success?: boolean; error?: string } | undefined
+        if (res && res.success === false) {
+          console.warn('[CallSnapshot] Upload failed:', res.error)
+          return false
+        }
+        console.info('[CallSnapshot] Uploaded snapshot for', snap.meetingRoomId, captured.captureSource)
+        return true
+      } catch (err) {
+        console.warn('[CallSnapshot] Capture error:', err)
+        return false
+      }
     }
 
-    scheduleNext(true)
+    const scheduler = new CallScreenshotScheduler({
+      firstDelayMinMs: CALL_SCREENSHOT_FIRST_DELAY_MIN_MS,
+      firstDelayMaxMs: CALL_SCREENSHOT_FIRST_DELAY_MAX_MS,
+      intervalMinMs: CALL_SCREENSHOT_INTERVAL_MIN_MS,
+      intervalMaxMs: CALL_SCREENSHOT_INTERVAL_MAX_MS,
+      onCapture: runCaptureOnce,
+    })
+    screenshotSchedulerRef.current = scheduler
+    scheduler.start()
+
     return () => {
       cancelled = true
-      if (timerId !== null) window.clearTimeout(timerId)
+      scheduler.dispose()
+      if (screenshotSchedulerRef.current === scheduler) {
+        screenshotSchedulerRef.current = null
+      }
     }
   }, [Boolean(onCaptureScreenshot), meetingRoomId])
+
+  // Pull the first snapshot forward once WebRTC connects and video is live.
+  useEffect(() => {
+    if (!onCaptureScreenshot || engine !== 'webrtc' || call.callState !== 'connected') return
+    screenshotSchedulerRef.current?.triggerSoonIfNoCaptureYet(2_500)
+  }, [Boolean(onCaptureScreenshot), engine, call.callState, call.mediaVersion])
 
   const handleSendChat = (e: React.FormEvent) => {
     e.preventDefault()
@@ -303,22 +380,43 @@ export const ConsultationVideoRoom = ({
   const statusText =
     localRole === 'admin'
       ? call.callState === 'connected'
-        ? `Audit Live • ${call.formattedDuration}`
-        : 'Joining Live Audit Room...'
+        ? `${isBn ? 'অডিট লাইভ' : 'Audit Live'} • ${call.formattedDuration}`
+        : call.callState === 'connecting'
+        ? (isBn ? 'কনসালটেশন স্ট্রিমে সংযুক্ত হচ্ছে...' : 'Connecting to Consultation Streams...')
+        : call.callState === 'waiting'
+        ? (isBn ? 'ডাক্তার / রোগীর যোগদানের অপেক্ষায়...' : 'Waiting for Doctor / Patient to join...')
+        : call.callState === 'ended'
+        ? (isBn ? 'অডিট সেশন সমাপ্ত' : 'Audit Session Ended')
+        : (isBn ? 'লাইভ অডিট রুমে যুক্ত হচ্ছে...' : 'Joining Live Audit Room...')
       : call.callState === 'connected'
-      ? `Live • ${call.formattedDuration}`
+      ? `${isBn ? 'লাইভ' : 'Live'} • ${call.formattedDuration}`
       : call.callState === 'connecting'
-      ? 'Connecting Peer...'
+      ? (isBn ? 'সংযুক্ত হচ্ছে...' : 'Connecting Peer...')
       : call.callState === 'initializing'
-      ? 'Starting Camera & Audio...'
+      ? (isBn ? 'ক্যামেরা ও অডিও চালু হচ্ছে...' : 'Starting Camera & Audio...')
       : call.callState === 'ended'
-      ? 'Call Ended'
+      ? (isBn ? 'কল সমাপ্ত' : 'Call Ended')
+      : isBn
+      ? `${localRole === 'doctor' ? 'রোগীর' : 'ডাক্তারের'} অপেক্ষায়...`
       : `Waiting for ${localRole === 'doctor' ? 'Patient' : 'Doctor'}...`
 
   const jitsiDomain = getJitsiDomain()
   const jitsiIframeBlocked = isJitsiIframeBlocked(jitsiDomain)
   const jitsiUrl = getJitsiRoomUrl(meetingRoomId, localName)
   const roomSlug = normalizeJitsiRoomName(meetingRoomId)
+
+  // Auto-open Jitsi in a new tab immediately if user switches to Jitsi on a host
+  // that blocks iframes (e.g. meet.ffmuc.net), avoiding an extra intermediate click.
+  useEffect(() => {
+    if (engine !== 'jitsi' || !jitsiIframeBlocked || !meetingRoomId) return
+    if (autoOpenedJitsiRef.current === jitsiUrl) return
+    autoOpenedJitsiRef.current = jitsiUrl
+    try {
+      window.open(jitsiUrl, '_blank', 'noopener,noreferrer')
+    } catch {
+      // Popup blockers fall back gracefully to the clickable link below
+    }
+  }, [engine, jitsiIframeBlocked, jitsiUrl, meetingRoomId])
   const canScreenShare =
     typeof navigator !== 'undefined' &&
     Boolean(navigator.mediaDevices && typeof navigator.mediaDevices.getDisplayMedia === 'function')
@@ -357,17 +455,46 @@ export const ConsultationVideoRoom = ({
             className="rtc-e2ee-pill"
             title={
               call.hasTurnRelay
-                ? `DTLS-SRTP Encrypted Media • Cross-network TURN relay active (${call.iceProvider})`
+                ? `DTLS-SRTP Encrypted Media • Cross-network TURN relay ${call.forceRelay ? 'forced' : 'active'} (${call.iceProvider})`
                 : 'DTLS-SRTP Encrypted Media'
             }
           >
             <ShieldCheckIcon size={12} />
-            <span>{call.hasTurnRelay ? 'Encrypted · Relay' : 'Encrypted'}</span>
+            <span>
+              {call.hasTurnRelay
+                ? call.forceRelay
+                  ? (isBn ? 'এনক্রিপ্টেড · রিলে চালু' : 'Encrypted · Relay Forced')
+                  : (isBn ? 'এনক্রিপ্টেড · রিলে' : 'Encrypted · Relay')
+                : (isBn ? 'এনক্রিপ্টেড' : 'Encrypted')}
+            </span>
           </span>
+
+          {engine === 'webrtc' && call.hasTurnRelay && (
+            <button
+              type="button"
+              className={`rtc-pill-btn ${call.forceRelay ? 'is-active' : ''}`}
+              onClick={() => void call.toggleForceRelay?.()}
+              title="Force media through TURN relay (use when on different WiFi or mobile data)"
+            >
+              <span>{call.forceRelay ? (isBn ? 'রিলে চালু' : 'Relay On') : (isBn ? 'টার্ন রিলে' : 'Force Relay')}</span>
+            </button>
+          )}
+
+          {engine === 'webrtc' && (
+            <button
+              type="button"
+              className="rtc-pill-btn"
+              onClick={() => void call.startOrRejoinCall()}
+              title={isBn ? 'ভিডিও কল সিগন্যালিং ও মিডিয়া পুনঃসংযোগ করুন' : 'Reconnect video call signaling and media streams'}
+            >
+              <RefreshCwIcon size={12} />
+              <span>{isBn ? 'পুনঃসংযোগ' : 'Reconnect'}</span>
+            </button>
+          )}
 
           {adminObserverActive && (
             <span className="rtc-e2ee-pill" style={{ backgroundColor: 'rgba(99, 102, 241, 0.2)', color: '#c7d2fe' }}>
-              <span>Admin Audit Active</span>
+              <span>{isBn ? 'অ্যাডমিন অডিট সক্রিয়' : 'Admin Audit Active'}</span>
             </span>
           )}
 
@@ -375,10 +502,10 @@ export const ConsultationVideoRoom = ({
             type="button"
             className={`rtc-pill-btn ${engine === 'jitsi' ? 'is-active' : ''}`}
             onClick={handleSwitchEngine}
-            title="Switch between built-in WebRTC and embedded Jitsi Meet room"
+            title={isBn ? 'বিল্ট-ইন WebRTC ও Jitsi Meet রুমের মধ্যে পরিবর্তন করুন' : 'Switch between built-in WebRTC and embedded Jitsi Meet room'}
           >
             <ExternalLinkIcon size={12} />
-            <span>{engine === 'jitsi' ? 'Use WebRTC' : 'Jitsi Room'}</span>
+            <span>{engine === 'jitsi' ? (isBn ? 'WebRTC ব্যবহার করুন' : 'Use WebRTC') : (isBn ? 'জিতসি রুম' : 'Jitsi Room')}</span>
           </button>
 
           {engine === 'jitsi' && (
@@ -387,11 +514,11 @@ export const ConsultationVideoRoom = ({
               target="_blank"
               rel="noopener noreferrer"
               className="rtc-pill-btn"
-              title="Open Jitsi room in a separate browser tab"
+              title={isBn ? 'নতুন ট্যাবে জিতসি রুম খুলুন' : 'Open Jitsi room in a separate browser tab'}
               style={{ textDecoration: 'none' }}
             >
               <ExternalLinkIcon size={12} />
-              <span>Open Tab</span>
+              <span>{isBn ? 'ট্যাবে খুলুন' : 'Open Tab'}</span>
             </a>
           )}
 
@@ -401,7 +528,7 @@ export const ConsultationVideoRoom = ({
               className="rtc-pill-btn"
               onClick={() => setIsFullscreen((prev) => !prev)}
             >
-              <span>{isFullscreen ? 'Minimize' : 'Expand'}</span>
+              <span>{isFullscreen ? (isBn ? 'ছোট করুন' : 'Minimize') : (isBn ? 'বড় করুন' : 'Expand')}</span>
             </button>
           )}
 
@@ -412,7 +539,7 @@ export const ConsultationVideoRoom = ({
               onClick={() => setChatOpen((prev) => !prev)}
             >
               <ChatIcon size={13} />
-              <span>Chat ({call.chatMessages.length})</span>
+              <span>{isBn ? `চ্যাট (${call.chatMessages.length})` : `Chat (${call.chatMessages.length})`}</span>
             </button>
           )}
 
@@ -508,7 +635,7 @@ export const ConsultationVideoRoom = ({
               ].map((tile) => {
                 const tileHasVideo = Boolean(
                   tile.peer?.stream &&
-                    tile.peer.stream.getVideoTracks().some((t) => t.readyState === 'live') &&
+                    tile.peer.stream.getVideoTracks().some((t) => t.readyState === 'live' && t.enabled) &&
                     !tile.peer.camOff
                 )
                 return (
@@ -528,7 +655,15 @@ export const ConsultationVideoRoom = ({
                       autoPlay
                       playsInline
                       className="rtc-remote-video"
-                      style={{ display: tileHasVideo ? 'block' : 'none', width: '100%', height: '100%', objectFit: 'cover' }}
+                      style={{
+                        opacity: tileHasVideo ? 1 : 0,
+                        position: tileHasVideo ? 'relative' : 'absolute',
+                        inset: 0,
+                        pointerEvents: 'none',
+                        width: '100%',
+                        height: '100%',
+                        objectFit: 'cover',
+                      }}
                     />
                     {!tileHasVideo && (
                       <div className="rtc-remote-placeholder" style={{ height: '100%' }}>
@@ -556,7 +691,12 @@ export const ConsultationVideoRoom = ({
                   autoPlay
                   playsInline
                   className="rtc-remote-video"
-                  style={{ display: remoteLiveHasVideo ? 'block' : 'none' }}
+                  style={{
+                    opacity: remoteLiveHasVideo ? 1 : 0,
+                    position: remoteLiveHasVideo ? 'relative' : 'absolute',
+                    inset: 0,
+                    pointerEvents: 'none',
+                  }}
                 />
 
                 {!remoteLiveHasVideo && (
@@ -605,7 +745,12 @@ export const ConsultationVideoRoom = ({
                     muted
                     playsInline
                     className={`rtc-local-video ${call.isScreenSharing ? 'is-screen' : ''}`}
-                    style={{ display: localHasVideo ? 'block' : 'none' }}
+                    style={{
+                      opacity: localHasVideo ? 1 : 0,
+                      position: localHasVideo ? 'relative' : 'absolute',
+                      inset: 0,
+                      pointerEvents: 'none',
+                    }}
                   />
                   {!localHasVideo && (
                     <div className="rtc-local-fallback">
@@ -627,14 +772,16 @@ export const ConsultationVideoRoom = ({
 
         {/* Slide-Over Live Chat inside Modal */}
         {chatOpen && variant === 'modal' && showChatDrawer && (
-          <aside className="rtc-chat-drawer" aria-label="Consultation Live Chat">
+          <aside className="rtc-chat-drawer" aria-label={isBn ? 'কনসালটেশন লাইভ চ্যাট' : 'Consultation Live Chat'}>
             <div className="rtc-chat-header">
-              <strong>Live Consultation Chat</strong>
+              <strong>{isBn ? 'লাইভ কনসালটেশন চ্যাট' : 'Live Consultation Chat'}</strong>
             </div>
             <div className="rtc-chat-messages">
               {call.chatMessages.length === 0 ? (
                 <p className="rtc-chat-empty">
-                  Send a message to {remoteDisplayName}. Messages sync in real time during the session.
+                  {isBn
+                    ? `${remoteDisplayName} এর কাছে বার্তা পাঠান। বার্তাগুলো রিয়েল টাইমে সিঙ্ক হয়।`
+                    : `Send a message to ${remoteDisplayName}. Messages sync in real time during the session.`}
                 </p>
               ) : (
                 call.chatMessages.map((m) => {
@@ -657,12 +804,12 @@ export const ConsultationVideoRoom = ({
               <input
                 type="text"
                 className="form-input"
-                placeholder="Type message..."
+                placeholder={isBn ? 'বার্তা লিখুন...' : 'Type message...'}
                 value={chatInput}
                 onChange={(e) => setChatInput(e.target.value)}
                 style={{ fontSize: '0.82rem', padding: '7px 10px' }}
               />
-              <button type="submit" className="btn btn-primary" aria-label="Send message" style={{ padding: '7px 11px' }}>
+              <button type="submit" className="btn btn-primary" aria-label={isBn ? 'বার্তা পাঠান' : 'Send message'} style={{ padding: '7px 11px' }}>
                 <SendIcon size={14} />
               </button>
             </form>
@@ -673,41 +820,49 @@ export const ConsultationVideoRoom = ({
       {/* Bottom Media Controls Dock */}
       {engine === 'webrtc' && (
         <div className="rtc-controls-dock">
-          <button
-            type="button"
-            className={`rtc-ctrl-btn ${call.micMuted ? 'is-off' : ''}`}
-            onClick={call.toggleMic}
-            aria-pressed={call.micMuted}
-            title={call.micMuted ? 'Unmute microphone' : 'Mute microphone'}
-            aria-label={call.micMuted ? 'Unmute microphone' : 'Mute microphone'}
-          >
-            {call.micMuted ? <MicOffIcon size={19} /> : <MicIcon size={19} />}
-          </button>
+          {localRole !== 'admin' ? (
+            <>
+              <button
+                type="button"
+                className={`rtc-ctrl-btn ${call.micMuted ? 'is-off' : ''}`}
+                onClick={call.toggleMic}
+                aria-pressed={call.micMuted}
+                title={call.micMuted ? 'Unmute microphone' : 'Mute microphone'}
+                aria-label={call.micMuted ? 'Unmute microphone' : 'Mute microphone'}
+              >
+                {call.micMuted ? <MicOffIcon size={19} /> : <MicIcon size={19} />}
+              </button>
 
-          <button
-            type="button"
-            className={`rtc-ctrl-btn ${call.camOff ? 'is-off' : ''}`}
-            onClick={call.toggleCam}
-            aria-pressed={call.camOff}
-            title={call.camOff ? 'Turn camera on' : 'Turn camera off'}
-            aria-label={call.camOff ? 'Turn camera on' : 'Turn camera off'}
-          >
-            {call.camOff ? <CameraOffIcon size={19} /> : <VideoIcon size={19} />}
-          </button>
+              <button
+                type="button"
+                className={`rtc-ctrl-btn ${call.camOff ? 'is-off' : ''}`}
+                onClick={call.toggleCam}
+                aria-pressed={call.camOff}
+                title={call.camOff ? 'Turn camera on' : 'Turn camera off'}
+                aria-label={call.camOff ? 'Turn camera on' : 'Turn camera off'}
+              >
+                {call.camOff ? <CameraOffIcon size={19} /> : <VideoIcon size={19} />}
+              </button>
 
-          {canScreenShare && (
-            <button
-              type="button"
-              className={`rtc-ctrl-btn ${call.isScreenSharing ? 'is-sharing' : ''}`}
-              onClick={() => void call.toggleScreenShare()}
-              aria-pressed={call.isScreenSharing}
-              title={call.isScreenSharing ? 'Stop sharing screen' : 'Share screen / report'}
-              aria-label={call.isScreenSharing ? 'Stop sharing screen' : 'Share screen'}
-            >
-              <span style={{ fontSize: '0.72rem', fontWeight: 700 }}>
-                {call.isScreenSharing ? 'Stop Share' : 'Share'}
-              </span>
-            </button>
+              {canScreenShare && (
+                <button
+                  type="button"
+                  className={`rtc-ctrl-btn ${call.isScreenSharing ? 'is-sharing' : ''}`}
+                  onClick={() => void call.toggleScreenShare()}
+                  aria-pressed={call.isScreenSharing}
+                  title={call.isScreenSharing ? 'Stop sharing screen' : 'Share screen / report'}
+                  aria-label={call.isScreenSharing ? 'Stop sharing screen' : 'Share screen'}
+                >
+                  <span style={{ fontSize: '0.72rem', fontWeight: 700 }}>
+                    {call.isScreenSharing ? 'Stop Share' : 'Share'}
+                  </span>
+                </button>
+              )}
+            </>
+          ) : (
+            <span style={{ color: '#cbd5e1', fontSize: '0.8rem', fontWeight: 600, padding: '0 10px' }}>
+              Admin Audit Observer Mode (Receive-Only)
+            </span>
           )}
 
           <button

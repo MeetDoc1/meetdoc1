@@ -527,7 +527,7 @@ export const AdminSecurityMonitor = () => {
             </div>
 
             <select
-              aria-label="Default block duration"
+              aria-label={language === 'bn' ? 'ডিফল্ট ব্লকের সময়কাল' : 'Default block duration'}
               className="form-select"
               value={selectedDuration === null ? 'permanent' : String(selectedDuration)}
               onChange={(e) =>
@@ -540,7 +540,7 @@ export const AdminSecurityMonitor = () => {
                   key={opt.labelEn}
                   value={opt.minutes === null ? 'permanent' : String(opt.minutes)}
                 >
-                  Block Duration: {language === 'bn' ? opt.labelBn : opt.labelEn}
+                  {language === 'bn' ? `ব্লকের সময়কাল: ${opt.labelBn}` : `Block Duration: ${opt.labelEn}`}
                 </option>
               ))}
             </select>

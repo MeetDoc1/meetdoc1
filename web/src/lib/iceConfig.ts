@@ -9,18 +9,16 @@ export interface IceResolutionResult {
 export const FALLBACK_STUN_SERVERS: RTCIceServer[] = [
   { urls: 'stun:stun.l.google.com:19302' },
   { urls: 'stun:stun1.l.google.com:19302' },
+  { urls: 'stun:stun2.l.google.com:19302' },
+  { urls: 'stun:stun3.l.google.com:19302' },
+  { urls: 'stun:stun4.l.google.com:19302' },
   { urls: 'stun:stun.cloudflare.com:3478' },
   { urls: 'stun:stun.relay.metered.ca:80' },
 ]
 
 export const FALLBACK_OPENRELAY_TURN_SERVERS: RTCIceServer[] = [
   {
-    urls: 'turn:openrelay.metered.ca:80',
-    username: 'openrelayproject',
-    credential: 'openrelayproject',
-  },
-  {
-    urls: 'turn:openrelay.metered.ca:443',
+    urls: 'turns:openrelay.metered.ca:443?transport=tcp',
     username: 'openrelayproject',
     credential: 'openrelayproject',
   },
@@ -30,7 +28,12 @@ export const FALLBACK_OPENRELAY_TURN_SERVERS: RTCIceServer[] = [
     credential: 'openrelayproject',
   },
   {
-    urls: 'turns:openrelay.metered.ca:443?transport=tcp',
+    urls: 'turn:openrelay.metered.ca:443',
+    username: 'openrelayproject',
+    credential: 'openrelayproject',
+  },
+  {
+    urls: 'turn:openrelay.metered.ca:80',
     username: 'openrelayproject',
     credential: 'openrelayproject',
   },
@@ -40,6 +43,17 @@ export const DEFAULT_FALLBACK_ICE_SERVERS: RTCIceServer[] = [
   ...FALLBACK_STUN_SERVERS,
   ...FALLBACK_OPENRELAY_TURN_SERVERS,
 ]
+
+export function withIceTransportPolicy(
+  config: RTCConfiguration,
+  forceRelay: boolean
+): RTCConfiguration {
+  return {
+    ...config,
+    iceCandidatePoolSize: config.iceCandidatePoolSize ?? 4,
+    iceTransportPolicy: forceRelay ? 'relay' : 'all',
+  }
+}
 
 let cachedIce: { expiresAt: number; value: IceResolutionResult } | null = null
 

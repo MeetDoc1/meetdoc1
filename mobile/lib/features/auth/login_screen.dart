@@ -924,18 +924,18 @@ class _LoginScreenState extends State<LoginScreen> {
                               initialValue: _selectedGender,
                               style: TextStyle(color: titleColor, fontSize: 14),
                               decoration: _pillDecoration(
-                                hint: 'Gender',
+                                hint: lang == 'bn' ? 'লিঙ্গ' : 'Gender',
                                 icon: Icons.wc_outlined,
                                 isDark: isDark,
                               ),
-                              items: const [
+                              items: [
                                 DropdownMenuItem(
                                   value: 'male',
-                                  child: Text('Male'),
+                                  child: Text(lang == 'bn' ? 'পুরুষ' : 'Male'),
                                 ),
                                 DropdownMenuItem(
                                   value: 'female',
-                                  child: Text('Female'),
+                                  child: Text(lang == 'bn' ? 'মহিলা' : 'Female'),
                                 ),
                               ],
                               onChanged: (val) {
@@ -953,7 +953,7 @@ class _LoginScreenState extends State<LoginScreen> {
                           keyboardType: TextInputType.emailAddress,
                           style: TextStyle(color: titleColor, fontSize: 14),
                           decoration: _pillDecoration(
-                            hint: 'Email address',
+                            hint: lang == 'bn' ? 'ইমেইল ঠিকানা' : 'Email address',
                             icon: Icons.email_outlined,
                             isDark: isDark,
                           ),

@@ -44,7 +44,10 @@ class MedicineReminderCard extends StatelessWidget {
               ? (state.language == 'bn'
                   ? 'ওষুধের সময়সূচি সংরক্ষিত ও সিঙ্ক হয়েছে।'
                   : 'Medicine reminder schedule saved & synced.')
-              : (res.error ?? 'Failed to save schedule.'),
+              : (res.error ??
+                  (state.language == 'bn'
+                      ? 'সময়সূচি সংরক্ষণ করা যায়নি।'
+                      : 'Failed to save schedule.')),
         ),
         backgroundColor: res.success ? AppColors.success : AppColors.danger,
       ),

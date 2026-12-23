@@ -33,8 +33,8 @@ class _DoctorCalendarTabState extends State<DoctorCalendarTab> {
     return '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
   }
 
-  String _weekdayName(DateTime d) {
-    const names = [
+  String _weekdayName(DateTime d, [String lang = 'en']) {
+    const namesEn = [
       'Monday',
       'Tuesday',
       'Wednesday',
@@ -43,7 +43,16 @@ class _DoctorCalendarTabState extends State<DoctorCalendarTab> {
       'Saturday',
       'Sunday',
     ];
-    return names[d.weekday - 1];
+    const namesBn = [
+      'সোমবার',
+      'মঙ্গলবার',
+      'বুধবার',
+      'বৃহস্পতিবার',
+      'শুক্রবার',
+      'শনিবার',
+      'রবিবার',
+    ];
+    return (lang == 'bn' ? namesBn : namesEn)[d.weekday - 1];
   }
 
   Future<void> _openScheduleManager(int initialTab) async {
@@ -133,10 +142,10 @@ class _DoctorCalendarTabState extends State<DoctorCalendarTab> {
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   SegmentedButton<int>(
-                    segments: const [
-                      ButtonSegment(value: 0, label: Text('Day')),
-                      ButtonSegment(value: 1, label: Text('Week')),
-                      ButtonSegment(value: 2, label: Text('Agenda')),
+                    segments: [
+                      ButtonSegment(value: 0, label: Text(lang == 'bn' ? 'দিন' : 'Day')),
+                      ButtonSegment(value: 1, label: Text(lang == 'bn' ? 'সপ্তাহ' : 'Week')),
+                      ButtonSegment(value: 2, label: Text(lang == 'bn' ? 'এজেন্ডা' : 'Agenda')),
                     ],
                     selected: {_viewMode},
                     onSelectionChanged: (set) => setState(() {
@@ -150,7 +159,7 @@ class _DoctorCalendarTabState extends State<DoctorCalendarTab> {
                       size: 17,
                       color: AppColors.primary,
                     ),
-                    label: const Text('Today', style: TextStyle(fontSize: 12)),
+                    label: Text(lang == 'bn' ? 'আজ' : 'Today', style: const TextStyle(fontSize: 12)),
                     onPressed: () {
                       setState(() {
                         _selectedDate = DateTime.now();
@@ -177,8 +186,8 @@ class _DoctorCalendarTabState extends State<DoctorCalendarTab> {
                   ),
                   Text(
                     _viewMode == 1 && !_showCalendarLayout
-                        ? 'Week of $selectedDateStr'
-                        : '$selectedDateStr (${_weekdayName(_selectedDate)})',
+                        ? (lang == 'bn' ? '$selectedDateStr এর সপ্তাহ' : 'Week of $selectedDateStr')
+                        : '$selectedDateStr (${_weekdayName(_selectedDate, lang)})',
                     style: const TextStyle(
                       fontWeight: FontWeight.bold,
                       fontSize: 14,

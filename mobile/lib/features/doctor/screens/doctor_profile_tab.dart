@@ -60,10 +60,13 @@ class _DoctorProfileTabState extends State<DoctorProfileTab> {
     );
     if (!mounted) return;
     setState(() => _savingGrace = false);
+    final isBn = widget.state.language == 'bn';
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
-          res.success ? (res.message ?? 'Grace period saved!') : (res.error ?? 'Failed to save grace period.'),
+          res.success
+              ? (isBn ? 'গ্রেস পিরিয়ড সংরক্ষিত হয়েছে!' : (res.message ?? 'Grace period saved!'))
+              : (res.error ?? (isBn ? 'গ্রেস পিরিয়ড সংরক্ষণ ব্যর্থ হয়েছে।' : 'Failed to save grace period.')),
         ),
         backgroundColor: res.success ? AppColors.success : AppColors.danger,
       ),
@@ -78,6 +81,7 @@ class _DoctorProfileTabState extends State<DoctorProfileTab> {
   }
 
   Future<void> _saveDoctorBio() async {
+    final isBn = widget.state.language == 'bn';
     final updated = widget.state.currentDoctor.copyWith(
       about: _bioController.text.trim(),
       phone: _phoneController.text.trim(),
@@ -87,7 +91,9 @@ class _DoctorProfileTabState extends State<DoctorProfileTab> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
-          res.success ? 'Doctor profile updated in Supabase!' : (res.error ?? 'Update failed.'),
+          res.success
+              ? (isBn ? 'ডাক্তার প্রোফাইল সংরক্ষিত হয়েছে!' : 'Doctor profile updated in Supabase!')
+              : (res.error ?? (isBn ? 'আপডেট ব্যর্থ হয়েছে।' : 'Update failed.')),
         ),
         backgroundColor: res.success ? AppColors.success : AppColors.danger,
       ),
@@ -97,6 +103,7 @@ class _DoctorProfileTabState extends State<DoctorProfileTab> {
   @override
   Widget build(BuildContext context) {
     final lang = widget.state.language;
+    final isBn = lang == 'bn';
     final doctor = widget.state.currentDoctor;
 
     return SingleChildScrollView(
@@ -121,7 +128,7 @@ class _DoctorProfileTabState extends State<DoctorProfileTab> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
-                      lang == 'bn' ? doctor.nameBn : doctor.name,
+                      isBn ? doctor.nameBn : doctor.name,
                       style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
                     ),
                     const SizedBox(width: 4),
@@ -129,7 +136,7 @@ class _DoctorProfileTabState extends State<DoctorProfileTab> {
                   ],
                 ),
                 Text(
-                  doctor.specialty,
+                  isBn ? doctor.specialtyBn : doctor.specialty,
                   style: const TextStyle(fontSize: 13, color: AppColors.primary, fontWeight: FontWeight.w600),
                 ),
               ],
@@ -151,7 +158,10 @@ class _DoctorProfileTabState extends State<DoctorProfileTab> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    const Text('Official Credentials', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                    Text(
+                      isBn ? 'অফিশিয়াল যোগ্যতা ও সনদ' : 'Official Credentials',
+                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                    ),
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                       decoration: BoxDecoration(
@@ -159,22 +169,22 @@ class _DoctorProfileTabState extends State<DoctorProfileTab> {
                         borderRadius: BorderRadius.circular(4),
                       ),
                       child: Row(
-                        children: const [
-                          Icon(Icons.lock, size: 10, color: AppColors.lightTextMuted),
-                          SizedBox(width: 2),
-                          Text('Admin Locked', style: TextStyle(fontSize: 9, color: AppColors.lightTextMuted)),
+                        children: [
+                          const Icon(Icons.lock, size: 10, color: AppColors.lightTextMuted),
+                          const SizedBox(width: 2),
+                          Text(isBn ? 'অ্যাডমিন লকড' : 'Admin Locked', style: const TextStyle(fontSize: 9, color: AppColors.lightTextMuted)),
                         ],
                       ),
                     ),
                   ],
                 ),
                 const SizedBox(height: 10),
-                _buildLockedRow('BMDC Reg Number', doctor.bmdcRegNumber),
-                _buildLockedRow('Degrees', doctor.degrees),
-                _buildLockedRow('Hospital Affiliation', doctor.affiliation),
-                _buildLockedRow('Consultation Fee', '৳${doctor.consultationFee}'),
+                _buildLockedRow(isBn ? 'বিএমডিসি নম্বর' : 'BMDC Reg Number', doctor.bmdcRegNumber),
+                _buildLockedRow(isBn ? 'ডিগ্রি' : 'Degrees', doctor.degrees),
+                _buildLockedRow(isBn ? 'হাসপাতাল / প্রতিষ্ঠান' : 'Hospital Affiliation', isBn ? doctor.affiliationBn : doctor.affiliation),
+                _buildLockedRow(isBn ? 'পরামর্শ ফি' : 'Consultation Fee', '৳${doctor.consultationFee}'),
                 if ((doctor.age ?? widget.state.authAge ?? 0) > 0)
-                  _buildLockedRow('Age', '${doctor.age ?? widget.state.authAge} yrs'),
+                  _buildLockedRow(isBn ? 'বয়স' : 'Age', isBn ? '${doctor.age ?? widget.state.authAge} বছর' : '${doctor.age ?? widget.state.authAge} yrs'),
               ],
             ),
           ),
@@ -191,17 +201,20 @@ class _DoctorProfileTabState extends State<DoctorProfileTab> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('Tele-Consultation Bio & Contact', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                Text(
+                  isBn ? 'টেলি-কনসালটেশন পরিচিতি ও যোগাযোগ' : 'Tele-Consultation Bio & Contact',
+                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                ),
                 const SizedBox(height: 10),
                 TextField(
                   controller: _phoneController,
-                  decoration: const InputDecoration(labelText: 'Direct Phone / SMS'),
+                  decoration: InputDecoration(labelText: isBn ? 'সরাসরি ফোন / এসএমএস' : 'Direct Phone / SMS'),
                 ),
                 const SizedBox(height: 10),
                 TextField(
                   controller: _bioController,
                   maxLines: 4,
-                  decoration: const InputDecoration(labelText: 'Public Telehealth Introduction'),
+                  decoration: InputDecoration(labelText: isBn ? 'পাবলিক চিকিৎসক পরিচিতি' : 'Public Telehealth Introduction'),
                 ),
                 const SizedBox(height: 12),
                 SizedBox(
@@ -227,14 +240,16 @@ class _DoctorProfileTabState extends State<DoctorProfileTab> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  'Assigned Grace Period (Delay Overflow)',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                Text(
+                  isBn ? 'নির্ধারিত গ্রেস পিরিয়ড (বিলম্ব ওভারফ্লো)' : 'Assigned Grace Period (Delay Overflow)',
+                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
                 ),
                 const SizedBox(height: 4),
-                const Text(
-                  'Default 10:00 PM – 11:00 PM. Delayed appointments >20m auto-shift into your next open slots & this window.',
-                  style: TextStyle(fontSize: 11, color: AppColors.lightTextMuted),
+                Text(
+                  isBn
+                      ? 'ডিফল্ট রাত ১০:০০ – ১১:০০। ২০ মিনিটের বেশি বিলম্বিত অ্যাপয়েন্টমেন্ট স্বয়ংক্রিয়ভাবে পরবর্তী খালি স্লট ও এই সময়ে স্থানান্তরিত হয়।'
+                      : 'Default 10:00 PM – 11:00 PM. Delayed appointments >20m auto-shift into your next open slots & this window.',
+                  style: const TextStyle(fontSize: 11, color: AppColors.lightTextMuted),
                 ),
                 const SizedBox(height: 10),
                 Row(
@@ -242,7 +257,7 @@ class _DoctorProfileTabState extends State<DoctorProfileTab> {
                     Expanded(
                       child: OutlinedButton.icon(
                         icon: const Icon(Icons.access_time, size: 16),
-                        label: Text('Start: $_graceStart'),
+                        label: Text(isBn ? 'শুরু: $_graceStart' : 'Start: $_graceStart'),
                         onPressed: () => _pickGraceTime(true),
                       ),
                     ),
@@ -250,7 +265,7 @@ class _DoctorProfileTabState extends State<DoctorProfileTab> {
                     Expanded(
                       child: OutlinedButton.icon(
                         icon: const Icon(Icons.access_time_filled, size: 16),
-                        label: Text('End: $_graceEnd'),
+                        label: Text(isBn ? 'শেষ: $_graceEnd' : 'End: $_graceEnd'),
                         onPressed: () => _pickGraceTime(false),
                       ),
                     ),
@@ -261,7 +276,11 @@ class _DoctorProfileTabState extends State<DoctorProfileTab> {
                   width: double.infinity,
                   child: FilledButton.tonal(
                     onPressed: _savingGrace ? null : _saveGraceWindow,
-                    child: Text(_savingGrace ? 'Saving...' : 'Save Grace Period'),
+                    child: Text(
+                      _savingGrace
+                          ? (isBn ? 'সংরক্ষণ হচ্ছে...' : 'Saving...')
+                          : (isBn ? 'গ্রেস পিরিয়ড সংরক্ষণ করুন' : 'Save Grace Period'),
+                    ),
                   ),
                 ),
               ],

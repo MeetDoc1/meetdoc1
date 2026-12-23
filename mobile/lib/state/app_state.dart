@@ -59,6 +59,13 @@ class AppState extends ChangeNotifier {
   RealtimeChannel? _syncChannel;
   StreamSubscription<AuthState>? _authSub;
   DateTime? _lastReminderCheckAt;
+  Timer? _realtimeRefreshTimer;
+  Timer? _realtimePatientSyncTimer;
+  bool _isRefreshing = false;
+  bool _refreshQueued = false;
+  bool _isBootstrapping = false;
+  String? _bootstrappedUserId;
+  bool _legacyMedicineScheduleAvailable = true;
   int _eligibilityTickCount = 0;
 
   // Live Supabase collections
@@ -129,8 +136,25 @@ class AppState extends ChangeNotifier {
       _bootstrapSession(_session);
 
       _authSub = client.auth.onAuthStateChange.listen((data) {
-        _session = data.session;
-        _bootstrapSession(_session);
+        final nextSession = data.session;
+        _session = nextSession;
+        // Initial session is already bootstrapped above.
+        if (data.event == AuthChangeEvent.initialSession) {
+          return;
+        }
+        // Token refresh / user metadata updates do not require wiping & re-running full bootstrap.
+        if (data.event == AuthChangeEvent.tokenRefreshed ||
+            data.event == AuthChangeEvent.userUpdated) {
+          return;
+        }
+        final nextUid = nextSession?.user.id;
+        if (data.event == AuthChangeEvent.signedIn &&
+            nextUid != null &&
+            nextUid == _bootstrappedUserId &&
+            _authUserId == nextUid) {
+          return;
+        }
+        _bootstrapSession(nextSession);
       });
     } catch (e) {
       _errorMessage = 'Supabase client unavailable: $e';
@@ -139,30 +163,42 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> _bootstrapSession(Session? activeSession) async {
-    _unsubscribeRealtime();
-    if (activeSession?.user == null) {
-      _authUserId = null;
-      _authFullName = null;
-      _authFullNameBn = null;
-      _authEmail = null;
-      _authAvatarUrl = null;
-      _authAge = null;
-      _currentRole = 'patient';
-      _clearPrivateData();
-      await loadPublicDirectory();
-      notifyListeners();
+    if (_isBootstrapping && activeSession?.user.id == _bootstrappedUserId) {
       return;
     }
+    _isBootstrapping = true;
+    final targetUserId = activeSession?.user.id;
+    _bootstrappedUserId = targetUserId;
+    try {
+      _unsubscribeRealtime();
+      if (activeSession?.user == null) {
+        _authUserId = null;
+        _authFullName = null;
+        _authFullNameBn = null;
+        _authEmail = null;
+        _authAvatarUrl = null;
+        _authAge = null;
+        _currentRole = 'patient';
+        _clearPrivateData();
+        await loadPublicDirectory();
+        notifyListeners();
+        return;
+      }
 
-    final loaded = await _loadAuthenticatedProfile(activeSession!.user.id);
-    if (loaded) {
-      await _loadMedicineReminderSettings();
-      await refreshAllData();
-      _subscribeRealtime();
-      unawaited(processUpcoming1hMeetingReminders());
-      unawaited(processDueMedicineReminders());
+      final loaded = await _loadAuthenticatedProfile(activeSession!.user.id);
+      if (loaded) {
+        await _loadMedicineReminderSettings();
+        await refreshAllData();
+        _subscribeRealtime();
+        unawaited(processUpcoming1hMeetingReminders());
+        unawaited(processDueMedicineReminders());
+      } else {
+        _bootstrappedUserId = null;
+      }
+      notifyListeners();
+    } finally {
+      _isBootstrapping = false;
     }
-    notifyListeners();
   }
 
   Future<bool> _loadAuthenticatedProfile(String userId) async {
@@ -237,7 +273,29 @@ class AppState extends ChangeNotifier {
     unawaited(MedicationReminderService.cancelAll());
   }
 
+  void _scheduleRealtimeRefresh() {
+    _realtimeRefreshTimer?.cancel();
+    _realtimeRefreshTimer = Timer(const Duration(milliseconds: 600), () {
+      if (isAuthenticated) {
+        unawaited(refreshAllData());
+      }
+    });
+  }
+
+  void _scheduleRealtimePatientSync() {
+    _realtimePatientSyncTimer?.cancel();
+    _realtimePatientSyncTimer = Timer(const Duration(milliseconds: 600), () {
+      if (isAuthenticated) {
+        unawaited(syncPatientsFromSupabase());
+      }
+    });
+  }
+
   void _unsubscribeRealtime() {
+    _realtimeRefreshTimer?.cancel();
+    _realtimeRefreshTimer = null;
+    _realtimePatientSyncTimer?.cancel();
+    _realtimePatientSyncTimer = null;
     if (_syncChannel != null) {
       try {
         SupabaseConfig.client.removeChannel(_syncChannel!);
@@ -255,79 +313,79 @@ class AppState extends ChangeNotifier {
             event: PostgresChangeEvent.all,
             schema: 'public',
             table: 'appointments',
-            callback: (_) => refreshAllData(),
+            callback: (_) => _scheduleRealtimeRefresh(),
           )
           .onPostgresChanges(
             event: PostgresChangeEvent.all,
             schema: 'public',
             table: 'doctor_schedules',
-            callback: (_) => refreshAllData(),
+            callback: (_) => _scheduleRealtimeRefresh(),
           )
           .onPostgresChanges(
             event: PostgresChangeEvent.all,
             schema: 'public',
             table: 'blackout_dates',
-            callback: (_) => refreshAllData(),
+            callback: (_) => _scheduleRealtimeRefresh(),
           )
           .onPostgresChanges(
             event: PostgresChangeEvent.all,
             schema: 'public',
             table: 'medical_records',
-            callback: (_) => refreshAllData(),
+            callback: (_) => _scheduleRealtimeRefresh(),
           )
           .onPostgresChanges(
             event: PostgresChangeEvent.all,
             schema: 'public',
             table: 'medication_reminders',
-            callback: (_) => refreshAllData(),
+            callback: (_) => _scheduleRealtimeRefresh(),
           )
           .onPostgresChanges(
             event: PostgresChangeEvent.all,
             schema: 'public',
             table: 'payments_and_refunds',
-            callback: (_) => refreshAllData(),
+            callback: (_) => _scheduleRealtimeRefresh(),
           )
           .onPostgresChanges(
             event: PostgresChangeEvent.all,
             schema: 'public',
             table: 'reviews',
-            callback: (_) => refreshAllData(),
+            callback: (_) => _scheduleRealtimeRefresh(),
           )
           .onPostgresChanges(
             event: PostgresChangeEvent.all,
             schema: 'public',
             table: 'disputes',
-            callback: (_) => refreshAllData(),
+            callback: (_) => _scheduleRealtimeRefresh(),
           )
           .onPostgresChanges(
             event: PostgresChangeEvent.all,
             schema: 'public',
             table: 'doctor_applications',
-            callback: (_) => refreshAllData(),
+            callback: (_) => _scheduleRealtimeRefresh(),
           )
           .onPostgresChanges(
             event: PostgresChangeEvent.all,
             schema: 'public',
             table: 'notifications',
-            callback: (_) => refreshAllData(),
+            callback: (_) => _scheduleRealtimeRefresh(),
           )
           .onPostgresChanges(
             event: PostgresChangeEvent.all,
             schema: 'public',
             table: 'patients',
-            callback: (_) => syncPatientsFromSupabase(),
+            callback: (_) => _scheduleRealtimePatientSync(),
           )
           .onPostgresChanges(
             event: PostgresChangeEvent.all,
             schema: 'public',
             table: 'profiles',
-            callback: (_) => refreshAllData(),
+            callback: (_) => _scheduleRealtimeRefresh(),
           )
           .onPostgresChanges(
             event: PostgresChangeEvent.all,
             schema: 'public',
             table: 'doctors',
-            callback: (_) => refreshAllData(),
+            callback: (_) => _scheduleRealtimeRefresh(),
           )
           .subscribe();
     } catch (e) {
@@ -468,11 +526,13 @@ class AppState extends ChangeNotifier {
 
   void toggleLanguage() {
     _language = _language == 'en' ? 'bn' : 'en';
+    unawaited(_syncDeviceMedicationAlarms());
     notifyListeners();
   }
 
   void setLanguage(String lang) {
     _language = lang;
+    unawaited(_syncDeviceMedicationAlarms());
     notifyListeners();
   }
 
@@ -521,8 +581,10 @@ class AppState extends ChangeNotifier {
         );
       }
       _session = res.session;
+      _bootstrappedUserId = res.user!.id;
       final loaded = await _loadAuthenticatedProfile(res.user!.id);
       if (!loaded) {
+        _bootstrappedUserId = null;
         String denialMessage = _errorMessage ?? 'Profile not found.';
         if (_authAccountStatus == 'suspended') {
           denialMessage =
@@ -905,6 +967,7 @@ class AppState extends ChangeNotifier {
       }
     }
     _session = null;
+    _bootstrappedUserId = null;
     _authUserId = null;
     _authFullName = null;
     _authFullNameBn = null;
@@ -965,80 +1028,106 @@ class AppState extends ChangeNotifier {
 
   Future<void> refreshAllData() async {
     if (!SupabaseConfig.isConfigured) return;
+    if (_isRefreshing) {
+      _refreshQueued = true;
+      return;
+    }
+    _isRefreshing = true;
+    _refreshQueued = false;
     _isLoading = true;
     _errorMessage = null;
     notifyListeners();
+
+    final failedSections = <String>[];
+    Future<void> runSection(String name, Future<void> Function() task) async {
+      try {
+        await task();
+      } catch (e) {
+        failedSections.add(name);
+        debugPrint('[Supabase Mobile] $name load error: $e');
+      }
+    }
 
     try {
       final client = SupabaseConfig.client;
 
       // 1. Specialties
-      final specRows = await client
-          .from('specialties')
-          .select('*')
-          .order('popular', ascending: false)
-          .order('name', ascending: true);
-      _specialties = resolveSpecialtyOptions(
-        List<Map<String, dynamic>>.from(specRows as List),
-      );
+      await runSection('specialties', () async {
+        final specRows = await client
+            .from('specialties')
+            .select('*')
+            .order('popular', ascending: false)
+            .order('name', ascending: true);
+        _specialties = resolveSpecialtyOptions(
+          List<Map<String, dynamic>>.from(specRows as List),
+        );
+      });
 
       // 2. Doctors (authenticated sees profiles join via RLS)
-      if (isAuthenticated) {
-        final docRows = await client
-            .from('doctors')
+      await runSection('doctors', () async {
+        if (isAuthenticated) {
+          final docRows = await client
+              .from('doctors')
+              .select(
+                '*, profiles(id, full_name, full_name_bn, email, phone, avatar_url, age)',
+              )
+              .order('rating', ascending: false);
+          _doctors = (docRows as List)
+              .map(
+                (raw) => SupabaseMappers.mapDoctor(
+                  Map<String, dynamic>.from(raw as Map),
+                ),
+              )
+              .toList();
+        } else {
+          await loadPublicDirectory();
+        }
+      });
+
+      // 3. Schedules & Blackout dates
+      await runSection('schedules', _loadSchedulesAndBlackouts);
+
+      // 4. Reviews (public visible reviews for anon, full scoped for authenticated)
+      await runSection('reviews', () async {
+        final revRows = await client
+            .from('reviews')
             .select(
-              '*, profiles(id, full_name, full_name_bn, email, phone, avatar_url, age)',
+              '*, appointments(custom_id), patients(profiles(full_name)), doctors(profiles(full_name))',
             )
-            .order('rating', ascending: false);
-        _doctors = (docRows as List)
+            .order('created_at', ascending: false);
+        _reviews = (revRows as List)
             .map(
-              (raw) => SupabaseMappers.mapDoctor(
+              (raw) => SupabaseMappers.mapReview(
                 Map<String, dynamic>.from(raw as Map),
               ),
             )
             .toList();
-      } else {
-        await loadPublicDirectory();
-      }
-
-      // 3. Schedules & Blackout dates
-      await _loadSchedulesAndBlackouts();
-
-      // 4. Reviews
-      final revRows = await client
-          .from('reviews')
-          .select(
-            '*, appointments(custom_id), patients(profiles(full_name)), doctors(profiles(full_name))',
-          )
-          .order('created_at', ascending: false);
-      _reviews = (revRows as List)
-          .map(
-            (raw) => SupabaseMappers.mapReview(
-              Map<String, dynamic>.from(raw as Map),
-            ),
-          )
-          .toList();
+      });
 
       if (!isAuthenticated) {
-        _isLoading = false;
-        notifyListeners();
+        if (failedSections.isNotEmpty) {
+          _errorMessage =
+              'Some data failed to sync: ${failedSections.join(', ')}';
+        }
         return;
       }
 
       // 5. Patients (RLS scoped)
-      final patRows = await client
-          .from('patients')
-          .select(
-            '*, profiles(id, full_name, full_name_bn, email, phone, avatar_url, age, account_status, preferred_language, created_at)',
-          )
-          .order('created_at', ascending: false);
-      _patients = (patRows as List)
-          .map(
-            (raw) => SupabaseMappers.mapPatient(
-              Map<String, dynamic>.from(raw as Map),
-            ),
-          )
-          .toList();
+      await runSection('patients', () async {
+        final patRows = await client
+            .from('patients')
+            .select(
+              '*, profiles(id, full_name, full_name_bn, email, phone, avatar_url, age, account_status, preferred_language, created_at)',
+            )
+            .order('created_at', ascending: false);
+        _patients = (patRows as List)
+            .map(
+              (raw) => SupabaseMappers.mapPatient(
+                Map<String, dynamic>.from(raw as Map),
+              ),
+            )
+            .toList();
+      });
 
       // 6. Reconcile past-due appointments (COMPLETED / NO_SHOW) before fetching
       try {
@@ -1048,93 +1137,103 @@ class AppState extends ChangeNotifier {
       }
 
       // 6b. Appointments (RLS scoped, preserves real UUID in id!)
-      final aptRows = await client
-          .from('appointments')
-          .select(
-            '*, patients(id, custom_id, profiles(full_name, full_name_bn, phone)), doctors(id, custom_id, specialty, specialty_bn, profiles(full_name, full_name_bn))',
-          )
-          .order('appointment_date', ascending: false);
-
-      _appointments = (aptRows as List)
-          .map(
-            (raw) => SupabaseMappers.mapAppointment(
-              Map<String, dynamic>.from(raw as Map),
-            ),
-          )
-          .toList();
-
-
-      // 7. Payments & Refunds
-      final txnRows = await client
-          .from('payments_and_refunds')
-          .select(
-            '*, appointments(custom_id), patients(profiles(full_name)), doctors(profiles(full_name))',
-          )
-          .order('created_at', ascending: false);
-      _transactions = (txnRows as List)
-          .map(
-            (raw) => SupabaseMappers.mapTransaction(
-              Map<String, dynamic>.from(raw as Map),
-            ),
-          )
-          .toList();
-
-      // 8. Notifications
-      final notifRows = await client
-          .from('notifications')
-          .select('*')
-          .eq('recipient_id', _authUserId!)
-          .order('created_at', ascending: false);
-      _notifications = (notifRows as List)
-          .map(
-            (raw) => SupabaseMappers.mapNotification(
-              Map<String, dynamic>.from(raw as Map),
-              fallbackRole: _currentRole,
-            ),
-          )
-          .toList();
-
-      // 9. Disputes
-      final dispRows = await client
-          .from('disputes')
-          .select(
-            '*, appointments(custom_id), patients(profiles(full_name)), doctors(profiles(full_name))',
-          )
-          .order('created_at', ascending: false);
-      _disputes = (dispRows as List)
-          .map(
-            (raw) => SupabaseMappers.mapDispute(
-              Map<String, dynamic>.from(raw as Map),
-            ),
-          )
-          .toList();
-
-      // 10. Audit Sessions
-      final sesRows = await client
-          .from('audit_sessions')
-          .select('*, appointments(custom_id)')
-          .order('created_at', ascending: false);
-      _auditSessions = (sesRows as List)
-          .map(
-            (raw) => SupabaseMappers.mapAuditSession(
-              Map<String, dynamic>.from(raw as Map),
-            ),
-          )
-          .toList();
-
-      // 11. Medical Records (Admins explicitly blocked by RLS)
-      if (_currentRole != 'admin') {
-        final recRows = await client
-            .from('medical_records')
-            .select('*, appointments(custom_id)')
-            .order('record_date', ascending: false);
-        _medicalRecords = (recRows as List)
+      await runSection('appointments', () async {
+        final aptRows = await client
+            .from('appointments')
+            .select(
+              '*, patients(id, custom_id, profiles(full_name, full_name_bn, phone)), doctors(id, custom_id, specialty, specialty_bn, profiles(full_name, full_name_bn))',
+            )
+            .order('appointment_date', ascending: false);
+        _appointments = (aptRows as List)
             .map(
-              (raw) => SupabaseMappers.mapMedicalRecord(
+              (raw) => SupabaseMappers.mapAppointment(
                 Map<String, dynamic>.from(raw as Map),
               ),
             )
             .toList();
+      });
+
+      // 7. Payments & Refunds
+      await runSection('payments', () async {
+        final txnRows = await client
+            .from('payments_and_refunds')
+            .select(
+              '*, appointments(custom_id), patients(profiles(full_name)), doctors(profiles(full_name))',
+            )
+            .order('created_at', ascending: false);
+        _transactions = (txnRows as List)
+            .map(
+              (raw) => SupabaseMappers.mapTransaction(
+                Map<String, dynamic>.from(raw as Map),
+              ),
+            )
+            .toList();
+      });
+
+      // 8. Notifications
+      await runSection('notifications', () async {
+        final notifRows = await client
+            .from('notifications')
+            .select('*')
+            .eq('recipient_id', _authUserId!)
+            .order('created_at', ascending: false);
+        _notifications = (notifRows as List)
+            .map(
+              (raw) => SupabaseMappers.mapNotification(
+                Map<String, dynamic>.from(raw as Map),
+                fallbackRole: _currentRole,
+              ),
+            )
+            .toList();
+      });
+
+      // 9. Disputes
+      await runSection('disputes', () async {
+        final dispRows = await client
+            .from('disputes')
+            .select(
+              '*, appointments(custom_id), patients(profiles(full_name)), doctors(profiles(full_name))',
+            )
+            .order('created_at', ascending: false);
+        _disputes = (dispRows as List)
+            .map(
+              (raw) => SupabaseMappers.mapDispute(
+                Map<String, dynamic>.from(raw as Map),
+              ),
+            )
+            .toList();
+      });
+
+      // 10. Audit Sessions
+      await runSection('audit_sessions', () async {
+        final sesRows = await client
+            .from('audit_sessions')
+            .select('*, appointments(custom_id)')
+            .order('created_at', ascending: false);
+        _auditSessions = (sesRows as List)
+            .map(
+              (raw) => SupabaseMappers.mapAuditSession(
+                Map<String, dynamic>.from(raw as Map),
+              ),
+            )
+            .toList();
+      });
+
+      // 11. Medical Records (Admins explicitly blocked by RLS)
+      if (_currentRole != 'admin') {
+        await runSection('medical_records', () async {
+          final recRows = await client
+              .from('medical_records')
+              .select('*, appointments(custom_id)')
+              .order('record_date', ascending: false);
+          _medicalRecords = (recRows as List)
+              .map(
+                (raw) => SupabaseMappers.mapMedicalRecord(
+                  Map<String, dynamic>.from(raw as Map),
+                ),
+              )
+              .toList();
+        });
       } else {
         _medicalRecords = [];
       }
@@ -1160,18 +1259,20 @@ class AppState extends ChangeNotifier {
 
       // 12. Audit Logs & Doctor Applications (Admin only)
       if (_currentRole == 'admin') {
-        final logRows = await client
-            .from('audit_logs')
-            .select('*')
-            .order('created_at', ascending: false)
-            .limit(100);
-        _auditLogs = (logRows as List)
-            .map(
-              (raw) => SupabaseMappers.mapAuditLog(
-                Map<String, dynamic>.from(raw as Map),
-              ),
-            )
-            .toList();
+        await runSection('audit_logs', () async {
+          final logRows = await client
+              .from('audit_logs')
+              .select('*')
+              .order('created_at', ascending: false)
+              .limit(100);
+          _auditLogs = (logRows as List)
+              .map(
+                (raw) => SupabaseMappers.mapAuditLog(
+                  Map<String, dynamic>.from(raw as Map),
+                ),
+              )
+              .toList();
+        });
 
         try {
           final appRows = await client
@@ -1213,12 +1314,19 @@ class AppState extends ChangeNotifier {
         _doctorApplications = [];
         _callScreenshots = [];
       }
-    } catch (e) {
-      _errorMessage = 'Supabase sync failed: $e';
-      debugPrint('[Supabase Mobile] Refresh error: $e');
+
+      if (failedSections.isNotEmpty) {
+        _errorMessage =
+            'Supabase sync incomplete (${failedSections.join(', ')}). Pull to retry.';
+      }
     } finally {
       _isLoading = false;
+      _isRefreshing = false;
       notifyListeners();
+      if (_refreshQueued) {
+        _refreshQueued = false;
+        unawaited(refreshAllData());
+      }
     }
   }
 
@@ -1684,8 +1792,9 @@ class AppState extends ChangeNotifier {
 
   Future<ActionResult> enterConsultationCall(
     String appointmentId,
-    String role,
-  ) async {
+    String role, {
+    bool refreshAfter = true,
+  }) async {
     if (!SupabaseConfig.isConfigured) {
       return const ActionResult(success: true);
     }
@@ -1694,7 +1803,11 @@ class AppState extends ChangeNotifier {
         'enter_consultation_call',
         params: {'p_appointment_id': appointmentId, 'p_role': role},
       );
-      await refreshAllData();
+      if (refreshAfter) {
+        await refreshAllData();
+      } else {
+        unawaited(refreshAllData());
+      }
       return const ActionResult(success: true);
     } on PostgrestException catch (e) {
       return ActionResult(success: false, error: e.message);
@@ -1741,6 +1854,7 @@ class AppState extends ChangeNotifier {
 
   Future<ActionResult> uploadCallScreenshot({
     required Appointment appointment,
+    String? meetingRoomIdOverride,
     required String capturedByRole,
     required bool doctorPresent,
     required bool patientPresent,
@@ -1751,12 +1865,36 @@ class AppState extends ChangeNotifier {
     if (!SupabaseConfig.isConfigured || _authUserId == null) {
       return const ActionResult(success: false, error: 'Supabase auth required.');
     }
+    if (jpgBytes.length < 1500) {
+      return const ActionResult(
+        success: false,
+        error: 'Rejected empty or corrupted screenshot frame.',
+      );
+    }
+    String roomId = (meetingRoomIdOverride ?? appointment.meetingRoomId).trim();
+    if (roomId.isEmpty) {
+      try {
+        final fresh = await SupabaseConfig.client
+            .from('appointments')
+            .select('meeting_room_id')
+            .eq('id', appointment.id)
+            .maybeSingle();
+        roomId = fresh?['meeting_room_id']?.toString().trim() ?? '';
+      } catch (_) {}
+    }
+    if (roomId.isEmpty) {
+      return const ActionResult(
+        success: false,
+        error: 'Appointment meeting_room_id is empty.',
+      );
+    }
+
     String? storagePath;
     try {
       final dateIso = SupabaseConfig.clinicDateIso();
       final rand = Random().nextInt(999999).toString().padLeft(6, '0');
       storagePath =
-          '${appointment.meetingRoomId}/$dateIso/${DateTime.now().millisecondsSinceEpoch}_${capturedByRole}_$rand.jpg';
+          '$roomId/$dateIso/${DateTime.now().millisecondsSinceEpoch}_${capturedByRole}_$rand.jpg';
 
       await SupabaseConfig.client.storage
           .from('call_screenshots')
@@ -1778,7 +1916,7 @@ class AppState extends ChangeNotifier {
 
       await SupabaseConfig.client.from('call_screenshots').insert({
         'appointment_id': appointment.id,
-        'meeting_room_id': appointment.meetingRoomId,
+        'meeting_room_id': roomId,
         'appointment_custom_id': appointment.customId,
         'doctor_name': appointment.doctorName,
         'patient_name': appointment.patientName,
@@ -2469,14 +2607,18 @@ class AppState extends ChangeNotifier {
           .order('created_at', ascending: false);
       _notifications = (notifRows as List).map((raw) {
         final r = Map<String, dynamic>.from(raw as Map);
+        final titleEn = r['title']?.toString() ?? '';
+        final messageEn = r['message']?.toString() ?? '';
+        final rawTitleBn = r['title_bn']?.toString().trim() ?? '';
+        final rawMsgBn = r['message_bn']?.toString().trim() ?? '';
         return NotificationItem(
           id: r['id'].toString(),
           recipientRole: r['recipient_role']?.toString() ?? _currentRole,
           recipientId: r['recipient_id'].toString(),
-          title: r['title']?.toString() ?? '',
-          titleBn: r['title_bn']?.toString() ?? '',
-          message: r['message']?.toString() ?? '',
-          messageBn: r['message_bn']?.toString() ?? '',
+          title: titleEn,
+          titleBn: rawTitleBn.isNotEmpty ? rawTitleBn : titleEn,
+          message: messageEn,
+          messageBn: rawMsgBn.isNotEmpty ? rawMsgBn : messageEn,
           timestamp: (r['created_at']?.toString() ?? '')
               .replaceAll('T', ' ')
               .padRight(16)
@@ -2502,7 +2644,11 @@ class AppState extends ChangeNotifier {
     if (meta != null) {
       _medicineReminderSettings = MedicineReminderSettings.fromMap(meta);
     }
-    if (!SupabaseConfig.isConfigured || !SupabaseConfig.isInitialized) return;
+    if (!SupabaseConfig.isConfigured ||
+        !SupabaseConfig.isInitialized ||
+        !_legacyMedicineScheduleAvailable) {
+      return;
+    }
     try {
       final row = await SupabaseConfig.client
           .from('patient_medicine_schedules')
@@ -2512,8 +2658,15 @@ class AppState extends ChangeNotifier {
       if (row != null) {
         _medicineReminderSettings = MedicineReminderSettings.fromMap(row);
       }
+    } on PostgrestException catch (e) {
+      if (e.code == 'PGRST205' ||
+          e.code == '42P01' ||
+          e.message.contains('Could not find') ||
+          e.message.contains('404')) {
+        _legacyMedicineScheduleAvailable = false;
+      }
     } catch (_) {
-      // Safe before Migration 26 is applied
+      // Safe when Migration 27 is used instead of Migration 26
     }
   }
 
@@ -2552,18 +2705,27 @@ class AppState extends ChangeNotifier {
         return ActionResult(success: false, error: e.toString());
       }
 
-      try {
-        await SupabaseConfig.client.rpc(
-          'upsert_medicine_reminder_settings',
-          params: {
-            'p_enabled': nextSettings.enabled,
-            'p_morning_time': nextSettings.morningTime,
-            'p_noon_time': nextSettings.noonTime,
-            'p_night_time': nextSettings.nightTime,
-          },
-        );
-      } catch (_) {
-        // Safe before Migration 26 is applied; userMetadata already persisted cleanly
+      if (_legacyMedicineScheduleAvailable) {
+        try {
+          await SupabaseConfig.client.rpc(
+            'upsert_medicine_reminder_settings',
+            params: {
+              'p_enabled': nextSettings.enabled,
+              'p_morning_time': nextSettings.morningTime,
+              'p_noon_time': nextSettings.noonTime,
+              'p_night_time': nextSettings.nightTime,
+            },
+          );
+        } on PostgrestException catch (e) {
+          if (e.code == 'PGRST202' ||
+              e.code == '42883' ||
+              e.message.contains('Could not find') ||
+              e.message.contains('404')) {
+            _legacyMedicineScheduleAvailable = false;
+          }
+        } catch (_) {
+          // Safe when Migration 27 is used; userMetadata already persisted cleanly
+        }
       }
     }
 
@@ -2588,11 +2750,20 @@ class AppState extends ChangeNotifier {
       ),
     );
 
-    if (SupabaseConfig.isConfigured && SupabaseConfig.isInitialized) {
+    if (SupabaseConfig.isConfigured &&
+        SupabaseConfig.isInitialized &&
+        _legacyMedicineScheduleAvailable) {
       try {
         await SupabaseConfig.client.rpc('process_due_medicine_reminders');
+      } on PostgrestException catch (e) {
+        if (e.code == 'PGRST202' ||
+            e.code == '42883' ||
+            e.message.contains('Could not find') ||
+            e.message.contains('404')) {
+          _legacyMedicineScheduleAvailable = false;
+        }
       } catch (_) {
-        // Safe before Migration 26 is applied
+        // Safe when Migration 27 is used instead of Migration 26
       }
     }
 
@@ -2670,6 +2841,7 @@ class AppState extends ChangeNotifier {
       morningTime: _reminderMorningTime,
       noonTime: _reminderNoonTime,
       nightTime: _reminderNightTime,
+      language: _language,
     );
   }
 

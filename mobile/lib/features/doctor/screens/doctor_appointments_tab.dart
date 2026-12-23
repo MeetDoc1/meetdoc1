@@ -115,7 +115,9 @@ class _DoctorAppointmentsTabState extends State<DoctorAppointmentsTab>
                           borderRadius: BorderRadius.circular(10),
                         ),
                         child: Text(
-                          '${selectedApts.length} selected',
+                          lang == 'bn'
+                              ? '${selectedApts.length}টি নির্বাচিত'
+                              : '${selectedApts.length} selected',
                           style: const TextStyle(
                             fontWeight: FontWeight.bold,
                             color: AppColors.primary,
@@ -136,9 +138,11 @@ class _DoctorAppointmentsTabState extends State<DoctorAppointmentsTab>
                   const SizedBox(height: 14),
 
                   // Delay duration selector
-                  const Text(
-                    'Select Delay Increment:',
-                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                  Text(
+                    lang == 'bn'
+                        ? 'বিলম্বের সময় নির্বাচন করুন:'
+                        : 'Select Delay Increment:',
+                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
                   ),
                   const SizedBox(height: 8),
                   Row(
@@ -148,7 +152,7 @@ class _DoctorAppointmentsTabState extends State<DoctorAppointmentsTab>
                         child: Padding(
                           padding: const EdgeInsets.symmetric(horizontal: 4),
                           child: ChoiceChip(
-                            label: Text('+$mins min'),
+                            label: Text(lang == 'bn' ? '+$mins মি.' : '+$mins min'),
                             selected: isSelected,
                             onSelected: (_) =>
                                 setModalState(() => delayMins = mins),
@@ -178,7 +182,9 @@ class _DoctorAppointmentsTabState extends State<DoctorAppointmentsTab>
                               const SizedBox(width: 8),
                               Expanded(
                                 child: Text(
-                                  'Warning: Shifted slot exceeds your $gEnd cutoff! Cascades to next open day and offers Free Reschedule or 100% Refund.',
+                                  lang == 'bn'
+                                      ? 'সতর্কতা: স্থানান্তরিত স্লট আপনার $gEnd সীমা অতিক্রম করেছে! পরবর্তী খোলা দিনে স্থানান্তরিত হবে এবং রোগী বিনামূল্যে রিস্কেডিউল বা ১০০% রিফান্ড পাবেন।'
+                                      : 'Warning: Shifted slot exceeds your $gEnd cutoff! Cascades to next open day and offers Free Reschedule or 100% Refund.',
                                   style: const TextStyle(
                                     color: Colors.red,
                                     fontSize: 11,
@@ -208,7 +214,9 @@ class _DoctorAppointmentsTabState extends State<DoctorAppointmentsTab>
                               const SizedBox(width: 8),
                               Expanded(
                                 child: Text(
-                                  'Within your assigned grace period ($gStart – $gEnd). Subsequent slots cascade automatically.',
+                                  lang == 'bn'
+                                      ? 'আপনার নির্ধারিত গ্রেস পিরিয়ডের মধ্যে ($gStart – $gEnd)। পরবর্তী স্লটগুলো স্বয়ংক্রিয়ভাবে স্থানান্তরিত হবে।'
+                                      : 'Within your assigned grace period ($gStart – $gEnd). Subsequent slots cascade automatically.',
                                   style: const TextStyle(
                                     color: Colors.amber,
                                     fontSize: 11,
@@ -225,9 +233,11 @@ class _DoctorAppointmentsTabState extends State<DoctorAppointmentsTab>
                   ),
 
                   // Before / After Preview List
-                  const Text(
-                    'Proposed Shift Preview:',
-                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                  Text(
+                    lang == 'bn'
+                        ? 'প্রস্তাবিত সময় পরিবর্তনের প্রিভিউ:'
+                        : 'Proposed Shift Preview:',
+                    style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
                   ),
                   const SizedBox(height: 8),
                   ...selectedApts.map((a) {
@@ -255,7 +265,7 @@ class _DoctorAppointmentsTabState extends State<DoctorAppointmentsTab>
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
                           Text(
-                            a.patientName,
+                            lang == 'bn' ? a.patientNameBn : a.patientName,
                             style: const TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.bold,
@@ -277,8 +287,10 @@ class _DoctorAppointmentsTabState extends State<DoctorAppointmentsTab>
 
                   TextField(
                     controller: reasonController,
-                    decoration: const InputDecoration(
-                      labelText: 'Clinical Delay Reason',
+                    decoration: InputDecoration(
+                      labelText: lang == 'bn'
+                          ? 'বিলম্বের ক্লিনিক্যাল কারণ'
+                          : 'Clinical Delay Reason',
                     ),
                   ),
                   const SizedBox(height: 18),
@@ -299,14 +311,18 @@ class _DoctorAppointmentsTabState extends State<DoctorAppointmentsTab>
                         ScaffoldMessenger.of(context).showSnackBar(
                           SnackBar(
                             content: Text(
-                              'Delayed ${selectedApts.length} appointment(s) by +$delayMins mins. Patients notified.',
+                              lang == 'bn'
+                                  ? '${selectedApts.length}টি অ্যাপয়েন্টমেন্ট +$delayMins মিনিট পিছানো হয়েছে। রোগীদের জানানো হয়েছে।'
+                                  : 'Delayed ${selectedApts.length} appointment(s) by +$delayMins mins. Patients notified.',
                             ),
                             backgroundColor: AppColors.success,
                           ),
                         );
                       },
-                      child: const Text(
-                        'Confirm Schedule Push & Notify Patients',
+                      child: Text(
+                        lang == 'bn'
+                            ? 'সময় পরিবর্তন নিশ্চিত ও রোগীদের জানান'
+                            : 'Confirm Schedule Push & Notify Patients',
                       ),
                     ),
                   ),
@@ -428,26 +444,35 @@ class _DoctorAppointmentsTabState extends State<DoctorAppointmentsTab>
               DropdownButton<String>(
                 value: _selectedStatusFilter,
                 underline: const SizedBox(),
-                items: const [
-                  DropdownMenuItem(value: 'ALL', child: Text('All Statuses')),
-                  DropdownMenuItem(value: 'UPCOMING', child: Text('Upcoming')),
+                items: [
+                  DropdownMenuItem(
+                    value: 'ALL',
+                    child: Text(lang == 'bn' ? 'সব অবস্থা' : 'All Statuses'),
+                  ),
+                  DropdownMenuItem(
+                    value: 'UPCOMING',
+                    child: Text(AppTranslations.get('status_UPCOMING', lang)),
+                  ),
                   DropdownMenuItem(
                     value: 'RESCHEDULED',
-                    child: Text('Rescheduled'),
+                    child: Text(AppTranslations.get('status_RESCHEDULED', lang)),
                   ),
                   DropdownMenuItem(
                     value: 'IN_PROGRESS',
-                    child: Text('In Progress'),
+                    child: Text(AppTranslations.get('status_IN_PROGRESS', lang)),
                   ),
                   DropdownMenuItem(
                     value: 'COMPLETED',
-                    child: Text('Completed'),
+                    child: Text(AppTranslations.get('status_COMPLETED', lang)),
                   ),
                   DropdownMenuItem(
                     value: 'CANCELLED',
-                    child: Text('Cancelled'),
+                    child: Text(AppTranslations.get('status_CANCELLED', lang)),
                   ),
-                  DropdownMenuItem(value: 'NO_SHOW', child: Text('No-Show')),
+                  DropdownMenuItem(
+                    value: 'NO_SHOW',
+                    child: Text(AppTranslations.get('status_NO_SHOW', lang)),
+                  ),
                 ],
                 onChanged: (val) {
                   if (val == null) return;
@@ -470,7 +495,11 @@ class _DoctorAppointmentsTabState extends State<DoctorAppointmentsTab>
               if (_selectedAppointmentIds.isNotEmpty)
                 FilledButton.tonalIcon(
                   icon: const Icon(Icons.schedule_send, size: 16),
-                  label: Text('Delay Push (${_selectedAppointmentIds.length})'),
+                  label: Text(
+                    lang == 'bn'
+                        ? 'বিলম্ব পুশ (${_selectedAppointmentIds.length})'
+                        : 'Delay Push (${_selectedAppointmentIds.length})',
+                  ),
                   onPressed: _showDelayPushModal,
                 ),
             ],
@@ -480,7 +509,13 @@ class _DoctorAppointmentsTabState extends State<DoctorAppointmentsTab>
         // List of Appointments
         Expanded(
           child: docAppointments.isEmpty
-              ? const Center(child: Text('No appointments match filter.'))
+              ? Center(
+                  child: Text(
+                    lang == 'bn'
+                        ? 'ফিল্টারের সাথে কোনো অ্যাপয়েন্টমেন্ট মেলেনি।'
+                        : 'No appointments match filter.',
+                  ),
+                )
               : ListView.separated(
                   padding: const EdgeInsets.all(16),
                   itemCount: docAppointments.length,

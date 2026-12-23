@@ -3,10 +3,10 @@ export type CallScreenshotCaptureSource =
   | 'JITSI_CALL_SNAPSHOT'
   | 'CALL_ACTIVE_SNAPSHOT'
 
-export const CALL_SCREENSHOT_FIRST_DELAY_MIN_MS = 15_000
-export const CALL_SCREENSHOT_FIRST_DELAY_MAX_MS = 30_000
-export const CALL_SCREENSHOT_INTERVAL_MIN_MS = 18_000
-export const CALL_SCREENSHOT_INTERVAL_MAX_MS = 60_000
+export const CALL_SCREENSHOT_FIRST_DELAY_MIN_MS = 10_000
+export const CALL_SCREENSHOT_FIRST_DELAY_MAX_MS = 20_000
+export const CALL_SCREENSHOT_INTERVAL_MIN_MS = 45_000
+export const CALL_SCREENSHOT_INTERVAL_MAX_MS = 120_000
 export const CALL_SCREENSHOT_RETENTION_DAYS = 7
 
 /**
@@ -59,6 +59,20 @@ export function getNextScreenshotDelayMs(
       Math.floor(r * (CALL_SCREENSHOT_FIRST_DELAY_MAX_MS - CALL_SCREENSHOT_FIRST_DELAY_MIN_MS + 1))
     )
   }
+  return (
+    CALL_SCREENSHOT_INTERVAL_MIN_MS +
+    Math.floor(r * (CALL_SCREENSHOT_INTERVAL_MAX_MS - CALL_SCREENSHOT_INTERVAL_MIN_MS + 1))
+  )
+}
+
+/**
+ * Returns randomized mid-call capture delays strictly between 45s and 120s (2 min)
+ * (e.g. 55s, 1m20s, 1m21s, 1m45s) for compliance verification.
+ */
+export function getOrganicCallScreenshotDelayMs(
+  rand: () => number = Math.random
+): number {
+  const r = Math.min(0.999999, Math.max(0, rand()))
   return (
     CALL_SCREENSHOT_INTERVAL_MIN_MS +
     Math.floor(r * (CALL_SCREENSHOT_INTERVAL_MAX_MS - CALL_SCREENSHOT_INTERVAL_MIN_MS + 1))
@@ -146,30 +160,13 @@ function drawVideoCover(
   ctx.drawImage(video, sx, sy, sw, sh, dx, dy, dw, dh)
 }
 
-function drawNameTag(
-  ctx: CanvasRenderingContext2D,
-  text: string,
-  x: number,
-  y: number,
-  active = true
-) {
-  ctx.save()
-  ctx.font = 'bold 14px system-ui, -apple-system, sans-serif'
-  const w = Math.min(340, Math.max(120, Math.ceil(ctx.measureText(text).width) + 34))
-  drawRoundedPill(ctx, x, y, w, 30, 15, 'rgba(2, 6, 23, 0.78)', 'rgba(255,255,255,0.22)')
-  ctx.fillStyle = active ? '#4ade80' : '#94a3b8'
-  ctx.beginPath()
-  ctx.arc(x + 15, y + 15, 4.5, 0, Math.PI * 2)
-  ctx.fill()
-  ctx.fillStyle = '#f8fafc'
-  ctx.fillText(text, x + 26, y + 20, w - 34)
-  ctx.restore()
-}
-
 export interface CaptureCallScreenshotInput {
   remoteVideo: HTMLVideoElement | null
   localVideo: HTMLVideoElement | null
   secondaryRemoteVideo?: HTMLVideoElement | null
+  remoteStream?: MediaStream | null
+  secondaryRemoteStream?: MediaStream | null
+  localStream?: MediaStream | null
   engine: 'webrtc' | 'jitsi'
   meetingRoomId: string
   appointmentRef?: string
@@ -182,15 +179,133 @@ export interface CaptureCallScreenshotInput {
   nowMs?: number
 }
 
+type FrameSource = HTMLVideoElement | ImageBitmap
+
+function drawFrameCover(
+  ctx: CanvasRenderingContext2D,
+  source: FrameSource,
+  dx: number,
+  dy: number,
+  dw: number,
+  dh: number
+) {
+  const vw = source instanceof HTMLVideoElement ? (source.videoWidth || dw) : (source.width || dw)
+  const vh = source instanceof HTMLVideoElement ? (source.videoHeight || dh) : (source.height || dh)
+  const scale = Math.max(dw / vw, dh / vh)
+  const sw = dw / scale
+  const sh = dh / scale
+  const sx = Math.max(0, (vw - sw) / 2)
+  const sy = Math.max(0, (vh - sh) / 2)
+  ctx.drawImage(source, sx, sy, sw, sh, dx, dy, dw, dh)
+}
+
+async function grabFrameFromStream(stream?: MediaStream | null): Promise<ImageBitmap | null> {
+  if (!stream || typeof window === 'undefined') return null
+  const track = stream.getVideoTracks().find((t) => t.readyState === 'live' && t.enabled)
+  if (!track) return null
+  const ImageCaptureCtor = (
+    window as unknown as {
+      ImageCapture?: new (t: MediaStreamTrack) => { grabFrame: () => Promise<ImageBitmap> }
+    }
+  ).ImageCapture
+  if (!ImageCaptureCtor) return null
+  try {
+    const ic = new ImageCaptureCtor(track)
+    return await ic.grabFrame()
+  } catch {
+    return null
+  }
+}
+
 export interface CapturedCallScreenshotResult {
   blob: Blob
   captureSource: CallScreenshotCaptureSource
   presentParticipants: string
 }
 
+function isValidCanvasFrame(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number
+): boolean {
+  try {
+    const img = ctx.getImageData(0, 0, width, height)
+    const data = img.data
+    if (!data || data.length < 64) return true
+    let sum = 0
+    let sumSq = 0
+    let samples = 0
+    const stepX = Math.max(1, Math.floor(width / 16))
+    const stepY = Math.max(1, Math.floor(height / 12))
+    for (let y = Math.floor(stepY / 2); y < height; y += stepY) {
+      for (let x = Math.floor(stepX / 2); x < width; x += stepX) {
+        const idx = (y * width + x) * 4
+        const luma = 0.299 * data[idx] + 0.587 * data[idx + 1] + 0.114 * data[idx + 2]
+        sum += luma
+        sumSq += luma * luma
+        samples++
+      }
+    }
+    if (samples === 0) return true
+    const mean = sum / samples
+    const variance = sumSq / samples - mean * mean
+    return mean > 3 && variance > 6
+  } catch {
+    // Environments without full getImageData support (e.g. mocked test canvases)
+    return true
+  }
+}
+
+function drawTimeBadge(
+  ctx: CanvasRenderingContext2D,
+  elapsedLabel: string,
+  clinicTs: string,
+  width: number,
+  height: number,
+  doctorLabel?: string
+) {
+  const suffix = doctorLabel && doctorLabel.trim() ? ` · ${doctorLabel.trim()}` : ''
+  const text = `${elapsedLabel} · ${clinicTs}${suffix}`
+  ctx.save()
+  ctx.font = 'bold 14px monospace'
+  const maxW = Math.max(220, width - 36)
+  const w = Math.min(maxW, Math.max(200, Math.ceil(ctx.measureText(`● ${text}`).width) + 28))
+  const x = 18
+  const y = height - 48
+  drawRoundedPill(ctx, x, y, w, 30, 8, 'rgba(2, 6, 23, 0.72)', 'rgba(255,255,255,0.28)')
+  ctx.fillStyle = '#ef4444'
+  ctx.beginPath()
+  ctx.arc(x + 14, y + 15, 4.5, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.fillStyle = '#f8fafc'
+  ctx.fillText(text, x + 26, y + 20, w - 34)
+  ctx.restore()
+}
+
+function drawPipSource(
+  ctx: CanvasRenderingContext2D,
+  source: FrameSource,
+  canvasWidth: number
+) {
+  const pipW = 240
+  const pipH = 148
+  const pipX = canvasWidth - pipW - 18
+  const pipY = 18
+  drawRoundedPill(ctx, pipX - 2, pipY - 2, pipW + 4, pipH + 4, 14, '#0f172a', 'rgba(255,255,255,0.55)')
+  ctx.save()
+  ctx.beginPath()
+  ctx.roundRect(pipX, pipY, pipW, pipH, 12)
+  ctx.clip()
+  drawFrameCover(ctx, source, pipX, pipY, pipW, pipH)
+  ctx.restore()
+}
+
 /**
- * Captures a genuine JPEG (image/jpeg) call-proof frame from active HTMLVideoElements
- * with participant name badges overlaid directly on each video stream.
+ * Captures a real JPEG (image/jpeg) frame directly from the live video call
+ * elements (or ImageCapture track fallback when a video tag isn't painted):
+ * enlarged primary stream + smaller corner PiP rectangle (when both streams
+ * are active), with ONLY a compact time pill overlay.
+ * Returns null if no live video frame is playable yet (never uploads fake text cards).
  */
 export async function captureCallScreenshotJpegBlob(
   input: CaptureCallScreenshotInput
@@ -198,203 +313,116 @@ export async function captureCallScreenshotJpegBlob(
   if (typeof document === 'undefined') return null
 
   const nowMs = input.nowMs ?? Date.now()
-  const canvas = document.createElement('canvas')
-  canvas.width = 960
-  canvas.height = 540
-  const ctx = canvas.getContext('2d')
-  if (!ctx) return null
+  const closeBitmaps: ImageBitmap[] = []
 
-  const width = canvas.width
-  const height = canvas.height
-  const stageHeight = height - 84
-
-  const hasRemoteVideo = isPlayableVideo(input.remoteVideo)
-  const hasSecondaryRemoteVideo = isPlayableVideo(input.secondaryRemoteVideo)
-  const hasLocalVideo = isPlayableVideo(input.localVideo)
-
-  let captureSource: CallScreenshotCaptureSource =
-    input.engine === 'jitsi' ? 'JITSI_CALL_SNAPSHOT' : 'CALL_ACTIVE_SNAPSHOT'
-
-  const remoteLabel =
-    input.capturedByRole === 'doctor'
-      ? `${input.patientName} (Patient)`
-      : input.capturedByRole === 'patient'
-      ? `${input.doctorName} (Doctor)`
-      : `${input.doctorName} (Doctor)`
-  const localLabel =
-    input.capturedByRole === 'doctor'
-      ? `You · ${input.doctorName}`
-      : input.capturedByRole === 'patient'
-      ? `You · ${input.patientName}`
-      : 'Admin Audit'
-
-  if (input.capturedByRole === 'admin' && (hasRemoteVideo || hasSecondaryRemoteVideo)) {
-    // Admin split-screen view showing both Doctor & Patient video feeds with names
-    ctx.fillStyle = '#090f1d'
-    ctx.fillRect(0, 0, width, stageHeight)
-    const tileW = width / 2 - 6
-    if (hasRemoteVideo && input.remoteVideo) {
-      drawVideoCover(ctx, input.remoteVideo, 0, 0, tileW, stageHeight)
+  const resolveSource = async (
+    el: HTMLVideoElement | null | undefined,
+    stream: MediaStream | null | undefined
+  ): Promise<FrameSource | null> => {
+    if (isPlayableVideo(el)) return el
+    const bmp = await grabFrameFromStream(stream)
+    if (bmp) {
+      closeBitmaps.push(bmp)
+      return bmp
     }
-    drawNameTag(ctx, `${input.doctorName} · Doctor`, 16, stageHeight - 46, input.doctorPresent)
-
-    if (hasSecondaryRemoteVideo && input.secondaryRemoteVideo) {
-      drawVideoCover(ctx, input.secondaryRemoteVideo, width / 2 + 6, 0, tileW, stageHeight)
-    }
-    drawNameTag(
-      ctx,
-      `${input.patientName} · Patient`,
-      width / 2 + 22,
-      stageHeight - 46,
-      input.patientPresent
-    )
-    captureSource = 'WEBRTC_VIDEO_FRAME'
-  } else if (hasRemoteVideo && input.remoteVideo) {
-    ctx.fillStyle = '#090f1d'
-    ctx.fillRect(0, 0, width, stageHeight)
-    drawVideoCover(ctx, input.remoteVideo, 0, 0, width, stageHeight)
-    drawNameTag(ctx, remoteLabel, 20, stageHeight - 46, true)
-    if (hasLocalVideo && input.localVideo) {
-      drawRoundedPill(ctx, width - 252, 18, 232, 140, 12, '#0f172a', 'rgba(255,255,255,0.45)')
-      ctx.save()
-      ctx.beginPath()
-      ctx.roundRect(width - 249, 21, 226, 134, 10)
-      ctx.clip()
-      drawVideoCover(ctx, input.localVideo, width - 249, 21, 226, 134)
-      ctx.restore()
-      drawNameTag(ctx, localLabel, width - 244, 122, true)
-    }
-    captureSource = 'WEBRTC_VIDEO_FRAME'
-  } else if (hasLocalVideo && input.localVideo) {
-    ctx.fillStyle = '#090f1d'
-    ctx.fillRect(0, 0, width, stageHeight)
-    drawVideoCover(ctx, input.localVideo, 0, 0, width, stageHeight)
-    drawNameTag(ctx, localLabel, 20, stageHeight - 46, true)
-    drawNameTag(
-      ctx,
-      `${remoteLabel} · ${input.doctorPresent && input.patientPresent ? 'Cam Off' : 'Waiting / Audio'}`,
-      20,
-      20,
-      input.capturedByRole === 'doctor' ? input.patientPresent : input.doctorPresent
-    )
-    captureSource = 'WEBRTC_VIDEO_FRAME'
-  } else {
-    // External Jitsi tab or audio-only fallback: crisp visual verification frame
-    const grad = ctx.createLinearGradient(0, 0, width, height)
-    grad.addColorStop(0, '#0b1426')
-    grad.addColorStop(1, '#172554')
-    ctx.fillStyle = grad
-    ctx.fillRect(0, 0, width, height)
-
-    drawRoundedPill(ctx, 44, 42, width - 88, 376, 18, 'rgba(15, 23, 42, 0.72)', 'rgba(148, 163, 184, 0.25)')
-
-    ctx.fillStyle = '#38bdf8'
-    ctx.font = 'bold 16px system-ui, -apple-system, sans-serif'
-    ctx.fillText(
-      input.engine === 'jitsi'
-        ? 'MEETDOC LIVE JITSI CALL ATTENDANCE SNAPSHOT'
-        : 'MEETDOC LIVE VIDEO CALL ATTENDANCE SNAPSHOT',
-      74,
-      86
-    )
-
-    ctx.fillStyle = '#f8fafc'
-    ctx.font = 'bold 30px system-ui, -apple-system, sans-serif'
-    ctx.fillText(
-      `${input.appointmentRef ? `${input.appointmentRef} · ` : ''}Room: ${input.meetingRoomId}`,
-      74,
-      134
-    )
-
-    // Doctor Presence Card
-    drawRoundedPill(
-      ctx,
-      74,
-      170,
-      390,
-      138,
-      14,
-      input.doctorPresent ? 'rgba(22, 163, 74, 0.16)' : 'rgba(100, 116, 139, 0.16)',
-      input.doctorPresent ? 'rgba(74, 222, 128, 0.6)' : 'rgba(148, 163, 184, 0.3)'
-    )
-    ctx.fillStyle = input.doctorPresent ? '#86efac' : '#cbd5e1'
-    ctx.font = 'bold 14px system-ui, -apple-system, sans-serif'
-    ctx.fillText(input.doctorPresent ? '● PRESENT IN CALL' : '○ NOT IN CALL YET', 98, 206)
-    ctx.fillStyle = '#ffffff'
-    ctx.font = 'bold 22px system-ui, -apple-system, sans-serif'
-    ctx.fillText(input.doctorName, 98, 246)
-    ctx.fillStyle = '#94a3b8'
-    ctx.font = '14px system-ui, -apple-system, sans-serif'
-    ctx.fillText('Attending Physician', 98, 276)
-
-    // Patient Presence Card
-    drawRoundedPill(
-      ctx,
-      494,
-      170,
-      390,
-      138,
-      14,
-      input.patientPresent ? 'rgba(22, 163, 74, 0.16)' : 'rgba(100, 116, 139, 0.16)',
-      input.patientPresent ? 'rgba(74, 222, 128, 0.6)' : 'rgba(148, 163, 184, 0.3)'
-    )
-    ctx.fillStyle = input.patientPresent ? '#86efac' : '#cbd5e1'
-    ctx.font = 'bold 14px system-ui, -apple-system, sans-serif'
-    ctx.fillText(input.patientPresent ? '● PRESENT IN CALL' : '○ NOT IN CALL YET', 518, 206)
-    ctx.fillStyle = '#ffffff'
-    ctx.font = 'bold 22px system-ui, -apple-system, sans-serif'
-    ctx.fillText(input.patientName, 518, 246)
-    ctx.fillStyle = '#94a3b8'
-    ctx.font = '14px system-ui, -apple-system, sans-serif'
-    ctx.fillText('Registered Patient', 518, 276)
-
-    ctx.fillStyle = '#cbd5e1'
-    ctx.font = '15px system-ui, -apple-system, sans-serif'
-    ctx.fillText(
-      `Captured automatically by ${input.capturedByRole.toUpperCase()} client · Stored for 7-day compliance verification`,
-      74,
-      360
-    )
+    return null
   }
 
-  // Persistent Proof Metadata Bar (always visible on both WebRTC video frame & Jitsi snapshot)
-  const presentParticipants = describePresentParticipants(
-    input.doctorPresent,
-    input.patientPresent,
-    input.doctorName,
-    input.patientName
-  )
-  const elapsedLabel = formatElapsedSeconds(input.elapsedSeconds)
-  const clinicTs = formatClinicTimestamp(nowMs)
+  try {
+    const remoteSource = await resolveSource(input.remoteVideo, input.remoteStream)
+    const secondaryRemoteSource = await resolveSource(
+      input.secondaryRemoteVideo,
+      input.secondaryRemoteStream
+    )
+    const localSource = await resolveSource(input.localVideo, input.localStream)
 
-  ctx.fillStyle = 'rgba(2, 6, 23, 0.86)'
-  ctx.fillRect(0, height - 84, width, 84)
+    // Prioritize the DOCTOR as the enlarged main stream whenever available:
+    // - Doctor captures: Doctor (local) main + Patient (remote) PiP
+    // - Patient captures: Doctor (remote) main + Patient (local) PiP
+    // - Admin captures: Doctor (remote) main + Patient (secondary remote) PiP
+    let mainSource: FrameSource | null = null
+    let pipSource: FrameSource | null = null
 
-  drawRoundedPill(ctx, 24, height - 62, 148, 38, 8, '#dc2626')
-  ctx.fillStyle = '#ffffff'
-  ctx.font = 'bold 16px monospace'
-  ctx.fillText(`● REC ${elapsedLabel}`, 38, height - 37)
+    if (input.capturedByRole === 'admin') {
+      if (remoteSource) {
+        mainSource = remoteSource
+        if (secondaryRemoteSource) pipSource = secondaryRemoteSource
+      } else if (secondaryRemoteSource) {
+        mainSource = secondaryRemoteSource
+      }
+    } else if (input.capturedByRole === 'doctor') {
+      if (localSource) {
+        mainSource = localSource
+        if (remoteSource) pipSource = remoteSource
+      } else if (remoteSource) {
+        mainSource = remoteSource
+      }
+    } else if (remoteSource) {
+      mainSource = remoteSource
+      if (localSource) pipSource = localSource
+    } else if (localSource) {
+      mainSource = localSource
+    }
 
-  ctx.fillStyle = '#f8fafc'
-  ctx.font = 'bold 15px system-ui, -apple-system, sans-serif'
-  ctx.fillText(
-    `${input.appointmentRef ? `${input.appointmentRef} · ` : ''}Room: ${input.meetingRoomId}`,
-    190,
-    height - 48
-  )
+    if (!mainSource) {
+      return null
+    }
 
-  ctx.fillStyle = '#93c5fd'
-  ctx.font = '14px system-ui, -apple-system, sans-serif'
-  ctx.fillText(`Present: ${presentParticipants} · ${clinicTs}`, 190, height - 24)
+    const canvas = document.createElement('canvas')
+    canvas.width = 960
+    canvas.height = 540
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return null
 
-  const blob = await new Promise<Blob | null>((resolve) =>
-    canvas.toBlob((res) => resolve(res), 'image/jpeg', 0.82)
-  )
-  if (!blob) return null
+    const width = canvas.width
+    const height = canvas.height
 
-  return {
-    blob,
-    captureSource,
-    presentParticipants,
+    ctx.fillStyle = '#090f1d'
+    ctx.fillRect(0, 0, width, height)
+    drawFrameCover(ctx, mainSource, 0, 0, width, height)
+
+    if (!isValidCanvasFrame(ctx, width, height)) {
+      return null
+    }
+
+    if (pipSource) {
+      drawPipSource(ctx, pipSource, width)
+    }
+
+    const presentParticipants = describePresentParticipants(
+      input.doctorPresent,
+      input.patientPresent,
+      input.doctorName,
+      input.patientName
+    )
+    const elapsedLabel = formatElapsedSeconds(input.elapsedSeconds)
+    const clinicTs = formatClinicTimestamp(nowMs)
+    drawTimeBadge(
+      ctx,
+      elapsedLabel,
+      clinicTs,
+      width,
+      height,
+      input.doctorPresent ? input.doctorName : undefined
+    )
+
+    const blob = await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob((res) => resolve(res), 'image/jpeg', 0.85)
+    )
+    if (!blob) return null
+
+    return {
+      blob,
+      captureSource: 'WEBRTC_VIDEO_FRAME',
+      presentParticipants,
+    }
+  } finally {
+    for (const bmp of closeBitmaps) {
+      try {
+        bmp.close()
+      } catch {
+        // ignore close errors
+      }
+    }
   }
 }

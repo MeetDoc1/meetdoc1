@@ -25,20 +25,27 @@ export const AdminAudit = () => {
   const [activeSimulationSession, setActiveSimulationSession] = useState<AuditSession | null>(null)
   const [activeAuditCallApt, setActiveAuditCallApt] = useState<Appointment | null>(null)
   const [callEnterError, setCallEnterError] = useState<string | null>(null)
+  const [enteringSessionId, setEnteringSessionId] = useState<string | null>(null)
 
   const handleEnterCallFromAudit = async (session: AuditSession) => {
+    if (enteringSessionId) return
+    setEnteringSessionId(session.id)
     setCallEnterError(null)
-    const matchedApt = appointments.find((a) => a.id === session.appointmentId)
-    if (!matchedApt) {
-      setCallEnterError('Appointment details unavailable for live call join.')
-      return
+    try {
+      const matchedApt = appointments.find((a) => a.id === session.appointmentId)
+      if (!matchedApt) {
+        setCallEnterError('Appointment details unavailable for live call join.')
+        return
+      }
+      const res = await enterConsultationCall(matchedApt.id, 'admin')
+      if (!res.success) {
+        setCallEnterError(res.error || 'Unable to enter consultation call.')
+        return
+      }
+      setActiveAuditCallApt(matchedApt)
+    } finally {
+      setEnteringSessionId(null)
     }
-    const res = await enterConsultationCall(matchedApt.id, 'admin')
-    if (!res.success) {
-      setCallEnterError(res.error || 'Unable to enter consultation call.')
-      return
-    }
-    setActiveAuditCallApt(matchedApt)
   }
 
   return (
@@ -162,11 +169,12 @@ export const AdminAudit = () => {
                         <button
                           type="button"
                           className="btn btn-primary"
+                          disabled={enteringSessionId === session.id}
                           onClick={() => void handleEnterCallFromAudit(session)}
                           style={{ padding: '4px 10px', fontSize: '0.75rem', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
                         >
                           <VideoIcon size={13} />
-                          <span>Enter Call</span>
+                          <span>{enteringSessionId === session.id ? 'Entering...' : 'Enter Call'}</span>
                         </button>
                       )}
                       <button
@@ -337,12 +345,24 @@ export const AdminAudit = () => {
             zIndex: 130,
             padding: '10px 14px',
             backgroundColor: '#fee2e2',
+            border: '1px solid #fecaca',
             borderRadius: '10px',
             color: '#991b1b',
             fontSize: '0.84rem',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '10px',
           }}
         >
-          {callEnterError}
+          <span>{callEnterError}</span>
+          <button
+            type="button"
+            onClick={() => setCallEnterError(null)}
+            aria-label="Dismiss error"
+            style={{ background: 'none', border: 'none', color: '#991b1b', cursor: 'pointer', padding: 0, display: 'inline-flex' }}
+          >
+            <CloseIcon size={14} />
+          </button>
         </div>
       )}
 

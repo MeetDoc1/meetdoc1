@@ -22,20 +22,18 @@ logger = logging.getLogger(__name__)
 DEFAULT_STUN_SERVERS: List[Dict[str, Any]] = [
     {"urls": "stun:stun.l.google.com:19302"},
     {"urls": "stun:stun1.l.google.com:19302"},
+    {"urls": "stun:stun2.l.google.com:19302"},
+    {"urls": "stun:stun3.l.google.com:19302"},
+    {"urls": "stun:stun4.l.google.com:19302"},
     {"urls": "stun:stun.cloudflare.com:3478"},
     {"urls": "stun:stun.relay.metered.ca:80"},
 ]
 
 # Official Metered Open Relay free community TURN endpoints (ports 80 & 443
-# traverse most carrier-grade NATs and symmetric firewalls).
+# UDP/TCP/TLS traverse carrier-grade NATs and symmetric mobile firewalls).
 PUBLIC_OPENRELAY_TURN_SERVERS: List[Dict[str, Any]] = [
     {
-        "urls": "turn:openrelay.metered.ca:80",
-        "username": "openrelayproject",
-        "credential": "openrelayproject",
-    },
-    {
-        "urls": "turn:openrelay.metered.ca:443",
+        "urls": "turns:openrelay.metered.ca:443?transport=tcp",
         "username": "openrelayproject",
         "credential": "openrelayproject",
     },
@@ -45,7 +43,12 @@ PUBLIC_OPENRELAY_TURN_SERVERS: List[Dict[str, Any]] = [
         "credential": "openrelayproject",
     },
     {
-        "urls": "turns:openrelay.metered.ca:443?transport=tcp",
+        "urls": "turn:openrelay.metered.ca:443",
+        "username": "openrelayproject",
+        "credential": "openrelayproject",
+    },
+    {
+        "urls": "turn:openrelay.metered.ca:80",
         "username": "openrelayproject",
         "credential": "openrelayproject",
     },
