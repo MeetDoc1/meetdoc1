@@ -340,9 +340,11 @@ describe('Two-Step Doctor Registration, Mandatory Certifications & Admin Review 
     } as unknown as ReturnType<typeof useApp>)
 
     render(
-      <MemoryRouter>
-        <AdminDoctors />
-      </MemoryRouter>
+      <LanguageProvider>
+        <MemoryRouter>
+          <AdminDoctors />
+        </MemoryRouter>
+      </LanguageProvider>
     )
 
     fireEvent.click(screen.getByRole('button', { name: /pending requests/i }))
@@ -493,9 +495,11 @@ describe('Two-Step Doctor Registration, Mandatory Certifications & Admin Review 
     } as unknown as ReturnType<typeof useApp>)
 
     render(
-      <MemoryRouter>
-        <AdminDoctors />
-      </MemoryRouter>
+      <LanguageProvider>
+        <MemoryRouter>
+          <AdminDoctors />
+        </MemoryRouter>
+      </LanguageProvider>
     )
 
     fireEvent.click(screen.getByRole('button', { name: /pending requests/i }))

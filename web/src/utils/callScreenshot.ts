@@ -142,24 +142,6 @@ function isPlayableVideo(el: HTMLVideoElement | null | undefined): el is HTMLVid
   )
 }
 
-function drawVideoCover(
-  ctx: CanvasRenderingContext2D,
-  video: HTMLVideoElement,
-  dx: number,
-  dy: number,
-  dw: number,
-  dh: number
-) {
-  const vw = video.videoWidth || dw
-  const vh = video.videoHeight || dh
-  const scale = Math.max(dw / vw, dh / vh)
-  const sw = dw / scale
-  const sh = dh / scale
-  const sx = Math.max(0, (vw - sw) / 2)
-  const sy = Math.max(0, (vh - sh) / 2)
-  ctx.drawImage(video, sx, sy, sw, sh, dx, dy, dw, dh)
-}
-
 export interface CaptureCallScreenshotInput {
   remoteVideo: HTMLVideoElement | null
   localVideo: HTMLVideoElement | null
