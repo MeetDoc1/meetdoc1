@@ -62,8 +62,8 @@ load_dotenv(_ENV_PATH)
 _client = None
 _anthropic_client = None
 
-DEFAULT_FAST_CLAUDE_MODEL = "claude-haiku-4-5-20251001"
-DEFAULT_SMART_CLAUDE_MODEL = "claude-sonnet-4-6"
+DEFAULT_FAST_CLAUDE_MODEL = "claude-haiku-5-5"
+DEFAULT_SMART_CLAUDE_MODEL = "claude-sonnet-5-5"
 
 _PLACEHOLDER_KEYS = {
     "",

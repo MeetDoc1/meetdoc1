@@ -194,13 +194,13 @@ describe('30-Minute Payment Hold & bKash Popup Checkout Flows', () => {
 
     const walletInput = screen.getByLabelText(/bKash Wallet Number/i) as HTMLInputElement
     expect(walletInput.value).toBe('')
-    expect(await screen.findByText('01929918378')).toBeInTheDocument()
+    expect(await screen.findByText('01619777282')).toBeInTheDocument()
     expect(screen.getByText('123456')).toBeInTheDocument()
     expect(screen.getByText('12121')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: /copy sandbox bkash number/i }))
     await waitFor(() => {
-      expect(writeTextMock).toHaveBeenCalledWith('01929918378')
+      expect(writeTextMock).toHaveBeenCalledWith('01619777282')
     })
     expect(walletInput.value).toBe('')
 

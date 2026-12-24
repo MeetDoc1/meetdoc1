@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { CheckIcon } from '../Icons'
 
-export const SANDBOX_WALLET_NUMBER = '01929918378'
+export const SANDBOX_WALLET_NUMBER = '01619777282'
 export const SANDBOX_OTP = '123456'
 export const SANDBOX_PIN = '12121'
 

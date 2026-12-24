@@ -9,12 +9,20 @@ import {
   CheckIcon,
   ShieldCheckIcon,
   FileTextIcon,
+  DownloadIcon,
+  CalendarIcon,
 } from '../../components/Icons'
 import { BkashLogo } from '../../components/common/BkashLogo'
 import { StatusBadge } from '../../components/common/StatusBadge'
 import { useApp } from '../../context/AppContext'
 import { useLanguage } from '../../context/useLanguage'
 import { formatDisplayId } from '../../utils/displayId'
+import {
+  buildMonthlyIncomeCsv,
+  buildMonthlyIncomeReport,
+  extractTransactionMonthKey,
+  formatMonthLabel,
+} from '../../utils/financeMetrics'
 import type { Transaction } from '../../types/models'
 
 function getInitials(name: string): string {
@@ -56,6 +64,7 @@ export const AdminTransactions = () => {
   const isBn = language === 'bn'
 
   const [searchTerm, setSearchTerm] = useState('')
+  const [selectedMonth, setSelectedMonth] = useState<string>('all')
   const [selectedStatus, setSelectedStatus] = useState<string>('all')
   const [selectedGateway, setSelectedGateway] = useState<string>('all')
   const [expandedTxnId, setExpandedTxnId] = useState<string | null>(null)
@@ -71,20 +80,36 @@ export const AdminTransactions = () => {
     text: string
   } | null>(null)
 
+  const incomeReport = useMemo(() => buildMonthlyIncomeReport(transactions), [transactions])
+
+  const periodTransactions = useMemo(() => {
+    if (selectedMonth === 'all') return transactions
+    return transactions.filter((t) => extractTransactionMonthKey(t.date) === selectedMonth)
+  }, [transactions, selectedMonth])
+
+  const activePeriodSummary = useMemo(() => {
+    if (selectedMonth === 'all') return incomeReport.overall
+    return (
+      incomeReport.monthsDesc.find((m) => m.monthKey === selectedMonth) ?? incomeReport.overall
+    )
+  }, [incomeReport, selectedMonth])
+
   const counts = useMemo(() => {
     let paid = 0
     let pending = 0
     let refunded = 0
-    for (const t of transactions) {
+    let failed = 0
+    for (const t of periodTransactions) {
       if (t.status === 'PAID') paid += 1
       else if (t.status === 'PENDING') pending += 1
+      else if (t.status === 'FAILED') failed += 1
       else if (t.status === 'REFUNDED' || t.status === 'CREDITED') refunded += 1
     }
-    return { all: transactions.length, paid, pending, refunded }
-  }, [transactions])
+    return { all: periodTransactions.length, paid, pending, refunded, failed }
+  }, [periodTransactions])
 
   const filtered = useMemo(() => {
-    return transactions.filter((t) => {
+    return periodTransactions.filter((t) => {
       if (selectedStatus === 'REFUNDED') {
         if (t.status !== 'REFUNDED' && t.status !== 'CREDITED') return false
       } else if (selectedStatus !== 'all' && t.status !== selectedStatus) {
@@ -118,20 +143,37 @@ export const AdminTransactions = () => {
       }
       return true
     })
-  }, [transactions, selectedStatus, selectedGateway, searchTerm])
+  }, [periodTransactions, selectedStatus, selectedGateway, searchTerm])
 
-  const totalGross = transactions
-    .filter((t) => t.status === 'PAID')
-    .reduce((sum, t) => sum + t.totalAmount, 0)
-  const totalDoctorShare = transactions
-    .filter((t) => t.status === 'PAID')
-    .reduce((sum, t) => sum + t.doctorShare, 0)
-  const totalPlatformCut = transactions
-    .filter((t) => t.status === 'PAID')
-    .reduce((sum, t) => sum + t.platformFee, 0)
-  const totalRefunded = transactions
-    .filter((t) => t.status === 'REFUNDED' || t.status === 'CREDITED')
-    .reduce((sum, t) => sum + t.totalAmount, 0)
+  const totalGross = activePeriodSummary.grossRevenue
+  const totalDoctorShare = activePeriodSummary.doctorPayoutShare
+  const totalPlatformCut = activePeriodSummary.platformNetIncome
+  const totalRefunded = activePeriodSummary.refundedAmount
+
+  const maxChartGross = useMemo(() => {
+    let maxVal = 0
+    for (const m of incomeReport.monthsAsc) {
+      if (m.grossRevenue > maxVal) maxVal = m.grossRevenue
+    }
+    return maxVal > 0 ? maxVal : 1
+  }, [incomeReport.monthsAsc])
+
+  const toggleMonthSelection = (monthKey: string) => {
+    setSelectedMonth((prev) => (prev === monthKey ? 'all' : monthKey))
+  }
+
+  const handleExportMonthlyCsv = () => {
+    const csv = buildMonthlyIncomeCsv(transactions, selectedMonth, incomeReport)
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `meetdoc-income-${selectedMonth === 'all' ? 'all-months' : selectedMonth}.csv`
+    document.body.appendChild(link)
+    link.click()
+    document.body.removeChild(link)
+    URL.revokeObjectURL(url)
+  }
 
   const toggleExpandRow = (id: string) => {
     setExpandedTxnId((prev) => (prev === id ? null : id))
@@ -177,20 +219,62 @@ export const AdminTransactions = () => {
 
   const resetFilters = () => {
     setSearchTerm('')
+    setSelectedMonth('all')
     setSelectedStatus('all')
     setSelectedGateway('all')
   }
 
+  const activePeriodLabel =
+    selectedMonth === 'all'
+      ? isBn
+        ? 'সকল মাস'
+        : 'All Months'
+      : formatMonthLabel(selectedMonth, isBn ? 'bn' : 'en', 'long')
+
   return (
     <div>
       {/* Page Header */}
-      <div style={{ marginBottom: '1.4rem' }}>
-        <h2 style={{ fontSize: '1.4rem', fontWeight: 800, margin: 0, color: 'var(--color-text-title)', letterSpacing: '-0.02em' }}>
-          Financial Ledger & Escrow Settlement
-        </h2>
-        <span style={{ fontSize: '0.86rem', color: 'var(--color-text-muted)' }}>
-          Live consultation settlements, 75% clinical disbursements, 25% platform margin, and refund controls.
-        </span>
+      <div className="ledger-header-bar">
+        <div>
+          <h2 style={{ fontSize: '1.4rem', fontWeight: 800, margin: 0, color: 'var(--color-text-title)', letterSpacing: '-0.02em' }}>
+            {isBn ? 'আর্থিক লেজার ও মাসিক আয়' : 'Financial Ledger & Escrow Settlement'}
+          </h2>
+          <span style={{ fontSize: '0.86rem', color: 'var(--color-text-muted)' }}>
+            {isBn
+              ? 'লাইভ সেটেলমেন্ট, মাসভিত্তিক ব্যবসার আয়, ৭৫% চিকিৎসক শেয়ার এবং ২৫% প্ল্যাটফর্ম আয়।'
+              : 'Live consultation settlements, monthly business income tracking, 75% clinical disbursements, and 25% platform margin.'}
+          </span>
+        </div>
+
+        <div className="ledger-header-actions">
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+            <CalendarIcon size={16} style={{ color: 'var(--color-text-muted)' }} />
+            <select
+              aria-label={isBn ? 'বিলিং মাস নির্বাচন করুন' : 'Select billing month'}
+              className="form-input"
+              value={selectedMonth}
+              onChange={(e) => setSelectedMonth(e.target.value)}
+              style={{ width: 'auto', minWidth: '165px', padding: '7px 12px', fontSize: '0.83rem', fontWeight: 600 }}
+            >
+              <option value="all">{isBn ? 'সকল মাস (সবসময়)' : 'All Months'}</option>
+              {incomeReport.monthsDesc.map((m) => (
+                <option key={m.monthKey} value={m.monthKey}>
+                  {formatMonthLabel(m.monthKey, isBn ? 'bn' : 'en', 'long')}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <button
+            type="button"
+            className="btn btn-secondary"
+            style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', minHeight: '38px', padding: '7px 13px', fontSize: '0.82rem' }}
+            onClick={handleExportMonthlyCsv}
+          >
+            <DownloadIcon size={15} />
+            <span>{isBn ? 'স্টেটমেন্ট CSV' : 'Export Income CSV'}</span>
+          </button>
+        </div>
       </div>
 
       {/* Financial Overview Metrics */}
@@ -201,7 +285,9 @@ export const AdminTransactions = () => {
             <div className="stat-card-value" style={{ color: 'var(--color-primary)', fontVariantNumeric: 'tabular-nums' }}>
               ৳{totalGross.toLocaleString('en-BD')}
             </div>
-            <div className="stat-card-sub">{counts.paid} verified settlements</div>
+            <div className="stat-card-sub">
+              {counts.paid} verified · Avg ৳{activePeriodSummary.avgTicketSize.toLocaleString('en-BD')}
+            </div>
           </div>
           <div className="stat-card-icon-wrap icon-blue">
             <CreditCardIcon size={22} />
@@ -214,7 +300,7 @@ export const AdminTransactions = () => {
             <div className="stat-card-value" style={{ color: 'var(--color-secondary)', fontVariantNumeric: 'tabular-nums' }}>
               ৳{totalDoctorShare.toLocaleString('en-BD')}
             </div>
-            <div className="stat-card-sub">75% clinical revenue</div>
+            <div className="stat-card-sub">75% clinical payout share</div>
           </div>
           <div className="stat-card-icon-wrap icon-teal">
             <DollarSignIcon size={22} />
@@ -227,7 +313,23 @@ export const AdminTransactions = () => {
             <div className="stat-card-value" style={{ color: '#16a34a', fontVariantNumeric: 'tabular-nums' }}>
               ৳{totalPlatformCut.toLocaleString('en-BD')}
             </div>
-            <div className="stat-card-sub">25% infrastructure fee</div>
+            <div className="stat-card-sub" style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+              <span>25% net income · {activePeriodLabel}</span>
+              {activePeriodSummary.momPlatformGrowthPct !== null && (
+                <span
+                  className={`ledger-mom-pill ${
+                    activePeriodSummary.momPlatformGrowthPct > 0
+                      ? 'is-up'
+                      : activePeriodSummary.momPlatformGrowthPct < 0
+                      ? 'is-down'
+                      : 'is-flat'
+                  }`}
+                >
+                  {activePeriodSummary.momPlatformGrowthPct > 0 ? '+' : ''}
+                  {activePeriodSummary.momPlatformGrowthPct}% MoM
+                </span>
+              )}
+            </div>
           </div>
           <div className="stat-card-icon-wrap icon-green">
             <DollarSignIcon size={22} />
@@ -240,13 +342,243 @@ export const AdminTransactions = () => {
             <div className="stat-card-value" style={{ color: '#c2410c', fontVariantNumeric: 'tabular-nums' }}>
               ৳{totalRefunded.toLocaleString('en-BD')}
             </div>
-            <div className="stat-card-sub">{counts.refunded} reversed entries</div>
+            <div className="stat-card-sub">
+              {counts.refunded} reversed · ৳{activePeriodSummary.pendingAmount.toLocaleString('en-BD')} pending
+            </div>
           </div>
           <div className="stat-card-icon-wrap icon-amber">
             <AlertCircleIcon size={22} />
           </div>
         </div>
       </div>
+
+      {/* Monthly Business Income & P&L Statement */}
+      {incomeReport.monthsDesc.length > 0 && (
+        <section
+          className="dashboard-card ledger-income-card"
+          aria-label={isBn ? 'মাসিক ব্যবসায়িক আয়ের বিবরণী' : 'Monthly Business Income Statement'}
+        >
+          <div className="ledger-income-head">
+            <div>
+              <h3 style={{ fontSize: '1.02rem', fontWeight: 800, margin: 0, color: 'var(--color-text-title)' }}>
+                {isBn ? 'মাসিক ব্যবসায়িক আয়ের বিবরণী' : 'Monthly Business Income Statement'}
+              </h3>
+              <span style={{ fontSize: '0.79rem', color: 'var(--color-text-muted)' }}>
+                {isBn
+                  ? 'যেকোনো মাসে ক্লিক করে সেই মাসের আয় ও লেনদেন দেখুন'
+                  : 'Track gross inflow, 75% doctor payables, net platform earnings, refunds, and MoM growth. Click any month to filter.'}
+              </span>
+            </div>
+            {selectedMonth !== 'all' && (
+              <button
+                type="button"
+                className="filter-btn-pill"
+                onClick={() => setSelectedMonth('all')}
+              >
+                {isBn ? 'সব মাস দেখুন' : 'Show All Months'}
+              </button>
+            )}
+          </div>
+
+          <div className="ledger-income-grid">
+            {/* Monthly Trend Bars */}
+            <div className="ledger-chart-box">
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                <strong style={{ fontSize: '0.82rem', color: 'var(--color-text-title)' }}>
+                  {isBn ? 'মাসভিত্তিক গ্রস বনাম নিট প্ল্যাটফর্ম আয়' : 'Monthly Gross Inflow vs. Net Platform Income'}
+                </strong>
+                <div style={{ display: 'flex', gap: '10px', fontSize: '0.72rem', color: 'var(--color-text-muted)' }}>
+                  <span>
+                    <span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: 2, background: 'rgba(37, 99, 235, 0.3)', marginRight: 4 }} />
+                    Gross
+                  </span>
+                  <span>
+                    <span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: 2, background: '#16a34a', marginRight: 4 }} />
+                    Net 25%
+                  </span>
+                </div>
+              </div>
+
+              <div className="ledger-chart-bars">
+                {incomeReport.monthsAsc.map((m) => {
+                  const grossPct = m.grossRevenue > 0 ? Math.max(8, Math.round((m.grossRevenue / maxChartGross) * 100)) : 0
+                  const netWithinGrossPct = m.grossRevenue > 0 ? Math.max(8, Math.round((m.platformNetIncome / m.grossRevenue) * 100)) : 0
+                  const isSel = selectedMonth === m.monthKey
+                  return (
+                    <button
+                      key={m.monthKey}
+                      type="button"
+                      className={`ledger-bar-col ${isSel ? 'is-selected' : ''}`}
+                      onClick={() => toggleMonthSelection(m.monthKey)}
+                      aria-pressed={isSel}
+                      title={`${formatMonthLabel(m.monthKey, 'en', 'long')}: Gross ৳${m.grossRevenue.toLocaleString('en-BD')} · Net ৳${m.platformNetIncome.toLocaleString('en-BD')}`}
+                    >
+                      <span style={{ fontSize: '0.7rem', fontWeight: 700, color: '#16a34a', fontVariantNumeric: 'tabular-nums' }}>
+                        ৳{m.platformNetIncome.toLocaleString('en-BD')}
+                      </span>
+                      <div className="ledger-bar-track" aria-hidden="true">
+                        <div className="ledger-bar-gross" style={{ height: `${grossPct}%` }}>
+                          <div
+                            className="ledger-bar-net"
+                            style={{ height: m.platformNetIncome > 0 ? `${netWithinGrossPct}%` : '0%' }}
+                          />
+                        </div>
+                      </div>
+                      <span style={{ fontSize: '0.71rem', fontWeight: 700, color: 'var(--color-text-muted)' }}>
+                        {formatMonthLabel(m.monthKey, isBn ? 'bn' : 'en', 'short')}
+                      </span>
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+
+            {/* Period Revenue Streams & Collection Health */}
+            <div className="ledger-mix-box">
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <strong style={{ fontSize: '0.82rem', color: 'var(--color-text-title)' }}>
+                  {isBn ? 'আয়ের উৎস ও গেটওয়ে' : `Revenue Streams · ${activePeriodLabel}`}
+                </strong>
+                <span className="ledger-event-chip">
+                  {activePeriodSummary.collectionRatePct}% checkout rate
+                </span>
+              </div>
+
+              <div className="ledger-mix-row">
+                <span style={{ color: 'var(--color-text-muted)' }}>Consultations (Net)</span>
+                <strong style={{ color: 'var(--color-text-title)', fontVariantNumeric: 'tabular-nums' }}>
+                  ৳{activePeriodSummary.consultationIncome.toLocaleString('en-BD')}
+                  <span style={{ color: 'var(--color-text-muted)', fontWeight: 500, fontSize: '0.74rem' }}>
+                    {' '}(Gross ৳{activePeriodSummary.consultationGross.toLocaleString('en-BD')})
+                  </span>
+                </strong>
+              </div>
+
+              <div className="ledger-mix-row">
+                <span style={{ color: 'var(--color-text-muted)' }}>Rescheduling Fees (Net)</span>
+                <strong style={{ color: 'var(--color-text-title)', fontVariantNumeric: 'tabular-nums' }}>
+                  ৳{activePeriodSummary.rescheduleIncome.toLocaleString('en-BD')}
+                  <span style={{ color: 'var(--color-text-muted)', fontWeight: 500, fontSize: '0.74rem' }}>
+                    {' '}(Gross ৳{activePeriodSummary.rescheduleGross.toLocaleString('en-BD')})
+                  </span>
+                </strong>
+              </div>
+
+              <div className="ledger-mix-row">
+                <span style={{ color: 'var(--color-text-muted)' }}>Pending Escrow Hold</span>
+                <strong style={{ color: '#b45309', fontVariantNumeric: 'tabular-nums' }}>
+                  ৳{activePeriodSummary.pendingAmount.toLocaleString('en-BD')} ({activePeriodSummary.pendingCount})
+                </strong>
+              </div>
+
+              <div style={{ borderTop: '1px solid var(--color-border)', paddingTop: '10px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                <span style={{ fontSize: '0.72rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--color-text-muted)' }}>
+                  Settled by Gateway
+                </span>
+                {activePeriodSummary.gatewayBreakdown.length > 0 ? (
+                  activePeriodSummary.gatewayBreakdown.map((g) => (
+                    <div key={g.gateway} className="ledger-mix-row">
+                      <span style={{ color: 'var(--color-text-body)', fontWeight: 600 }}>
+                        {g.gateway} ({g.paidCount})
+                      </span>
+                      <strong style={{ color: 'var(--color-text-title)', fontVariantNumeric: 'tabular-nums' }}>
+                        ৳{g.grossAmount.toLocaleString('en-BD')}
+                      </strong>
+                    </div>
+                  ))
+                ) : (
+                  <span style={{ fontSize: '0.78rem', color: 'var(--color-text-muted)' }}>
+                    No settled gateway inflows in this period.
+                  </span>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Monthly Accounting Table */}
+          <div className="responsive-table-wrap">
+            <table className="ledger-monthly-table">
+              <thead>
+                <tr>
+                  <th style={{ textAlign: 'left' }}>Month</th>
+                  <th style={{ textAlign: 'right' }}>Settled</th>
+                  <th style={{ textAlign: 'right' }}>Gross Inflow</th>
+                  <th style={{ textAlign: 'right' }}>Doctor Share (75%)</th>
+                  <th style={{ textAlign: 'right' }}>Net Income (25%)</th>
+                  <th style={{ textAlign: 'right' }}>Refunded</th>
+                  <th style={{ textAlign: 'right' }}>Pending / Failed</th>
+                  <th style={{ textAlign: 'right' }}>MoM Change</th>
+                </tr>
+              </thead>
+              <tbody>
+                {incomeReport.monthsDesc.map((m) => {
+                  const isSel = selectedMonth === m.monthKey
+                  return (
+                    <tr
+                      key={m.monthKey}
+                      className={`ledger-monthly-row ${isSel ? 'is-selected' : ''}`}
+                      onClick={() => toggleMonthSelection(m.monthKey)}
+                      tabIndex={0}
+                      role="button"
+                      aria-pressed={isSel}
+                      aria-label={`Filter ledger by ${formatMonthLabel(m.monthKey, 'en', 'long')}`}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault()
+                          toggleMonthSelection(m.monthKey)
+                        }
+                      }}
+                    >
+                      <td style={{ fontWeight: 700, color: 'var(--color-text-title)' }}>
+                        <span>{formatMonthLabel(m.monthKey, isBn ? 'bn' : 'en', 'long')}</span>
+                        {isSel && (
+                          <span className="ledger-event-chip" style={{ marginLeft: 8, color: 'var(--color-primary)', borderColor: 'var(--color-primary-border)' }}>
+                            Active
+                          </span>
+                        )}
+                      </td>
+                      <td style={{ textAlign: 'right', color: 'var(--color-text-body)' }}>{m.paidCount}</td>
+                      <td style={{ textAlign: 'right', fontWeight: 700, color: 'var(--color-primary)' }}>
+                        ৳{m.grossRevenue.toLocaleString('en-BD')}
+                      </td>
+                      <td style={{ textAlign: 'right', color: 'var(--color-secondary)', fontWeight: 600 }}>
+                        ৳{m.doctorPayoutShare.toLocaleString('en-BD')}
+                      </td>
+                      <td style={{ textAlign: 'right', color: '#16a34a', fontWeight: 800 }}>
+                        ৳{m.platformNetIncome.toLocaleString('en-BD')}
+                      </td>
+                      <td style={{ textAlign: 'right', color: '#c2410c' }}>
+                        ৳{m.refundedAmount.toLocaleString('en-BD')}
+                      </td>
+                      <td style={{ textAlign: 'right', color: 'var(--color-text-muted)' }}>
+                        {m.pendingCount} / {m.failedCount}
+                      </td>
+                      <td style={{ textAlign: 'right' }}>
+                        {m.momPlatformGrowthPct === null ? (
+                          <span className="ledger-mom-pill is-flat">Baseline</span>
+                        ) : (
+                          <span
+                            className={`ledger-mom-pill ${
+                              m.momPlatformGrowthPct > 0
+                                ? 'is-up'
+                                : m.momPlatformGrowthPct < 0
+                                ? 'is-down'
+                                : 'is-flat'
+                            }`}
+                          >
+                            {m.momPlatformGrowthPct > 0 ? '+' : ''}
+                            {m.momPlatformGrowthPct}%
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
 
       {/* Filter & Search Toolbar */}
       <div className="dashboard-card" style={{ marginBottom: '1.25rem', padding: '0.95rem 1.15rem' }}>
@@ -310,6 +642,13 @@ export const AdminTransactions = () => {
                 onClick={() => setSelectedStatus('REFUNDED')}
               >
                 Refunded ({counts.refunded})
+              </button>
+              <button
+                type="button"
+                className={`filter-btn-pill ${selectedStatus === 'FAILED' ? 'active' : ''}`}
+                onClick={() => setSelectedStatus('FAILED')}
+              >
+                Failed ({counts.failed})
               </button>
             </div>
           </div>
