@@ -113,6 +113,7 @@ void main() {
     expect(find.textContaining('Nadia Patient'), findsOneWidget);
     expect(find.textContaining('Rahim Patient'), findsOneWidget);
 
+    await tester.ensureVisible(find.text('Nov 2026').first);
     await tester.tap(find.text('Nov 2026').first);
     await tester.pumpAndSettle();
 
@@ -136,11 +137,21 @@ void main() {
     expect(find.text('Appointments'), findsNothing);
     expect(VoiceNavigationBus.instance.floatingMicSuppressed, isFalse);
 
-    await tester.tap(find.text('CuraAI'));
+    await tester.tap(
+      find.descendant(
+        of: find.byType(NavigationBar),
+        matching: find.text('CuraAI'),
+      ),
+    );
     await tester.pumpAndSettle();
     expect(VoiceNavigationBus.instance.floatingMicSuppressed, isTrue);
 
-    await tester.tap(find.text('Home'));
+    await tester.tap(
+      find.descendant(
+        of: find.byType(NavigationBar),
+        matching: find.text('Home'),
+      ),
+    );
     await tester.pumpAndSettle();
     expect(VoiceNavigationBus.instance.floatingMicSuppressed, isFalse);
   });

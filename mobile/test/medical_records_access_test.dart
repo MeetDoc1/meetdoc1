@@ -6,6 +6,8 @@ import 'package:meetdoc_mobile/models/models.dart';
 import 'package:meetdoc_mobile/state/app_state.dart';
 
 class _RecordsAccessTestState extends AppState {
+  _RecordsAccessTestState({required super.nowProvider});
+
   final PatientProfile _patient = PatientProfile(
     id: 'pat-101-uuid',
     userId: 'user-101',
@@ -120,7 +122,9 @@ void main() {
   testWidgets(
     'MedicalRecordsTab displays allergies and chronic conditions and DoctorDashboardTab opens past medical records for upcoming call',
     (WidgetTester tester) async {
-      final state = _RecordsAccessTestState();
+      final state = _RecordsAccessTestState(
+        nowProvider: () => DateTime.utc(2026, 12, 13, 9, 0),
+      );
 
       // 1. Patient MedicalRecordsTab shows allergies & chronic conditions
       await tester.pumpWidget(

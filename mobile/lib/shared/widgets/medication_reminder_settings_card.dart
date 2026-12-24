@@ -234,7 +234,16 @@ class _MedicationReminderSettingsCardState
           Row(
             children: [
               Expanded(
-                child: FilledButton(
+                child: ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.primary,
+                    foregroundColor: Colors.white,
+                    elevation: 0,
+                    minimumSize: const Size(48, 48),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
                   onPressed: _saving ? null : _savePreferences,
                   child: Text(
                     _saving

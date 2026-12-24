@@ -92,7 +92,7 @@ class PatientHomeTab extends StatelessWidget {
                       ),
                       const SizedBox(height: 3),
                       Text(
-                        'Blood ${patient.bloodGroup.isNotEmpty ? patient.bloodGroup : '—'} · Age ${patient.age > 0 ? '${patient.age}y' : '—'} · ${patient.allergies.isNotEmpty ? patient.allergies.join(', ') : 'No allergies'}',
+                        'Blood: ${patient.bloodGroup.isNotEmpty ? patient.bloodGroup : '—'} · Age: ${patient.age > 0 ? '${patient.age} yrs' : '—'} · ${patient.allergies.isNotEmpty ? patient.allergies.join(', ') : 'No allergies'}',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(color: muted, fontSize: 12),

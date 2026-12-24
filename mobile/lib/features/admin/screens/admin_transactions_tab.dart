@@ -113,9 +113,11 @@ class _AdminTransactionsTabState extends State<AdminTransactionsTab> {
       return true;
     }).toList();
 
-    return ListView(
+    return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 96),
-      children: [
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
         // Month filter bar
         if (report.monthsDesc.isNotEmpty) ...[
           SizedBox(
@@ -425,6 +427,7 @@ class _AdminTransactionsTabState extends State<AdminTransactionsTab> {
             );
           }),
       ],
+      ),
     );
   }
 
