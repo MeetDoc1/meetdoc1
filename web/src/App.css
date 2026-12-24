@@ -262,6 +262,64 @@
   max-width: 520px;
 }
 
+.hero-app-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 13px 6px 8px;
+  margin-bottom: 14px;
+  border-radius: var(--radius-full);
+  background: rgba(249, 250, 247, 0.92);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid var(--color-primary-border);
+  box-shadow: var(--shadow-sm);
+  color: var(--color-text-title);
+  font-size: 0.81rem;
+  font-weight: 700;
+  text-decoration: none;
+  transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
+}
+
+.hero-app-pill:hover {
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-md);
+  border-color: var(--color-primary);
+  color: var(--color-primary);
+}
+
+.hero-app-pill:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.hero-app-pill-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--color-primary-light);
+  color: var(--color-primary);
+  flex-shrink: 0;
+}
+
+.hero-app-pill-text {
+  line-height: 1.2;
+}
+
+.hero-app-pill-dl {
+  color: var(--color-primary);
+  flex-shrink: 0;
+}
+
+[data-theme="dark"] .hero-app-pill {
+  background: rgba(26, 31, 46, 0.88);
+  border-color: var(--color-border);
+  color: var(--color-text-title);
+}
+
 .hero-title {
   font-size: clamp(2.1rem, 3.8vw, 3.15rem);
   font-weight: 800;
