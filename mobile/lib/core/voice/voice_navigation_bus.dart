@@ -11,8 +11,12 @@ class VoiceNavigationBus extends ChangeNotifier {
 
   VoiceCommandHandler? _activeHandler;
   bool _isInLiveCall = false;
+  bool _floatingMicSuppressed = false;
+  double _floatingMicBottomOffset = 78;
 
   bool get isInLiveCall => _isInLiveCall;
+  bool get floatingMicSuppressed => _floatingMicSuppressed;
+  double get floatingMicBottomOffset => _floatingMicBottomOffset;
 
   void registerHandler(VoiceCommandHandler handler) {
     _activeHandler = handler;
@@ -27,6 +31,17 @@ class VoiceNavigationBus extends ChangeNotifier {
   void setLiveCallActive(bool active) {
     if (_isInLiveCall != active) {
       _isInLiveCall = active;
+      notifyListeners();
+    }
+  }
+
+  void setFloatingMicLayout({bool? suppressed, double? bottomOffset}) {
+    final nextSuppressed = suppressed ?? _floatingMicSuppressed;
+    final nextOffset = bottomOffset ?? _floatingMicBottomOffset;
+    if (nextSuppressed != _floatingMicSuppressed ||
+        nextOffset != _floatingMicBottomOffset) {
+      _floatingMicSuppressed = nextSuppressed;
+      _floatingMicBottomOffset = nextOffset;
       notifyListeners();
     }
   }

@@ -139,28 +139,20 @@ class WelcomeScreen extends StatelessWidget {
                         children: [
                           Container(
                             padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 6,
+                              horizontal: 10,
+                              vertical: 5,
                             ),
                             decoration: BoxDecoration(
-                              color: isDark
-                                  ? AppColors.darkCardAlt
-                                  : AppColors.primaryContainer,
-                              borderRadius: BorderRadius.circular(999),
-                              border: Border.all(
-                                color: isDark
-                                    ? AppColors.primaryLight.withValues(
-                                        alpha: 0.4,
-                                      )
-                                    : AppColors.primary.withValues(alpha: 0.25),
-                              ),
+                              color: cardBg,
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(color: borderColor),
                             ),
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 Container(
-                                  width: 8,
-                                  height: 8,
+                                  width: 7,
+                                  height: 7,
                                   decoration: const BoxDecoration(
                                     color: AppColors.success,
                                     shape: BoxShape.circle,
@@ -169,27 +161,25 @@ class WelcomeScreen extends StatelessWidget {
                                 const SizedBox(width: 8),
                                 Text(
                                   lang == 'bn'
-                                      ? 'বিএমডিসি যাচাইকৃত • ২০ মি. কনসাল্ট'
-                                      : 'BMDC Verified • 20-Min Consults',
+                                      ? 'বিএমডিসি যাচাইকৃত · ২০ মিনিট পরামর্শ'
+                                      : 'BMDC verified · 20-min video visits',
                                   style: TextStyle(
                                     fontSize: 12,
-                                    fontWeight: FontWeight.w700,
-                                    color: isDark
-                                        ? AppColors.primaryLight
-                                        : AppColors.primary,
+                                    fontWeight: FontWeight.w600,
+                                    color: mutedColor,
                                   ),
                                 ),
                               ],
                             ),
                           ),
-                          const SizedBox(height: 14),
+                          const SizedBox(height: 16),
 
                           Text(
                             AppTranslations.get('welcome', lang),
                             style: const TextStyle(
                               fontSize: 26,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: -0.6,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: -0.5,
                               height: 1.15,
                             ),
                           ),
@@ -197,47 +187,47 @@ class WelcomeScreen extends StatelessWidget {
                           Text(
                             AppTranslations.get('welcomeDesc', lang),
                             style: TextStyle(
-                              fontSize: 13.5,
-                              height: 1.5,
+                              fontSize: 14,
+                              height: 1.45,
                               color: mutedColor,
                             ),
                           ),
-                          const SizedBox(height: 18),
+                          const SizedBox(height: 20),
 
                           _buildCapabilityCard(
-                            icon: Icons.verified_user_rounded,
+                            icon: Icons.verified_user_outlined,
                             title: lang == 'bn'
-                                ? 'বিএমডিসি নিবন্ধিত বিশেষজ্ঞ'
-                                : 'BMDC-Registered Specialists',
+                                ? 'যাচাইকৃত বিশেষজ্ঞ ডাক্তার'
+                                : 'Verified specialists',
                             subtitle: lang == 'bn'
-                                ? 'স্বচ্ছ পরামর্শ ফি ও অভিজ্ঞতার বিবরণ'
-                                : 'Upfront ৳ consultation fees and verified credentials',
+                                ? 'স্বচ্ছ ফি ও অভিজ্ঞতার বিবরণ'
+                                : 'Clear fees and BMDC credentials upfront',
                             cardBg: cardBg,
                             borderColor: borderColor,
                             mutedColor: mutedColor,
                           ),
                           const SizedBox(height: 10),
                           _buildCapabilityCard(
-                            icon: Icons.schedule_rounded,
+                            icon: Icons.calendar_today_outlined,
                             title: lang == 'bn'
-                                ? '৭ দিনের স্লট ও সহজ পেমেন্ট'
-                                : '7-Day Slots & Local Checkout',
+                                ? 'সহজ স্লট ও বিকাশ পেমেন্ট'
+                                : 'Direct slots and local checkout',
                             subtitle: lang == 'bn'
                                 ? 'বিকাশ, নগদ বা কার্ডে তাৎক্ষণিক বুকিং'
-                                : '20-minute appointments with bKash, Nagad & Card',
+                                : 'Book 20-minute visits with bKash, Nagad, or card',
                             cardBg: cardBg,
                             borderColor: borderColor,
                             mutedColor: mutedColor,
                           ),
                           const SizedBox(height: 10),
                           _buildCapabilityCard(
-                            icon: Icons.medical_information_rounded,
+                            icon: Icons.medical_information_outlined,
                             title: lang == 'bn'
                                 ? 'CuraAI ট্রায়াজ ও ডিজিটাল প্রেসক্রিপশন'
-                                : 'CuraAI Triage & Digital e-Rx Vault',
+                                : 'CuraAI triage and e-Rx vault',
                             subtitle: lang == 'bn'
-                                ? 'প্রাথমিক উপসর্গ বিশ্লেষণ ও সুরক্ষিত স্বাস্থ্য রেকর্ড'
-                                : 'Symptom guidance paired with encrypted health records',
+                                ? 'প্রাথমিক উপসর্গ যাচাই ও সুরক্ষিত প্রেসক্রিপশন'
+                                : 'Symptom matching paired with stored prescriptions',
                             cardBg: cardBg,
                             borderColor: borderColor,
                             mutedColor: mutedColor,

@@ -5,6 +5,7 @@ import '../../../models/models.dart';
 import '../../../state/app_state.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/localization/app_translations.dart';
+import '../services/ai_service.dart';
 
 class MedicalRecordsTab extends StatefulWidget {
   final AppState state;
@@ -18,6 +19,36 @@ class MedicalRecordsTab extends StatefulWidget {
 class _MedicalRecordsTabState extends State<MedicalRecordsTab> {
   MedicalRecordItem? _selectedRecord;
   String _interpretationLang = 'en';
+  bool _isAnalyzing = false;
+  final Map<String, InterpretRecordResult> _aiInterpretations = {};
+
+  Future<void> _analyzeRecordWithAi(MedicalRecordItem record) async {
+    if (_isAnalyzing) return;
+    setState(() => _isAnalyzing = true);
+    try {
+      final result = await AiService().interpretRecord(
+        title: record.title,
+        recordType: record.type,
+        fileName: record.fileName,
+        textExcerpt: record.interpretation?.summary,
+      );
+      if (!mounted) return;
+      setState(() => _aiInterpretations[record.id] = result);
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            widget.state.language == 'bn'
+                ? 'এই মুহূর্তে রিপোর্ট বিশ্লেষণ করা যায়নি।'
+                : 'Could not analyze record right now.',
+          ),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _isAnalyzing = false);
+    }
+  }
 
   @override
   void initState() {
@@ -393,17 +424,30 @@ class _MedicalRecordsTabState extends State<MedicalRecordsTab> {
                     ),
                     const Divider(height: 24),
 
-                    // Interpretation Header with Bilingual Switcher
+                    // Interpretation Header with AI Action & Bilingual Switcher
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Row(
-                          children: const [
-                            Icon(Icons.auto_awesome, color: AppColors.primary, size: 18),
-                            SizedBox(width: 6),
-                            Text('Clinical Interpretation', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-                          ],
+                        Expanded(
+                          child: Text(
+                            lang == 'bn' ? 'রিপোর্ট বিশ্লেষণ' : 'Clinical Interpretation',
+                            style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+                          ),
                         ),
+                        TextButton(
+                          style: TextButton.styleFrom(
+                            minimumSize: const Size(0, 32),
+                            padding: const EdgeInsets.symmetric(horizontal: 10),
+                          ),
+                          onPressed: _isAnalyzing ? null : () => _analyzeRecordWithAi(activeRecord),
+                          child: Text(
+                            _isAnalyzing
+                                ? (lang == 'bn' ? 'বিশ্লেষণ চলছে' : 'Analyzing')
+                                : (lang == 'bn' ? 'AI দিয়ে দেখুন' : 'Analyze with AI'),
+                            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
                         // Language switcher
                         Row(
                           children: [
@@ -450,7 +494,37 @@ class _MedicalRecordsTabState extends State<MedicalRecordsTab> {
                     ),
                     const SizedBox(height: 10),
 
-                    if (activeRecord.interpretation != null) ...[
+                    if (_aiInterpretations[activeRecord.id] != null) ...[
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: AppColors.primary.withValues(alpha: 0.08),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Text(
+                          _interpretationLang == 'bn' &&
+                                  _aiInterpretations[activeRecord.id]!.summaryBn.isNotEmpty
+                              ? _aiInterpretations[activeRecord.id]!.summaryBn
+                              : _aiInterpretations[activeRecord.id]!.summary,
+                          style: const TextStyle(fontSize: 12.5, height: 1.5, fontWeight: FontWeight.w500),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      ...(_interpretationLang == 'bn' &&
+                                  _aiInterpretations[activeRecord.id]!.findingsBn.isNotEmpty
+                              ? _aiInterpretations[activeRecord.id]!.findingsBn
+                              : _aiInterpretations[activeRecord.id]!.findings)
+                          .map((f) => Padding(
+                                padding: const EdgeInsets.only(bottom: 6),
+                                child: Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    const Text('• ', style: TextStyle(color: AppColors.primary, fontWeight: FontWeight.w600)),
+                                    Expanded(child: Text(f, style: const TextStyle(fontSize: 12))),
+                                  ],
+                                ),
+                              )),
+                    ] else if (activeRecord.interpretation != null) ...[
                       // Summary text
                       Container(
                         padding: const EdgeInsets.all(12),

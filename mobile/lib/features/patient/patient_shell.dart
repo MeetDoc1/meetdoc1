@@ -31,12 +31,37 @@ class _PatientShellState extends State<PatientShell> {
   void initState() {
     super.initState();
     VoiceNavigationBus.instance.registerHandler(_handleVoiceCommand);
+    _syncFloatingMic();
   }
 
   @override
   void dispose() {
     VoiceNavigationBus.instance.unregisterHandler(_handleVoiceCommand);
+    VoiceNavigationBus.instance.setFloatingMicLayout(suppressed: false, bottomOffset: 78);
     super.dispose();
+  }
+
+  void _syncFloatingMic() {
+    VoiceNavigationBus.instance.setFloatingMicLayout(
+      suppressed: _currentIndex == 3,
+      bottomOffset: _currentIndex == 4 ? 142 : 78,
+    );
+  }
+
+  void _setTab(int index, {String? specialty, String? query, String? aiPrompt}) {
+    setState(() {
+      _currentIndex = index;
+      if (specialty != null && specialty.isNotEmpty) {
+        _preselectedSpecialty = specialty;
+      }
+      if (query != null) {
+        _preselectedQuery = query;
+      }
+      if (aiPrompt != null) {
+        _pendingAiPrompt = aiPrompt;
+      }
+    });
+    _syncFloatingMic();
   }
 
   void _handleVoiceCommand(VoiceCommandResult result) {
@@ -44,41 +69,34 @@ class _PatientShellState extends State<PatientShell> {
     final state = AppStateProvider.of(context);
 
     if (result.action == 'find_doctors') {
-      setState(() {
-        _currentIndex = 1;
-        _preselectedSpecialty = result.params.specialty;
-        _preselectedQuery = result.params.query;
-      });
+      _setTab(1, specialty: result.params.specialty, query: result.params.query);
       return;
     }
 
     if (result.action == 'ask_ai') {
-      setState(() {
-        _currentIndex = 3;
-        _pendingAiPrompt = result.params.prompt;
-      });
+      _setTab(3, aiPrompt: result.params.prompt);
       return;
     }
 
     if (result.action == 'navigate') {
       switch (result.target) {
         case 'dashboard':
-          setState(() => _currentIndex = 0);
+          _setTab(0);
           break;
         case 'find_doctors':
-          setState(() => _currentIndex = 1);
+          _setTab(1);
           break;
         case 'appointments':
-          setState(() => _currentIndex = 2);
+          _setTab(2);
           break;
         case 'ai_assistant':
-          setState(() => _currentIndex = 3);
+          _setTab(3);
           break;
         case 'medical_records':
-          setState(() => _currentIndex = 4);
+          _setTab(4);
           break;
         case 'profile':
-          setState(() => _currentIndex = 5);
+          _setTab(5);
           break;
         case 'notifications':
           Navigator.push(
@@ -93,12 +111,7 @@ class _PatientShellState extends State<PatientShell> {
   }
 
   void _handleTabChange(int index, [String? specialty]) {
-    setState(() {
-      _currentIndex = index;
-      if (specialty != null && specialty.isNotEmpty) {
-        _preselectedSpecialty = specialty;
-      }
-    });
+    _setTab(index, specialty: specialty);
   }
 
   @override
@@ -230,7 +243,7 @@ class _PatientShellState extends State<PatientShell> {
       ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _currentIndex,
-        onDestinationSelected: (idx) => setState(() => _currentIndex = idx),
+        onDestinationSelected: (idx) => _setTab(idx),
         destinations: [
           NavigationDestination(
             icon: const Icon(Icons.home_outlined),

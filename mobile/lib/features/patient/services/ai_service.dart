@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import '../../../core/supabase/supabase_config.dart';
 import '../../../core/voice/voice_command_models.dart';
 
 class CuraAiResponse {
@@ -76,29 +77,71 @@ class CuraAiResponse {
   }
 }
 
+class DraftSoapResult {
+  final String soapNotes;
+  final String suggestedDiagnosis;
+  final String patientAdvice;
+  final String patientAdviceBn;
+
+  const DraftSoapResult({
+    required this.soapNotes,
+    required this.suggestedDiagnosis,
+    required this.patientAdvice,
+    required this.patientAdviceBn,
+  });
+
+  factory DraftSoapResult.fromJson(Map<String, dynamic> json) {
+    return DraftSoapResult(
+      soapNotes: json['soap_notes']?.toString() ?? '',
+      suggestedDiagnosis: json['suggested_diagnosis']?.toString() ?? '',
+      patientAdvice: json['patient_advice']?.toString() ?? '',
+      patientAdviceBn: json['patient_advice_bn']?.toString() ?? '',
+    );
+  }
+}
+
+class InterpretRecordResult {
+  final String summary;
+  final String summaryBn;
+  final List<String> findings;
+  final List<String> findingsBn;
+
+  const InterpretRecordResult({
+    required this.summary,
+    required this.summaryBn,
+    required this.findings,
+    required this.findingsBn,
+  });
+
+  factory InterpretRecordResult.fromJson(Map<String, dynamic> json) {
+    return InterpretRecordResult(
+      summary: json['summary']?.toString() ?? '',
+      summaryBn: json['summary_bn']?.toString() ?? '',
+      findings: CuraAiResponse._parseStringList(json['findings']),
+      findingsBn: CuraAiResponse._parseStringList(json['findings_bn']),
+    );
+  }
+}
+
 class AiService {
-  /// Default base URL:
-  /// - Android Emulator: 10.0.2.2 connects to host loopback 127.0.0.1
-  /// - iOS Simulator / Desktop / Web: localhost
+  /// Default base URL synced with [SupabaseConfig.apiBaseUrl] (https://meetdoc.websy.bd/api).
   static String? customBaseUrl;
 
   static String get defaultBaseUrl {
     if (customBaseUrl != null && customBaseUrl!.isNotEmpty) {
-      return customBaseUrl!;
+      return customBaseUrl!.replaceAll(RegExp(r'/+$'), '');
     }
-    try {
-      if (Platform.isAndroid) {
-        return 'http://10.0.2.2:8000';
-      }
-    } catch (_) {
-      // Platform not supported (e.g. web fallback)
+    final configured = SupabaseConfig.apiBaseUrl.trim().replaceAll(RegExp(r'/+$'), '');
+    if (configured.isNotEmpty) {
+      return configured;
     }
-    return 'http://localhost:8000';
+    return 'https://meetdoc.websy.bd/api';
   }
 
   final String baseUrl;
 
-  AiService({String? baseUrl}) : baseUrl = baseUrl ?? defaultBaseUrl;
+  AiService({String? baseUrl})
+      : baseUrl = (baseUrl ?? defaultBaseUrl).replaceAll(RegExp(r'/+$'), '');
 
   /// Sends a patient query or follow-up response to Cura AI RAG backend
   Future<CuraAiResponse> askQuestion({
@@ -114,6 +157,7 @@ class AiService {
       final uri = Uri.parse('$baseUrl/ask');
       final request = await client.postUrl(uri).timeout(timeout);
       request.headers.contentType = ContentType.json;
+      request.headers.set('X-Client-Platform', 'mobile');
 
       final body = jsonEncode({
         'session_id': sessionId,
@@ -333,6 +377,101 @@ class AiService {
       if (response.statusCode < 200 || response.statusCode >= 300) {
         throw HttpException('Simulate threat failed (${response.statusCode})', uri: uri);
       }
+    } finally {
+      client.close();
+    }
+  }
+
+  /// Doctor AI Copilot: draft structured SOAP clinical notes from consultation context
+  Future<DraftSoapResult> draftSoapNotes({
+    required String patientName,
+    String chiefComplaint = '',
+    String currentNotes = '',
+    List<String> sharedRecords = const [],
+    String language = 'en',
+    Duration timeout = const Duration(seconds: 30),
+  }) async {
+    final client = HttpClient();
+    client.connectionTimeout = timeout;
+    try {
+      final uri = Uri.parse('$baseUrl/draft-soap');
+      final request = await client.postUrl(uri).timeout(timeout);
+      request.headers.contentType = ContentType.json;
+      request.headers.set('X-Client-Platform', 'mobile');
+      request.write(jsonEncode({
+        'patient_name': patientName,
+        'chief_complaint': chiefComplaint,
+        'chat_transcript': const [],
+        'current_notes': currentNotes,
+        'shared_records': sharedRecords,
+        'language': language,
+      }));
+      final response = await request.close().timeout(timeout);
+      final body = await response.transform(utf8.decoder).join();
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        return DraftSoapResult.fromJson(jsonDecode(body) as Map<String, dynamic>);
+      }
+      throw HttpException('SOAP draft failed (${response.statusCode}): $body', uri: uri);
+    } finally {
+      client.close();
+    }
+  }
+
+  /// Patient Record AI Analyzer: summarize a lab report or medical document
+  Future<InterpretRecordResult> interpretRecord({
+    required String title,
+    String recordType = 'Lab Report',
+    String? fileName,
+    String? textExcerpt,
+    Duration timeout = const Duration(seconds: 30),
+  }) async {
+    final client = HttpClient();
+    client.connectionTimeout = timeout;
+    try {
+      final uri = Uri.parse('$baseUrl/interpret-record');
+      final request = await client.postUrl(uri).timeout(timeout);
+      request.headers.contentType = ContentType.json;
+      request.headers.set('X-Client-Platform', 'mobile');
+      request.write(jsonEncode({
+        'title': title,
+        'record_type': recordType,
+        'file_name': fileName,
+        'text_excerpt': textExcerpt ?? '$recordType: $title',
+      }));
+      final response = await request.close().timeout(timeout);
+      final body = await response.transform(utf8.decoder).join();
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        return InterpretRecordResult.fromJson(jsonDecode(body) as Map<String, dynamic>);
+      }
+      throw HttpException('Interpret record failed (${response.statusCode}): $body', uri: uri);
+    } finally {
+      client.close();
+    }
+  }
+
+  /// Best-effort client heartbeat so mobile sessions register in Admin Live IP Monitor
+  Future<void> sendSecurityHeartbeat({
+    required String role,
+    String? userLabel,
+    String route = '/mobile',
+  }) async {
+    final client = HttpClient();
+    client.connectionTimeout = const Duration(seconds: 5);
+    try {
+      final uri = Uri.parse('$baseUrl/security/heartbeat');
+      final request = await client.postUrl(uri).timeout(const Duration(seconds: 5));
+      request.headers.contentType = ContentType.json;
+      request.headers.set('X-Client-Platform', 'mobile');
+      request.write(jsonEncode({
+        'platform': 'mobile',
+        'role': role == 'doctor' || role == 'admin' || role == 'patient' ? role : 'public',
+        'user_label': userLabel,
+        'route': route,
+      }));
+      final response = await request.close().timeout(const Duration(seconds: 5));
+      await response.drain<void>();
+    } catch (_) {
+      // Heartbeat telemetry must never interrupt app navigation
     } finally {
       client.close();
     }

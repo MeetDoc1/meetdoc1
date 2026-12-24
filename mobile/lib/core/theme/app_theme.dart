@@ -68,9 +68,31 @@ class AppTheme {
       centerTitle: false,
       titleTextStyle: TextStyle(
         fontSize: 18,
-        fontWeight: FontWeight.w700,
+        fontWeight: FontWeight.w600,
         color: AppColors.lightTextTitle,
       ),
+    ),
+    navigationBarTheme: NavigationBarThemeData(
+      height: 66,
+      backgroundColor: AppColors.lightCard,
+      surfaceTintColor: Colors.transparent,
+      indicatorColor: AppColors.primary.withValues(alpha: 0.12),
+      labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
+      iconTheme: WidgetStateProperty.resolveWith((states) {
+        final selected = states.contains(WidgetState.selected);
+        return IconThemeData(
+          size: 22,
+          color: selected ? AppColors.primary : AppColors.lightTextMuted,
+        );
+      }),
+      labelTextStyle: WidgetStateProperty.resolveWith((states) {
+        final selected = states.contains(WidgetState.selected);
+        return TextStyle(
+          fontSize: 11,
+          fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+          color: selected ? AppColors.primary : AppColors.lightTextMuted,
+        );
+      }),
     ),
     dividerTheme: const DividerThemeData(
       color: AppColors.lightBorder,
@@ -145,9 +167,31 @@ class AppTheme {
       centerTitle: false,
       titleTextStyle: TextStyle(
         fontSize: 18,
-        fontWeight: FontWeight.w700,
+        fontWeight: FontWeight.w600,
         color: AppColors.darkTextTitle,
       ),
+    ),
+    navigationBarTheme: NavigationBarThemeData(
+      height: 66,
+      backgroundColor: AppColors.darkCard,
+      surfaceTintColor: Colors.transparent,
+      indicatorColor: AppColors.primaryLight.withValues(alpha: 0.16),
+      labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
+      iconTheme: WidgetStateProperty.resolveWith((states) {
+        final selected = states.contains(WidgetState.selected);
+        return IconThemeData(
+          size: 22,
+          color: selected ? AppColors.primaryLight : AppColors.darkTextMuted,
+        );
+      }),
+      labelTextStyle: WidgetStateProperty.resolveWith((states) {
+        final selected = states.contains(WidgetState.selected);
+        return TextStyle(
+          fontSize: 11,
+          fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+          color: selected ? AppColors.primaryLight : AppColors.darkTextMuted,
+        );
+      }),
     ),
     dividerTheme: const DividerThemeData(
       color: AppColors.darkBorder,

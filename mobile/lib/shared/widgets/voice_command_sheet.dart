@@ -62,28 +62,41 @@ class GlobalVoiceMicOverlay extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
     return ListenableBuilder(
       listenable: VoiceNavigationBus.instance,
       builder: (context, _) {
+        if (keyboardOpen || VoiceNavigationBus.instance.floatingMicSuppressed) {
+          return const SizedBox.shrink();
+        }
         final inCall = VoiceNavigationBus.instance.isInLiveCall;
+        final bottomOffset = VoiceNavigationBus.instance.floatingMicBottomOffset;
+        final isDark = Theme.of(context).brightness == Brightness.dark;
         return Positioned(
           right: 16,
-          bottom: 84,
+          bottom: bottomOffset,
           child: SafeArea(
             child: Material(
-              elevation: 6,
-              shape: const CircleBorder(),
+              elevation: 2,
+              shadowColor: Colors.black.withValues(alpha: 0.16),
+              shape: CircleBorder(
+                side: BorderSide(
+                  color: inCall
+                      ? Colors.transparent
+                      : (isDark ? AppColors.darkBorder : AppColors.lightBorder),
+                ),
+              ),
               color: inCall ? Colors.grey.shade600 : AppColors.primary,
               child: InkWell(
                 key: const Key('global_voice_mic_fab'),
                 customBorder: const CircleBorder(),
                 onTap: _openSheet,
                 child: Padding(
-                  padding: const EdgeInsets.all(14),
+                  padding: const EdgeInsets.all(11),
                   child: Icon(
                     inCall ? Icons.mic_off_rounded : Icons.mic_rounded,
                     color: Colors.white,
-                    size: 24,
+                    size: 22,
                   ),
                 ),
               ),

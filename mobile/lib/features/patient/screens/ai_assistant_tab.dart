@@ -82,22 +82,27 @@ class _AiAssistantTabState extends State<AiAssistantTab> {
 
   final List<Map<String, dynamic>> _suggestedPrompts = [
     {
-      'label': 'Burning chest pain after meals and acid reflux',
+      'chip': 'Chest pain after meals',
+      'label': 'I have burning chest pain after meals and acid reflux',
       'symptoms': ['Chest Burning', 'Acid Reflux'],
     },
     {
+      'chip': 'Crushing chest pressure',
       'label': 'Sudden crushing chest pressure, shortness of breath, sweating',
       'symptoms': ['Chest Pressure', 'Sweating', 'Dyspnea'],
     },
     {
+      'chip': 'Throbbing headache',
       'label': 'Severe throbbing headache with light sensitivity and nausea',
       'symptoms': ['Throbbing Headache', 'Photophobia', 'Nausea'],
     },
     {
+      'chip': 'Itchy skin rash',
       'label': 'Persistent itchy dry skin rash on arm with red patches',
       'symptoms': ['Skin Erythema', 'Pruritus', 'Dry Patches'],
     },
     {
+      'chip': 'Child fever and cough',
       'label': 'Child with barking seal-like cough and high fever',
       'symptoms': ['Barking Cough', 'Pediatric Fever'],
     },
@@ -116,9 +121,9 @@ class _AiAssistantTabState extends State<AiAssistantTab> {
         id: 'msg-init',
         isAi: true,
         text: lang == 'bn'
-            ? 'আসসালামু আলাইকুম! আমি কিউরাএআই (CuraAI), আপনার প্রাথমিক স্বাস্থ্য সহায়তাকারী। আপনার শারীরিক কোনো লক্ষণ বা উপসর্গ থাকলে জানান। আমি আপনাকে উপযুক্ত বিশেষজ্ঞ চিকিৎসক বেছে নিতে সহায়তা করব।'
-            : 'Hello! I am CuraAI, your clinical triage assistant powered by our medical RAG knowledge base. Please describe your symptoms or discomfort, and I will recommend matching medical specialists.',
-        time: '10:00 AM',
+            ? 'আপনার শারীরিক লক্ষণ বা সমস্যা লিখুন। উপসর্গ অনুযায়ী উপযুক্ত বিশেষজ্ঞ চিকিৎসক খুঁজে দেব।'
+            : 'Describe how you feel or tap a symptom below to find the right specialist.',
+        time: 'Now',
       ),
     );
     _consumeInitialPromptIfNeeded();
@@ -390,8 +395,8 @@ class _AiAssistantTabState extends State<AiAssistantTab> {
             id: 'msg-${DateTime.now().millisecondsSinceEpoch}',
             isAi: true,
             text: lang == 'bn'
-                ? 'সার্ভারের সাথে সংযোগ স্থাপন করা সম্ভব হয়নি। ব্যাকএন্ড (${_aiService.baseUrl}) চালু রয়েছে কিনা যাচাই করুন।'
-                : 'Unable to connect to Cura AI backend at ${_aiService.baseUrl}. Please check that the Python server is running.',
+                ? 'এই মুহূর্তে কিউরাএআই-তে সংযোগ করা যাচ্ছে না। অনুগ্রহ করে ইন্টারনেট সংযোগ পরীক্ষা করে আবার চেষ্টা করুন।'
+                : 'Unable to reach CuraAI right now. Check your connection and try again.',
             time: 'Just now',
             isEmergency: false,
           ),
@@ -442,36 +447,45 @@ class _AiAssistantTabState extends State<AiAssistantTab> {
   @override
   Widget build(BuildContext context) {
     final lang = widget.state.language;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final border = isDark ? AppColors.darkBorder : AppColors.lightBorder;
+    final muted = isDark ? AppColors.darkTextMuted : AppColors.lightTextMuted;
+    final surface = Theme.of(context).cardTheme.color ??
+        (isDark ? AppColors.darkCard : AppColors.lightCard);
+    final altSurface = isDark ? AppColors.darkCardAlt : AppColors.lightCardAlt;
 
     return Column(
       children: [
-        // Medical Disclaimer Banner & Reset Action
+        // Quiet notice & session controls bar
         Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-          color: const Color(0xFFFEF3C7),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          decoration: BoxDecoration(
+            color: altSurface,
+            border: Border(bottom: BorderSide(color: border)),
+          ),
           child: Row(
             children: [
-              const Icon(Icons.shield_outlined, size: 16, color: Color(0xFFB45309)),
+              Icon(Icons.info_outline_rounded, size: 16, color: muted),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
                   lang == 'bn'
-                      ? 'চিকিৎসা পরামর্শ বিজ্ঞপ্তি: কিউরাএআই প্রাথমিক ট্রায়াজ সহায়ক। জরুরি ক্ষেত্রে সরাসরি হাসপাতালে যোগাযোগ করুন।'
-                      : 'Medical Disclaimer: CuraAI provides preliminary educational triage, not a definitive medical diagnosis.',
-                  style: const TextStyle(fontSize: 10, color: Color(0xFF92400E), fontWeight: FontWeight.w600),
+                      ? 'প্রাথমিক নির্দেশনা মাত্র · জরুরি হলে ৯৯৯-এ কল করুন'
+                      : 'Triage guidance only · Emergencies: call 999',
+                  style: TextStyle(fontSize: 11.5, color: muted, fontWeight: FontWeight.w500),
                 ),
               ),
               IconButton(
                 padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(),
+                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
                 icon: Icon(
                   _autoSpeak ? Icons.volume_up_rounded : Icons.volume_off_rounded,
                   size: 18,
-                  color: const Color(0xFFB45309),
+                  color: _autoSpeak ? AppColors.primary : muted,
                 ),
                 tooltip: _autoSpeak
-                    ? (lang == 'bn' ? 'ভয়েস পড়া বন্ধ করুন' : 'Auto-Speak ON')
-                    : (lang == 'bn' ? 'ভয়েস পড়া চালু করুন' : 'Auto-Speak OFF'),
+                    ? (lang == 'bn' ? 'ভয়েস বন্ধ' : 'Mute voice')
+                    : (lang == 'bn' ? 'ভয়েস চালু' : 'Read replies aloud'),
                 onPressed: () {
                   setState(() => _autoSpeak = !_autoSpeak);
                   if (!_autoSpeak) {
@@ -479,12 +493,12 @@ class _AiAssistantTabState extends State<AiAssistantTab> {
                   }
                 },
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 4),
               IconButton(
                 padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(),
-                icon: const Icon(Icons.refresh_rounded, size: 18, color: Color(0xFFB45309)),
-                tooltip: lang == 'bn' ? 'নতুন সেশন' : 'Reset Session',
+                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                icon: Icon(Icons.refresh_rounded, size: 18, color: muted),
+                tooltip: lang == 'bn' ? 'নতুন চ্যাট' : 'New session',
                 onPressed: _resetSession,
               ),
             ],
@@ -494,16 +508,20 @@ class _AiAssistantTabState extends State<AiAssistantTab> {
         // Emergency Alert Banner
         if (_emergencyWarning != null)
           Container(
-            padding: const EdgeInsets.all(12),
-            color: const Color(0xFFFEE2E2),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+            color: isDark ? const Color(0xFF3F1518) : const Color(0xFFFEE2E2),
             child: Row(
               children: [
-                const Icon(Icons.warning_amber_rounded, color: Colors.red, size: 24),
+                const Icon(Icons.warning_amber_rounded, color: AppColors.danger, size: 22),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
                     _emergencyWarning!,
-                    style: const TextStyle(color: Colors.red, fontSize: 11, fontWeight: FontWeight.bold),
+                    style: TextStyle(
+                      color: isDark ? const Color(0xFFFCA5A5) : const Color(0xFF991B1B),
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
               ],
@@ -514,9 +532,9 @@ class _AiAssistantTabState extends State<AiAssistantTab> {
         if (_extractedSymptoms.isNotEmpty)
           Container(
             width: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-            decoration: const BoxDecoration(
-              border: Border(bottom: BorderSide(color: AppColors.lightBorder)),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            decoration: BoxDecoration(
+              border: Border(bottom: BorderSide(color: border)),
             ),
             child: Wrap(
               spacing: 6,
@@ -526,7 +544,7 @@ class _AiAssistantTabState extends State<AiAssistantTab> {
                     (sym) => Chip(
                       materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       visualDensity: VisualDensity.compact,
-                      label: Text('✓ $sym', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600)),
+                      label: Text('✓ $sym', style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600)),
                     ),
                   )
                   .toList(),
@@ -536,36 +554,43 @@ class _AiAssistantTabState extends State<AiAssistantTab> {
         // Recommendation / Triage Summary Card (hidden while LOW follow-up is unresolved)
         if (_recommendedSpecialty != null || _recommendedSpecialist != null)
           Container(
-            margin: const EdgeInsets.all(12),
-            padding: const EdgeInsets.all(12),
+            margin: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
             decoration: BoxDecoration(
-              color: AppColors.primary.withValues(alpha: 0.1),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: AppColors.primary.withValues(alpha: 0.3)),
+              color: surface,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: AppColors.primary.withValues(alpha: 0.35)),
             ),
             child: Row(
               children: [
-                const Icon(Icons.recommend_rounded, color: AppColors.primary, size: 22),
-                const SizedBox(width: 10),
+                Icon(Icons.medical_services_outlined, color: AppColors.primary, size: 20),
+                const SizedBox(width: 12),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        lang == 'bn' ? 'সুপারিশকৃত বিভাগ:' : 'Recommended Specialty:',
-                        style: const TextStyle(fontSize: 11, color: AppColors.lightTextMuted),
+                        lang == 'bn' ? 'প্রস্তাবিত বিশেষজ্ঞ' : 'Recommended Specialty:',
+                        style: TextStyle(fontSize: 11, color: muted),
                       ),
                       Text(
                         _recommendedSpecialist ?? _recommendedSpecialty!,
-                        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: AppColors.primary),
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w600,
+                          color: isDark ? AppColors.primaryLight : AppColors.primary,
+                        ),
                       ),
                     ],
                   ),
                 ),
-                FilledButton.tonal(
-                  style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6)),
+                FilledButton(
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(0, 36),
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  ),
                   onPressed: () => widget.onTabChange(1, _recommendedSpecialist ?? _recommendedSpecialty),
-                  child: Text(lang == 'bn' ? 'ডাক্তার খুঁজুন' : 'Find Doctors', style: const TextStyle(fontSize: 11)),
+                  child: Text(lang == 'bn' ? 'ডাক্তার দেখুন' : 'Find doctors', style: const TextStyle(fontSize: 12)),
                 ),
               ],
             ),
@@ -586,46 +611,47 @@ class _AiAssistantTabState extends State<AiAssistantTab> {
 
         if (_isTyping)
           Padding(
-            padding: const EdgeInsets.only(left: 20, bottom: 8),
+            padding: const EdgeInsets.only(left: 16, bottom: 8),
             child: Row(
-              children: const [
-                SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)),
-                SizedBox(width: 8),
-                Text('CuraAI is searching clinical evidence...', style: TextStyle(fontSize: 11, color: AppColors.lightTextMuted)),
+              children: [
+                const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)),
+                const SizedBox(width: 8),
+                Text(
+                  lang == 'bn' ? 'উপসর্গ বিশ্লেষণ করা হচ্ছে...' : 'Checking clinical notes...',
+                  style: TextStyle(fontSize: 11.5, color: muted),
+                ),
               ],
             ),
           ),
 
         // Quick Suggestion Chips
         SizedBox(
-          height: 38,
+          height: 36,
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 12),
+            padding: const EdgeInsets.symmetric(horizontal: 16),
             itemCount: _suggestedPrompts.length,
-            separatorBuilder: (_, _) => const SizedBox(width: 6),
+            separatorBuilder: (_, _) => const SizedBox(width: 8),
             itemBuilder: (context, idx) {
               final p = _suggestedPrompts[idx];
-              final label = p['label'] as String;
+              final chipText = (p['chip'] as String?) ?? (p['label'] as String);
               return ActionChip(
-                avatar: const Icon(Icons.auto_awesome, size: 14, color: AppColors.primary),
-                label: Text(
-                  label.length > 30 ? '${label.substring(0, 30)}...' : label,
-                  style: const TextStyle(fontSize: 11),
-                ),
+                label: Text(chipText, style: const TextStyle(fontSize: 12)),
+                visualDensity: VisualDensity.compact,
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 onPressed: _isTyping ? null : () => _handleSelectPrompt(p),
               );
             },
           ),
         ),
-        const SizedBox(height: 6),
+        const SizedBox(height: 8),
 
         // Input Box
         Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
           decoration: BoxDecoration(
-            color: Theme.of(context).cardTheme.color,
-            border: const Border(top: BorderSide(color: AppColors.lightBorder)),
+            color: surface,
+            border: Border(top: BorderSide(color: border)),
           ),
           child: Row(
             children: [
@@ -635,10 +661,14 @@ class _AiAssistantTabState extends State<AiAssistantTab> {
                   enabled: !_isTyping,
                   decoration: InputDecoration(
                     hintText: lang == 'bn'
-                        ? 'আপনার উপসর্গ লিখুন বা মাইকে বলুন...'
-                        : 'Describe your symptoms or tap mic...',
+                        ? 'আপনার উপসর্গ লিখুন'
+                        : 'Describe your symptoms',
                     contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(24)),
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide(color: border),
+                    ),
                   ),
                   onSubmitted: (_) => _handleSend(),
                 ),
@@ -652,12 +682,12 @@ class _AiAssistantTabState extends State<AiAssistantTab> {
                     key: const Key('cura_ai_dictation_mic'),
                     tooltip: listening
                         ? (lang == 'bn' ? 'রেকর্ডিং বন্ধ করুন' : 'Stop dictation')
-                        : (lang == 'bn' ? 'ভয়েসে উপসর্গ বলুন' : 'Dictate symptoms'),
+                        : (lang == 'bn' ? 'ভয়েসে বলুন' : 'Dictate symptoms'),
                     icon: Icon(
                       listening ? Icons.mic_off_rounded : Icons.mic_rounded,
                       color: listening
-                          ? Colors.red.shade600
-                          : (_isTyping ? Colors.grey : AppColors.primary),
+                          ? AppColors.danger
+                          : (_isTyping ? muted : AppColors.primary),
                     ),
                     onPressed: _isTyping
                         ? null
@@ -684,7 +714,7 @@ class _AiAssistantTabState extends State<AiAssistantTab> {
               IconButton(
                 icon: Icon(
                   Icons.send_rounded,
-                  color: _isTyping ? Colors.grey : AppColors.primary,
+                  color: _isTyping ? muted : AppColors.primary,
                 ),
                 onPressed: _isTyping ? null : _handleSend,
               ),
@@ -696,13 +726,18 @@ class _AiAssistantTabState extends State<AiAssistantTab> {
   }
 
   Widget _buildFormattedText(String text, {required bool isAi, required bool isEmergency}) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final defaultAiColor = isDark ? AppColors.darkTextTitle : AppColors.lightTextTitle;
+    final boldAiColor = isDark ? Colors.white : const Color(0xFF0F172A);
     final baseColor = isAi
-        ? (isEmergency ? const Color(0xFF991B1B) : AppColors.lightTextTitle)
+        ? (isEmergency
+            ? (isDark ? const Color(0xFFFCA5A5) : const Color(0xFF991B1B))
+            : defaultAiColor)
         : Colors.white;
 
     final baseStyle = TextStyle(
-      fontSize: 13,
-      height: 1.4,
+      fontSize: 13.5,
+      height: 1.45,
       color: baseColor,
     );
 
@@ -727,17 +762,18 @@ class _AiAssistantTabState extends State<AiAssistantTab> {
         spans.add(TextSpan(
           text: match.group(2),
           style: baseStyle.copyWith(
-            fontWeight: FontWeight.bold,
+            fontWeight: FontWeight.w600,
             color: isAi
-                ? (isEmergency ? const Color(0xFF7F1D1D) : const Color(0xFF0F172A))
+                ? (isEmergency
+                    ? (isDark ? const Color(0xFFFECACA) : const Color(0xFF7F1D1D))
+                    : boldAiColor)
                 : Colors.white,
           ),
         ));
       } else if (match.group(3) != null) {
-        // *italic*
         spans.add(TextSpan(
           text: match.group(3),
-          style: baseStyle.copyWith(fontStyle: FontStyle.italic),
+          style: baseStyle.copyWith(fontWeight: FontWeight.w500),
         ));
       }
       lastMatchEnd = match.end;
@@ -759,31 +795,29 @@ class _AiAssistantTabState extends State<AiAssistantTab> {
   Widget _buildMessageBubble(ChatMessageItem msg) {
     final lang = widget.state.language;
     final specialistTarget = msg.recommendedSpecialist ?? msg.recommendedSpecialty;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final border = isDark ? AppColors.darkBorder : AppColors.lightBorder;
+    final muted = isDark ? AppColors.darkTextMuted : AppColors.lightTextMuted;
+    final aiBg = msg.isEmergency
+        ? (isDark ? const Color(0xFF3F1518) : const Color(0xFFFEE2E2))
+        : (Theme.of(context).cardTheme.color ??
+            (isDark ? AppColors.darkCard : AppColors.lightCard));
 
     return Align(
       alignment: msg.isAi ? Alignment.centerLeft : Alignment.centerRight,
       child: Container(
-        margin: const EdgeInsets.only(bottom: 10),
-        constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.82),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        margin: const EdgeInsets.only(bottom: 12),
+        constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.84),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
         decoration: BoxDecoration(
-          color: msg.isAi
-              ? (msg.isEmergency ? const Color(0xFFFEE2E2) : Theme.of(context).cardTheme.color)
-              : AppColors.primary,
+          color: msg.isAi ? aiBg : AppColors.primary,
           borderRadius: BorderRadius.only(
-            topLeft: const Radius.circular(16),
-            topRight: const Radius.circular(16),
-            bottomLeft: Radius.circular(msg.isAi ? 4 : 16),
-            bottomRight: Radius.circular(msg.isAi ? 16 : 4),
+            topLeft: const Radius.circular(14),
+            topRight: const Radius.circular(14),
+            bottomLeft: Radius.circular(msg.isAi ? 4 : 14),
+            bottomRight: Radius.circular(msg.isAi ? 14 : 4),
           ),
-          border: msg.isAi ? Border.all(color: msg.isEmergency ? Colors.red : AppColors.lightBorder) : null,
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.03),
-              blurRadius: 4,
-              offset: const Offset(0, 2),
-            ),
-          ],
+          border: msg.isAi ? Border.all(color: msg.isEmergency ? AppColors.danger : border) : null,
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -792,45 +826,34 @@ class _AiAssistantTabState extends State<AiAssistantTab> {
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Icon(Icons.smart_toy_rounded, size: 14, color: AppColors.primary),
-                  const SizedBox(width: 4),
+                  Icon(
+                    Icons.medical_information_outlined,
+                    size: 14,
+                    color: msg.isEmergency ? AppColors.danger : AppColors.primary,
+                  ),
+                  const SizedBox(width: 6),
                   Text(
                     'CuraAI',
                     style: TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.bold,
-                      color: msg.isEmergency ? Colors.red : AppColors.primary,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: msg.isEmergency ? AppColors.danger : AppColors.primary,
                     ),
                   ),
                   if (msg.confidence != null) ...[
-                    const SizedBox(width: 6),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-                      decoration: BoxDecoration(
-                        color: msg.confidence == 'HIGH'
-                            ? const Color(0xFFDCFCE7)
-                            : msg.confidence == 'MEDIUM'
-                                ? const Color(0xFFFEF3C7)
-                                : const Color(0xFFF1F5F9),
-                        borderRadius: BorderRadius.circular(4),
-                      ),
-                      child: Text(
-                        'Confidence: ${msg.confidence}',
-                        style: TextStyle(
-                          fontSize: 9,
-                          fontWeight: FontWeight.bold,
-                          color: msg.confidence == 'HIGH'
-                              ? const Color(0xFF166534)
-                              : msg.confidence == 'MEDIUM'
-                                  ? const Color(0xFF92400E)
-                                  : const Color(0xFF475569),
-                        ),
-                      ),
+                    const SizedBox(width: 8),
+                    Text(
+                      msg.confidence == 'HIGH'
+                          ? 'High match'
+                          : msg.confidence == 'MEDIUM'
+                              ? 'Moderate match'
+                              : 'Needs details',
+                      style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w500, color: muted),
                     ),
                   ],
                 ],
               ),
-            const SizedBox(height: 6),
+            if (msg.isAi) const SizedBox(height: 6),
             _buildFormattedText(
               msg.text,
               isAi: msg.isAi,
@@ -840,7 +863,7 @@ class _AiAssistantTabState extends State<AiAssistantTab> {
               const SizedBox(height: 6),
               Text(
                 msg.specialistReason!,
-                style: const TextStyle(fontSize: 11, color: AppColors.lightTextMuted),
+                style: TextStyle(fontSize: 11.5, color: muted),
               ),
             ],
             if (msg.isAi && specialistTarget != null && !msg.isEmergency) ...[
@@ -849,17 +872,16 @@ class _AiAssistantTabState extends State<AiAssistantTab> {
                 width: double.infinity,
                 child: FilledButton.icon(
                   style: FilledButton.styleFrom(
-                    backgroundColor: AppColors.primary,
-                    foregroundColor: Colors.white,
+                    minimumSize: const Size(0, 40),
                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                   ),
                   icon: const Icon(Icons.search_rounded, size: 16),
                   label: Text(
                     lang == 'bn'
                         ? '$specialistTarget খুঁজুন'
-                        : 'Find $specialistTarget on MeetDoc',
-                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                        : 'Find $specialistTarget',
+                    style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
                   ),
                   onPressed: () => widget.onTabChange(1, specialistTarget),
                 ),
@@ -868,27 +890,23 @@ class _AiAssistantTabState extends State<AiAssistantTab> {
             if (msg.citation != null && msg.citation!.isNotEmpty) ...[
               const SizedBox(height: 8),
               Container(
-                padding: const EdgeInsets.all(6),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
                 decoration: BoxDecoration(
-                  color: Colors.black.withValues(alpha: 0.04),
-                  borderRadius: BorderRadius.circular(4),
+                  color: (isDark ? Colors.white : Colors.black).withValues(alpha: 0.04),
+                  borderRadius: BorderRadius.circular(6),
                   border: const Border(
-                    left: BorderSide(color: AppColors.accent, width: 3),
+                    left: BorderSide(color: AppColors.accent, width: 2.5),
                   ),
                 ),
                 child: Text(
                   msg.knowledgeSource != null && msg.knowledgeSource!.isNotEmpty
-                      ? 'Source (${msg.knowledgeSource}): ${msg.citation}'
+                      ? '${msg.knowledgeSource}: ${msg.citation}'
                       : 'Source: ${msg.citation}',
-                  style: const TextStyle(
-                    fontSize: 10,
-                    fontStyle: FontStyle.italic,
-                    color: AppColors.lightTextMuted,
-                  ),
+                  style: TextStyle(fontSize: 10.5, color: muted),
                 ),
               ),
             ],
-            const SizedBox(height: 4),
+            const SizedBox(height: 6),
             Row(
               mainAxisAlignment:
                   msg.isAi ? MainAxisAlignment.spaceBetween : MainAxisAlignment.end,
@@ -904,12 +922,12 @@ class _AiAssistantTabState extends State<AiAssistantTab> {
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          const Icon(Icons.volume_up_rounded, size: 13, color: AppColors.primary),
-                          const SizedBox(width: 3),
+                          const Icon(Icons.volume_up_rounded, size: 14, color: AppColors.primary),
+                          const SizedBox(width: 4),
                           Text(
                             lang == 'bn' ? 'শুনুন' : 'Listen',
                             style: const TextStyle(
-                              fontSize: 10,
+                              fontSize: 11,
                               fontWeight: FontWeight.w600,
                               color: AppColors.primary,
                             ),
@@ -921,8 +939,8 @@ class _AiAssistantTabState extends State<AiAssistantTab> {
                 Text(
                   msg.time,
                   style: TextStyle(
-                    fontSize: 9,
-                    color: msg.isAi ? AppColors.lightTextMuted : Colors.white70,
+                    fontSize: 10,
+                    color: msg.isAi ? muted : Colors.white70,
                   ),
                 ),
               ],

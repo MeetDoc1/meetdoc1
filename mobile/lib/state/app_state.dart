@@ -17,6 +17,7 @@ import '../services/medicine_notification_service.dart';
 import '../core/constants/specialties.dart';
 import '../core/payments/bkash_payment_service.dart';
 import '../core/supabase/supabase_config.dart';
+import '../features/patient/services/ai_service.dart';
 
 class ActionResult {
   final bool success;
@@ -113,6 +114,7 @@ class AppState extends ChangeNotifier {
           if (_eligibilityTickCount % 4 == 0 && isAuthenticated) {
             unawaited(processUpcoming1hMeetingReminders());
             unawaited(_reconcileScheduleDelaysInBackground());
+            unawaited(_sendMobileSecurityHeartbeat());
           } else if (_eligibilityTickCount % 2 == 0 && isAuthenticated) {
             unawaited(processDueMedicineReminders());
           }
@@ -192,6 +194,7 @@ class AppState extends ChangeNotifier {
         _subscribeRealtime();
         unawaited(processUpcoming1hMeetingReminders());
         unawaited(processDueMedicineReminders());
+        unawaited(_sendMobileSecurityHeartbeat());
       } else {
         _bootstrappedUserId = null;
       }
@@ -1415,6 +1418,19 @@ class AppState extends ChangeNotifier {
     } catch (_) {
       // Safe no-op on transient network blip
     }
+  }
+
+  Future<void> _sendMobileSecurityHeartbeat() async {
+    if (!SupabaseConfig.isConfigured ||
+        !SupabaseConfig.isInitialized ||
+        !isAuthenticated) {
+      return;
+    }
+    await AiService().sendSecurityHeartbeat(
+      role: _currentRole,
+      userLabel: _authFullName ?? _authEmail,
+      route: '/mobile/$_currentRole',
+    );
   }
 
   List<String> getAvailableSlots(

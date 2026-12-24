@@ -9,6 +9,7 @@ import '../../../core/localization/app_translations.dart';
 import '../../../shared/widgets/patient_records_sheet.dart';
 import '../../../utils/display_id.dart';
 import '../../../shared/widgets/consultation_room_view.dart';
+import '../../patient/services/ai_service.dart';
 
 class DoctorConsultationScreen extends StatefulWidget {
   final Appointment appointment;
@@ -38,6 +39,45 @@ class _DoctorConsultationScreenState extends State<DoctorConsultationScreen> wit
   final _medFreqController = TextEditingController();
   final _medDurationController = TextEditingController();
   final _medInstrController = TextEditingController();
+  bool _isDraftingSoap = false;
+
+  Future<void> _draftSoapWithAi(List<MedicalRecordItem> records) async {
+    if (_isDraftingSoap) return;
+    setState(() => _isDraftingSoap = true);
+    try {
+      final result = await AiService().draftSoapNotes(
+        patientName: widget.appointment.patientName,
+        chiefComplaint: widget.appointment.reasonForVisit,
+        currentNotes: _soapNotesController.text.trim(),
+        sharedRecords: records.map((r) => '${r.title} (${r.type})').toList(),
+        language: widget.state.language,
+      );
+      if (!mounted) return;
+      setState(() {
+        if (result.soapNotes.isNotEmpty) {
+          _soapNotesController.text = result.soapNotes;
+        }
+        if (result.suggestedDiagnosis.isNotEmpty) {
+          _diagnosisController.text = result.suggestedDiagnosis;
+        }
+        final advice = widget.state.language == 'bn' && result.patientAdviceBn.isNotEmpty
+            ? result.patientAdviceBn
+            : result.patientAdvice;
+        if (advice.isNotEmpty) {
+          _adviceController.text = advice;
+        }
+      });
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Unable to draft SOAP notes right now. You can continue editing manually.'),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _isDraftingSoap = false);
+    }
+  }
 
   @override
   void initState() {
@@ -244,26 +284,57 @@ class _DoctorConsultationScreenState extends State<DoctorConsultationScreen> wit
   }
 
   Widget _buildSoapNotesTab(List<MedicalRecordItem> patientRecords) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final muted = isDark ? AppColors.darkTextMuted : AppColors.lightTextMuted;
+    final border = isDark ? AppColors.darkBorder : AppColors.lightBorder;
     return SingleChildScrollView(
       padding: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('SOAP Clinical Documentation', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Expanded(
+                child: Text(
+                  'SOAP Clinical Notes',
+                  style: TextStyle(fontWeight: FontWeight.w600, fontSize: 16),
+                ),
+              ),
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(0, 36),
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                ),
+                onPressed: _isDraftingSoap ? null : () => _draftSoapWithAi(patientRecords),
+                icon: _isDraftingSoap
+                    ? const SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.edit_note_rounded, size: 16),
+                label: Text(
+                  _isDraftingSoap ? 'Drafting' : 'Draft with AI',
+                  style: const TextStyle(fontSize: 12.5),
+                ),
+              ),
+            ],
+          ),
           const SizedBox(height: 6),
-          const Text(
-            'Subjective (Symptoms), Objective (Vitals/Lab), Assessment (Diagnosis), Plan (Rx & Lifestyle).',
-            style: TextStyle(fontSize: 12, color: AppColors.lightTextMuted),
+          Text(
+            'Subjective, Objective, Assessment, and Plan',
+            style: TextStyle(fontSize: 12.5, color: muted),
           ),
           const SizedBox(height: 12),
           TextField(
             controller: _soapNotesController,
             maxLines: 8,
             decoration: const InputDecoration(
-              hintText: 'Enter clinical observations, vital signs, physical exam findings, and management notes...',
+              hintText: 'Observations, vitals, findings, and plan',
             ),
           ),
-          const SizedBox(height: 20),
+          const SizedBox(height: 16),
 
           // Patient Allergies & Chronic Conditions Banner
           Builder(
@@ -282,8 +353,8 @@ class _DoctorConsultationScreenState extends State<DoctorConsultationScreen> wit
                 margin: const EdgeInsets.only(bottom: 14),
                 decoration: BoxDecoration(
                   color: Theme.of(context).cardTheme.color,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: AppColors.lightBorder),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: border),
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -291,18 +362,18 @@ class _DoctorConsultationScreenState extends State<DoctorConsultationScreen> wit
                     Text(
                       'Allergies: ${patProfile.allergies.isNotEmpty ? patProfile.allergies.join(', ') : 'None'}',
                       style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: patProfile.allergies.isNotEmpty ? Colors.red : AppColors.lightTextMuted,
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w500,
+                        color: patProfile.allergies.isNotEmpty ? AppColors.danger : muted,
                       ),
                     ),
-                    const SizedBox(height: 3),
+                    const SizedBox(height: 4),
                     Text(
-                      'Chronic Conditions: ${patProfile.chronicConditions.isNotEmpty ? patProfile.chronicConditions.join(', ') : 'None'}',
+                      'Chronic conditions: ${patProfile.chronicConditions.isNotEmpty ? patProfile.chronicConditions.join(', ') : 'None'}',
                       style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: patProfile.chronicConditions.isNotEmpty ? const Color(0xFF92400E) : AppColors.lightTextMuted,
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w500,
+                        color: patProfile.chronicConditions.isNotEmpty ? AppColors.warning : muted,
                       ),
                     ),
                   ],

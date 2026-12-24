@@ -42,24 +42,24 @@ class AdminDashboardTab extends StatelessWidget {
       }
     }
 
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final surface = Theme.of(context).cardTheme.color ??
+        (isDark ? AppColors.darkCard : AppColors.lightCard);
+    final border = isDark ? AppColors.darkBorder : AppColors.lightBorder;
+    final muted = isDark ? AppColors.darkTextMuted : AppColors.lightTextMuted;
+
     return SingleChildScrollView(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 92),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Platform Financial Escrow Card
+          // Platform Financial Summary Card
           Container(
-            padding: const EdgeInsets.all(18),
+            padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
-              gradient: AppColors.brandGradient,
-              borderRadius: BorderRadius.circular(18),
-              boxShadow: [
-                BoxShadow(
-                  color: AppColors.primary.withValues(alpha: 0.25),
-                  blurRadius: 15,
-                  offset: const Offset(0, 6),
-                ),
-              ],
+              color: surface,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: border),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -69,34 +69,39 @@ class AdminDashboardTab extends StatelessWidget {
                   children: [
                     Text(
                       AppTranslations.get('grossRevenue', lang),
-                      style: const TextStyle(color: Colors.white70, fontSize: 13, fontWeight: FontWeight.bold),
+                      style: TextStyle(color: muted, fontSize: 12.5, fontWeight: FontWeight.w500),
                     ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                      decoration: BoxDecoration(
-                        color: Colors.white24,
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: const Text('Escrow Vault', style: TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold)),
+                    Text(
+                      'Escrow ledger',
+                      style: TextStyle(color: muted, fontSize: 11.5, fontWeight: FontWeight.w500),
                     ),
                   ],
                 ),
                 const SizedBox(height: 6),
                 Text(
                   '৳$grossVolume',
-                  style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w800, color: Colors.white),
+                  style: const TextStyle(
+                    fontSize: 26,
+                    fontWeight: FontWeight.w700,
+                    fontFeatures: [FontFeature.tabularFigures()],
+                  ),
                 ),
-                const Divider(color: Colors.white24, height: 20),
+                const Divider(height: 20),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Text(
                       AppTranslations.get('platformRevenue', lang),
-                      style: const TextStyle(color: Colors.white70, fontSize: 12),
+                      style: TextStyle(color: muted, fontSize: 12.5),
                     ),
                     Text(
                       '৳$platformRevenue',
-                      style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16),
+                      style: const TextStyle(
+                        color: AppColors.primary,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 15.5,
+                        fontFeatures: [FontFeature.tabularFigures()],
+                      ),
                     ),
                   ],
                 ),
@@ -108,7 +113,7 @@ class AdminDashboardTab extends StatelessWidget {
           // 6 Core Operational Metric Cards
           Text(
             AppTranslations.get('overview', lang),
-            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+            style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600),
           ),
           const SizedBox(height: 10),
 
@@ -123,55 +128,73 @@ class AdminDashboardTab extends StatelessWidget {
               _buildMetricCard(
                 title: AppTranslations.get('totalPatients', lang),
                 value: '$totalPatients',
-                icon: Icons.people_alt_rounded,
+                icon: Icons.people_outline_rounded,
                 color: AppColors.primary,
+                surface: surface,
+                border: border,
+                muted: muted,
               ),
               _buildMetricCard(
                 title: AppTranslations.get('verifiedDoctors', lang),
                 value: '$verifiedDoctors',
-                icon: Icons.verified_user_rounded,
-                color: AppColors.accent,
+                icon: Icons.verified_user_outlined,
+                color: AppColors.primary,
+                surface: surface,
+                border: border,
+                muted: muted,
               ),
               _buildMetricCard(
                 title: AppTranslations.get('totalAppointments', lang),
                 value: '$totalApts',
-                icon: Icons.calendar_month_rounded,
-                color: const Color(0xFF8B5CF6),
+                icon: Icons.calendar_month_outlined,
+                color: AppColors.primary,
+                surface: surface,
+                border: border,
+                muted: muted,
               ),
               _buildMetricCard(
                 title: AppTranslations.get('completedVisits', lang),
                 value: '$completedApts',
-                icon: Icons.check_circle_rounded,
+                icon: Icons.check_circle_outline_rounded,
                 color: AppColors.success,
+                surface: surface,
+                border: border,
+                muted: muted,
               ),
               _buildMetricCard(
-                title: 'Cancelled Visits',
+                title: 'Cancelled',
                 value: '$cancelledApts',
-                icon: Icons.cancel_rounded,
-                color: Colors.redAccent,
+                icon: Icons.cancel_outlined,
+                color: AppColors.danger,
+                surface: surface,
+                border: border,
+                muted: muted,
               ),
               _buildMetricCard(
-                title: 'No-Shows',
+                title: 'No-shows',
                 value: '$noShowApts',
-                icon: Icons.person_off_rounded,
-                color: Colors.orange,
+                icon: Icons.person_off_outlined,
+                color: AppColors.warning,
+                surface: surface,
+                border: border,
+                muted: muted,
               ),
             ],
           ),
-          const SizedBox(height: 20),
+          const SizedBox(height: 18),
 
           // Status Distribution Visual Chart
           Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
-              color: Theme.of(context).cardTheme.color,
+              color: surface,
               borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: AppColors.lightBorder),
+              border: Border.all(color: border),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('Appointment Breakdown', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                const Text('Appointment breakdown', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14.5)),
                 const SizedBox(height: 14),
 
                 _buildProgressBar(
@@ -203,33 +226,41 @@ class AdminDashboardTab extends StatelessWidget {
           const SizedBox(height: 20),
 
           // Quick Management Hub Shortcuts
-          Text(
-            'Administrative Controls',
-            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+          const Text(
+            'Quick actions',
+            style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600),
           ),
           const SizedBox(height: 10),
           Row(
             children: [
               Expanded(
-                child: FilledButton.tonalIcon(
-                  icon: const Icon(Icons.medical_services_rounded, size: 16),
-                  label: const Text('Doctors (6)'),
+                child: OutlinedButton(
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(0, 42),
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                  ),
                   onPressed: () => onTabChange(1),
+                  child: Text('Doctors (${state.doctors.length})', overflow: TextOverflow.ellipsis),
                 ),
               ),
               const SizedBox(width: 8),
               Expanded(
-                child: FilledButton.tonalIcon(
-                  icon: const Icon(Icons.account_balance_wallet_rounded, size: 16),
-                  label: const Text('Ledger'),
+                child: OutlinedButton(
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(0, 42),
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                  ),
                   onPressed: () => onTabChange(3),
+                  child: const Text('Income', overflow: TextOverflow.ellipsis),
                 ),
               ),
               const SizedBox(width: 8),
               Expanded(
-                child: FilledButton.tonalIcon(
-                  icon: const Icon(Icons.photo_camera_back_rounded, size: 16),
-                  label: const Text('Records'),
+                child: OutlinedButton(
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(0, 42),
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                  ),
                   onPressed: () {
                     Navigator.push(
                       context,
@@ -238,35 +269,59 @@ class AdminDashboardTab extends StatelessWidget {
                       ),
                     );
                   },
+                  child: const Text('Calls', overflow: TextOverflow.ellipsis),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 30),
+          const SizedBox(height: 20),
         ],
       ),
     );
   }
 
-  Widget _buildMetricCard({required String title, required String value, required IconData icon, required Color color}) {
+  Widget _buildMetricCard({
+    required String title,
+    required String value,
+    required IconData icon,
+    required Color color,
+    required Color surface,
+    required Color border,
+    required Color muted,
+  }) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.08),
+        color: surface,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: color.withValues(alpha: 0.2)),
+        border: Border.all(color: border),
       ),
       child: Row(
         children: [
-          Icon(icon, color: color, size: 28),
+          Icon(icon, color: color, size: 22),
           const SizedBox(width: 10),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Text(value, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: color)),
-                Text(title, style: const TextStyle(fontSize: 11, color: AppColors.lightTextMuted), maxLines: 1),
+                Text(
+                  value,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 17,
+                    color: color,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+                Text(
+                  title,
+                  style: TextStyle(fontSize: 11, color: muted),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ],
             ),
           ),

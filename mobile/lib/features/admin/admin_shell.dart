@@ -38,21 +38,29 @@ class _AdminShellState extends State<AdminShell> {
     super.dispose();
   }
 
+  void _setTab(int index) {
+    setState(() => _currentIndex = index);
+    VoiceNavigationBus.instance.setFloatingMicLayout(
+      suppressed: false,
+      bottomOffset: index == 1 ? 142 : 78,
+    );
+  }
+
   void _handleVoiceCommand(VoiceCommandResult result) {
     if (!mounted || result.action != 'navigate') return;
     final state = AppStateProvider.of(context);
     switch (result.target) {
       case 'dashboard':
-        setState(() => _currentIndex = 0);
+        _setTab(0);
         break;
       case 'admin_doctors':
-        setState(() => _currentIndex = 1);
+        _setTab(1);
         break;
       case 'admin_appointments':
-        setState(() => _currentIndex = 2);
+        _setTab(2);
         break;
       case 'admin_transactions':
-        setState(() => _currentIndex = 3);
+        _setTab(3);
         break;
       case 'admin_patients':
         Navigator.push(
@@ -143,7 +151,7 @@ class _AdminShellState extends State<AdminShell> {
       ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _currentIndex,
-        onDestinationSelected: (idx) => setState(() => _currentIndex = idx),
+        onDestinationSelected: _setTab,
         destinations: [
           NavigationDestination(
             icon: const Icon(Icons.dashboard_outlined),
@@ -153,7 +161,7 @@ class _AdminShellState extends State<AdminShell> {
           NavigationDestination(
             icon: const Icon(Icons.medical_services_outlined),
             selectedIcon: const Icon(Icons.medical_services_rounded),
-            label: lang == 'bn' ? 'ডাক্তারগণ' : 'Doctors',
+            label: lang == 'bn' ? 'ডাক্তার' : 'Doctors',
           ),
           NavigationDestination(
             icon: const Icon(Icons.calendar_today_outlined),
@@ -163,7 +171,7 @@ class _AdminShellState extends State<AdminShell> {
           NavigationDestination(
             icon: const Icon(Icons.account_balance_wallet_outlined),
             selectedIcon: const Icon(Icons.account_balance_wallet_rounded),
-            label: lang == 'bn' ? 'লেনদেন' : 'Finance',
+            label: lang == 'bn' ? 'আয়-ব্যয়' : 'Finance',
           ),
           NavigationDestination(
             icon: const Icon(Icons.more_horiz_rounded),

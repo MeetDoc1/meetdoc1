@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../models/models.dart';
 import '../../state/app_state.dart';
@@ -26,9 +27,23 @@ class BookingPaymentSheet extends StatefulWidget {
 }
 
 class _BookingPaymentSheetState extends State<BookingPaymentSheet> {
+  static const String _sandboxWallet = '01619777282';
+  static const String _sandboxOtp = '123456';
+  static const String _sandboxPin = '12121';
+
   String _selectedMethod = 'bKash';
   final _reasonController = TextEditingController();
   bool _isProcessing = false;
+  bool _copiedSandbox = false;
+
+  Future<void> _copySandboxNumber() async {
+    await Clipboard.setData(const ClipboardData(text: _sandboxWallet));
+    if (!mounted) return;
+    setState(() => _copiedSandbox = true);
+    Future.delayed(const Duration(milliseconds: 1800), () {
+      if (mounted) setState(() => _copiedSandbox = false);
+    });
+  }
 
   @override
   void dispose() {
@@ -294,7 +309,84 @@ class _BookingPaymentSheetState extends State<BookingPaymentSheet> {
                 ),
               ],
             ),
-            const SizedBox(height: 20),
+            if (_selectedMethod == 'bKash') ...[
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                decoration: BoxDecoration(
+                  color: Theme.of(context).brightness == Brightness.dark
+                      ? const Color(0xFF281622)
+                      : const Color(0xFFFFF5F9),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: const Color(0xFFE2136E).withValues(alpha: 0.28),
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          lang == 'bn' ? 'স্যান্ডবক্স টেস্ট নম্বর' : 'Sandbox test wallet',
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                            color: Color(0xFFE2136E),
+                          ),
+                        ),
+                        Text(
+                          'OTP $_sandboxOtp · PIN $_sandboxPin',
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: Theme.of(context).brightness == Brightness.dark
+                                ? AppColors.darkTextMuted
+                                : AppColors.lightTextMuted,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const SelectableText(
+                          _sandboxWallet,
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0.4,
+                          ),
+                        ),
+                        OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            minimumSize: const Size(0, 32),
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                            side: BorderSide(
+                              color: const Color(0xFFE2136E).withValues(alpha: 0.4),
+                            ),
+                            foregroundColor: const Color(0xFFE2136E),
+                          ),
+                          icon: Icon(
+                            _copiedSandbox ? Icons.check_rounded : Icons.copy_rounded,
+                            size: 14,
+                          ),
+                          label: Text(
+                            _copiedSandbox
+                                ? (lang == 'bn' ? 'কপি হয়েছে' : 'Copied')
+                                : (lang == 'bn' ? 'কপি' : 'Copy'),
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                          onPressed: _copySandboxNumber,
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+            const SizedBox(height: 16),
 
             // Pay button
             SizedBox(

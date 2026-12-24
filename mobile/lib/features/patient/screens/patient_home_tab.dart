@@ -23,6 +23,12 @@ class PatientHomeTab extends StatelessWidget {
   Widget build(BuildContext context) {
     final lang = state.language;
     final patient = state.currentPatient;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final surface = Theme.of(context).cardTheme.color ??
+        (isDark ? AppColors.darkCard : AppColors.lightCard);
+    final altSurface = isDark ? AppColors.darkCardAlt : AppColors.lightCardAlt;
+    final border = isDark ? AppColors.darkBorder : AppColors.lightBorder;
+    final muted = isDark ? AppColors.darkTextMuted : AppColors.lightTextMuted;
 
     final clinicNow = state.clinicNow;
     final upcoming = filterPatientUpcomingAppointments(
@@ -40,28 +46,32 @@ class PatientHomeTab extends StatelessWidget {
         )
         .toList();
 
+    final displayName = lang == 'bn' ? patient.nameBn : patient.name;
+    final initial = displayName.trim().isNotEmpty ? displayName.trim()[0].toUpperCase() : 'P';
+
     return SingleChildScrollView(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 92),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Greeting & Profile Banner
+          // Patient Profile Summary Header
           Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
-              gradient: AppColors.brandGradient,
+              color: surface,
               borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: border),
             ),
             child: Row(
               children: [
                 CircleAvatar(
-                  radius: 28,
-                  backgroundColor: Colors.white,
+                  radius: 24,
+                  backgroundColor: AppColors.primary.withValues(alpha: 0.12),
                   child: Text(
-                    patient.name.substring(0, 1),
+                    initial,
                     style: const TextStyle(
-                      fontSize: 22,
-                      fontWeight: FontWeight.bold,
+                      fontSize: 18,
+                      fontWeight: FontWeight.w600,
                       color: AppColors.primary,
                     ),
                   ),
@@ -72,20 +82,20 @@ class PatientHomeTab extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        '${AppTranslations.get('greeting', lang)} ${lang == 'bn' ? patient.nameBn : patient.name}',
+                        displayName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 17,
-                          fontWeight: FontWeight.bold,
+                          fontSize: 16.5,
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
-                      const SizedBox(height: 4),
+                      const SizedBox(height: 3),
                       Text(
-                        'Blood: ${patient.bloodGroup.isNotEmpty ? patient.bloodGroup : '—'} • Age: ${patient.age > 0 ? '${patient.age} yrs' : '—'} • ${patient.allergies.isNotEmpty ? patient.allergies.join(", ") : 'None'}',
-                        style: TextStyle(
-                          color: Colors.white.withValues(alpha: 0.9),
-                          fontSize: 12,
-                        ),
+                        'Blood ${patient.bloodGroup.isNotEmpty ? patient.bloodGroup : '—'} · Age ${patient.age > 0 ? '${patient.age}y' : '—'} · ${patient.allergies.isNotEmpty ? patient.allergies.join(', ') : 'No allergies'}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(color: muted, fontSize: 12),
                       ),
                     ],
                   ),
@@ -98,64 +108,68 @@ class PatientHomeTab extends StatelessWidget {
           // Next Consultation Card
           Text(
             AppTranslations.get('nextConsultation', lang),
-            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+            style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600),
           ),
           const SizedBox(height: 10),
           if (nextAppointment != null)
-            _buildUpcomingCard(context, nextAppointment, lang)
+            _buildUpcomingCard(context, nextAppointment, lang, surface: surface, altSurface: altSurface, border: border, muted: muted)
           else
-            _buildEmptyUpcomingCard(lang),
+            _buildEmptyUpcomingCard(lang, altSurface: altSurface, border: border, muted: muted),
 
           const SizedBox(height: 22),
 
           // Quick Actions Grid
           Text(
             AppTranslations.get('quickActions', lang),
-            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+            style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 10),
           GridView.count(
             crossAxisCount: 2,
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
             crossAxisSpacing: 12,
             mainAxisSpacing: 12,
-            childAspectRatio: 1.55,
+            childAspectRatio: 1.5,
             children: [
               _buildQuickAction(
                 context: context,
-                icon: Icons.person_search_rounded,
+                icon: Icons.person_search_outlined,
                 title: AppTranslations.get('findDoctors', lang),
-                subtitle: lang == 'bn'
-                    ? 'বিশেষজ্ঞ চিকিৎসক'
-                    : 'Specialist Directory',
+                subtitle: lang == 'bn' ? 'বিশেষজ্ঞ চিকিৎসক' : 'Specialist directory',
                 color: AppColors.primary,
+                border: border,
+                muted: muted,
                 onTap: () => onTabChange(1),
               ),
               _buildQuickAction(
                 context: context,
-                icon: Icons.smart_toy_rounded,
+                icon: Icons.medical_information_outlined,
                 title: AppTranslations.get('symptomCheck', lang),
-                subtitle: lang == 'bn'
-                    ? 'স্মার্ট এআই ট্রায়াজ'
-                    : 'CuraAI Assistant',
-                color: AppColors.accent,
+                subtitle: 'CuraAI',
+                color: AppColors.primary,
+                border: border,
+                muted: muted,
                 onTap: () => onTabChange(3),
               ),
               _buildQuickAction(
                 context: context,
-                icon: Icons.event_note_rounded,
+                icon: Icons.event_note_outlined,
                 title: AppTranslations.get('myAppointments', lang),
                 subtitle: '${upcoming.length} upcoming',
-                color: AppColors.primaryDark,
+                color: AppColors.primary,
+                border: border,
+                muted: muted,
                 onTap: () => onTabChange(2),
               ),
               _buildQuickAction(
                 context: context,
-                icon: Icons.folder_shared_rounded,
+                icon: Icons.folder_shared_outlined,
                 title: AppTranslations.get('medicalRecords', lang),
-                subtitle: '${state.medicalRecords.length} documents',
-                color: const Color(0xFFF59E0B),
+                subtitle: '${state.medicalRecords.length} files',
+                color: AppColors.primary,
+                border: border,
+                muted: muted,
                 onTap: () => onTabChange(4),
               ),
             ],
@@ -167,7 +181,7 @@ class PatientHomeTab extends StatelessWidget {
           if (recentCompleted.isNotEmpty) ...[
             Text(
               AppTranslations.get('recentActivity', lang),
-              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+              style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600),
             ),
             const SizedBox(height: 10),
             ListView.separated(
@@ -180,21 +194,19 @@ class PatientHomeTab extends StatelessWidget {
                 return Container(
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: Theme.of(context).cardTheme.color,
+                    color: surface,
                     borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: AppColors.lightBorder),
+                    border: Border.all(color: border),
                   ),
                   child: Row(
                     children: [
                       CircleAvatar(
-                        radius: 20,
-                        backgroundColor: AppColors.primary.withValues(
-                          alpha: 0.12,
-                        ),
+                        radius: 18,
+                        backgroundColor: AppColors.primary.withValues(alpha: 0.1),
                         child: const Icon(
-                          Icons.check_circle_rounded,
+                          Icons.check_circle_outline_rounded,
                           color: AppColors.primary,
-                          size: 22,
+                          size: 20,
                         ),
                       ),
                       const SizedBox(width: 12),
@@ -205,16 +217,13 @@ class PatientHomeTab extends StatelessWidget {
                             Text(
                               lang == 'bn' ? apt.doctorNameBn : apt.doctorName,
                               style: const TextStyle(
-                                fontWeight: FontWeight.bold,
+                                fontWeight: FontWeight.w600,
                                 fontSize: 14,
                               ),
                             ),
                             Text(
-                              '${apt.date} • ${apt.time}',
-                              style: const TextStyle(
-                                fontSize: 12,
-                                color: AppColors.lightTextMuted,
-                              ),
+                              '${apt.date} · ${apt.time}',
+                              style: TextStyle(fontSize: 12, color: muted),
                             ),
                           ],
                         ),
@@ -237,38 +246,30 @@ class PatientHomeTab extends StatelessWidget {
   Widget _buildUpcomingCard(
     BuildContext context,
     Appointment apt,
-    String lang,
-  ) {
+    String lang, {
+    required Color surface,
+    required Color altSurface,
+    required Color border,
+    required Color muted,
+  }) {
     final isPaid = apt.paymentStatus != 'PENDING';
     final canJoin = state.canJoinCall(apt);
     final joinLabel = apt.callClosed
-        ? (lang == 'bn' ? 'কল শেষ হয়েছে' : 'Call Ended')
+        ? (lang == 'bn' ? 'কল শেষ হয়েছে' : 'Call ended')
         : !isPaid
-        ? (lang == 'bn' ? 'পেমেন্ট বাকি' : 'Payment Required')
+        ? (lang == 'bn' ? 'পেমেন্ট বাকি' : 'Payment required')
         : canJoin
         ? (apt.status == 'IN_PROGRESS'
-              ? (lang == 'bn'
-                    ? 'ডাক্তার লাইভ • কল-এ যোগ দিন'
-                    : 'Doctor Live • Join Call')
+              ? (lang == 'bn' ? 'ডাক্তার লাইভ · কল-এ যোগ দিন' : 'Doctor live · Join call')
               : AppTranslations.get('joinCall', lang))
         : (lang == 'bn' ? 'অনুপলব্ধ' : 'Unavailable');
 
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: Theme.of(context).cardTheme.color,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(
-          color: AppColors.primary.withValues(alpha: 0.3),
-          width: 1.5,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.primary.withValues(alpha: 0.08),
-            blurRadius: 10,
-            offset: const Offset(0, 4),
-          ),
-        ],
+        color: surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: border),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -278,16 +279,12 @@ class PatientHomeTab extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  const Icon(
-                    Icons.videocam_rounded,
-                    color: AppColors.primary,
-                    size: 20,
-                  ),
+                  const Icon(Icons.videocam_outlined, color: AppColors.primary, size: 18),
                   const SizedBox(width: 6),
                   Text(
                     formatDisplayId(apt.customId, rawId: apt.id),
                     style: const TextStyle(
-                      fontWeight: FontWeight.bold,
+                      fontWeight: FontWeight.w600,
                       fontSize: 13,
                       color: AppColors.primary,
                     ),
@@ -297,24 +294,21 @@ class PatientHomeTab extends StatelessWidget {
               StatusBadge(status: apt.status, language: lang),
             ],
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 10),
           Text(
             lang == 'bn' ? apt.doctorNameBn : apt.doctorName,
-            style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+            style: const TextStyle(fontSize: 16.5, fontWeight: FontWeight.w600),
           ),
           const SizedBox(height: 2),
           Text(
             lang == 'bn' ? apt.doctorSpecialtyBn : apt.doctorSpecialty,
-            style: const TextStyle(
-              fontSize: 13,
-              color: AppColors.lightTextMuted,
-            ),
+            style: TextStyle(fontSize: 13, color: muted),
           ),
           const SizedBox(height: 12),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             decoration: BoxDecoration(
-              color: AppColors.primary.withValues(alpha: 0.06),
+              color: altSurface,
               borderRadius: BorderRadius.circular(10),
             ),
             child: Row(
@@ -322,89 +316,81 @@ class PatientHomeTab extends StatelessWidget {
               children: [
                 Row(
                   children: [
-                    const Icon(
-                      Icons.calendar_today_rounded,
-                      size: 14,
-                      color: AppColors.primary,
-                    ),
+                    const Icon(Icons.calendar_today_outlined, size: 14, color: AppColors.primary),
                     const SizedBox(width: 6),
                     Text(
-                      '${apt.date} • ${apt.time}',
-                      style: const TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                      ),
+                      '${apt.date} · ${apt.time}',
+                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
                     ),
                   ],
                 ),
                 Text(
                   '৳${apt.consultationFee}',
                   style: const TextStyle(
-                    fontWeight: FontWeight.bold,
+                    fontWeight: FontWeight.w600,
                     color: AppColors.primary,
                     fontSize: 14,
+                    fontFeatures: [FontFeature.tabularFigures()],
                   ),
                 ),
               ],
             ),
           ),
           const SizedBox(height: 14),
-          Row(
-            children: [
-              Expanded(
-                child: FilledButton.icon(
-                  icon: const Icon(Icons.video_call_rounded, size: 18),
-                  label: Text(joinLabel),
-                  style: FilledButton.styleFrom(
-                    backgroundColor: canJoin ? AppColors.success : Colors.grey,
-                  ),
-                  onPressed: canJoin
-                      ? () {
-                          Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) => ConsultationRoomView(
-                                appointment: apt,
-                                role: 'patient',
-                                state: state,
-                                localDisplayName: state.currentPatient.name,
-                                localEmail: state.currentPatient.email,
-                              ),
-                            ),
-                          );
-                        }
-                      : null,
-                ),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton.icon(
+              icon: const Icon(Icons.video_call_rounded, size: 18),
+              label: Text(joinLabel),
+              style: FilledButton.styleFrom(
+                backgroundColor: canJoin ? AppColors.primary : Colors.grey,
               ),
-            ],
+              onPressed: canJoin
+                  ? () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => ConsultationRoomView(
+                            appointment: apt,
+                            role: 'patient',
+                            state: state,
+                            localDisplayName: state.currentPatient.name,
+                            localEmail: state.currentPatient.email,
+                          ),
+                        ),
+                      );
+                    }
+                  : null,
+            ),
           ),
         ],
       ),
     );
   }
 
-  Widget _buildEmptyUpcomingCard(String lang) {
+  Widget _buildEmptyUpcomingCard(
+    String lang, {
+    required Color altSurface,
+    required Color border,
+    required Color muted,
+  }) {
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: AppColors.lightCardAlt,
+        color: altSurface,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.lightBorder),
+        border: Border.all(color: border),
       ),
       child: Center(
         child: Column(
           children: [
-            const Icon(
-              Icons.event_available_rounded,
-              size: 36,
-              color: AppColors.lightTextMuted,
-            ),
+            Icon(Icons.event_available_outlined, size: 32, color: muted),
             const SizedBox(height: 8),
             Text(
               AppTranslations.get('noUpcomingAppointments', lang),
               style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 10),
             OutlinedButton(
               onPressed: () => onTabChange(1),
               child: Text(AppTranslations.get('bookNow', lang)),
@@ -421,51 +407,37 @@ class PatientHomeTab extends StatelessWidget {
     required String title,
     required String subtitle,
     required Color color,
+    required Color border,
+    required Color muted,
     required VoidCallback onTap,
   }) {
-    return GestureDetector(
+    return InkWell(
+      borderRadius: BorderRadius.circular(16),
       onTap: onTap,
       child: Container(
-        padding: const EdgeInsets.all(12),
+        padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
           color: Theme.of(context).cardTheme.color,
           borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: AppColors.lightBorder),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.02),
-              blurRadius: 6,
-              offset: const Offset(0, 2),
-            ),
-          ],
+          border: Border.all(color: border),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: color.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Icon(icon, color: color, size: 22),
-            ),
+            Icon(icon, color: color, size: 22),
             const SizedBox(height: 8),
             Text(
               title,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+              style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5),
             ),
             Text(
               subtitle,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                fontSize: 11,
-                color: AppColors.lightTextMuted,
-              ),
+              style: TextStyle(fontSize: 11.5, color: muted),
             ),
           ],
         ),
