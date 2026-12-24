@@ -79,6 +79,8 @@ class _AiAssistantTabState extends State<AiAssistantTab> {
   String? _recommendedSpecialist;
   String? _emergencyWarning;
   bool _isTyping = false;
+  bool _triageExpanded = false;
+  bool _examplesExpanded = false;
 
   final List<Map<String, dynamic>> _suggestedPrompts = [
     {
@@ -181,6 +183,8 @@ class _AiAssistantTabState extends State<AiAssistantTab> {
       _recommendedSpecialist = null;
       _emergencyWarning = null;
       _isTyping = false;
+      _triageExpanded = false;
+      _examplesExpanded = false;
 
       final lang = widget.state.language;
       _messages.add(
@@ -450,9 +454,14 @@ class _AiAssistantTabState extends State<AiAssistantTab> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final border = isDark ? AppColors.darkBorder : AppColors.lightBorder;
     final muted = isDark ? AppColors.darkTextMuted : AppColors.lightTextMuted;
+    final titleColor = isDark ? AppColors.darkTextTitle : AppColors.lightTextTitle;
     final surface = Theme.of(context).cardTheme.color ??
         (isDark ? AppColors.darkCard : AppColors.lightCard);
     final altSurface = isDark ? AppColors.darkCardAlt : AppColors.lightCardAlt;
+    final resolvedTarget = _recommendedSpecialist ?? _recommendedSpecialty;
+    final hasTriageMeta = _extractedSymptoms.isNotEmpty || resolvedTarget != null;
+    final hasUserMessages = _messages.any((m) => !m.isAi);
+    final showExamples = !hasUserMessages || _examplesExpanded;
 
     return Column(
       children: [
@@ -472,7 +481,7 @@ class _AiAssistantTabState extends State<AiAssistantTab> {
                   lang == 'bn'
                       ? 'প্রাথমিক নির্দেশনা মাত্র · জরুরি হলে ৯৯৯-এ কল করুন'
                       : 'Triage guidance only · Emergencies: call 999',
-                  style: TextStyle(fontSize: 11.5, color: muted, fontWeight: FontWeight.w500),
+                  style: TextStyle(fontSize: 12, color: muted, fontWeight: FontWeight.w500),
                 ),
               ),
               IconButton(
@@ -508,19 +517,26 @@ class _AiAssistantTabState extends State<AiAssistantTab> {
         // Emergency Alert Banner
         if (_emergencyWarning != null)
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-            color: isDark ? const Color(0xFF3F1518) : const Color(0xFFFEE2E2),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            decoration: BoxDecoration(
+              color: isDark ? const Color(0xFF3F1518) : const Color(0xFFFEE2E2),
+              border: Border(
+                bottom: BorderSide(
+                  color: AppColors.danger.withValues(alpha: 0.35),
+                ),
+              ),
+            ),
             child: Row(
               children: [
-                const Icon(Icons.warning_amber_rounded, color: AppColors.danger, size: 22),
-                const SizedBox(width: 10),
+                const Icon(Icons.warning_amber_rounded, color: AppColors.danger, size: 18),
+                const SizedBox(width: 8),
                 Expanded(
                   child: Text(
                     _emergencyWarning!,
                     style: TextStyle(
                       color: isDark ? const Color(0xFFFCA5A5) : const Color(0xFF991B1B),
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w600,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w500,
                     ),
                   ),
                 ),
@@ -528,75 +544,157 @@ class _AiAssistantTabState extends State<AiAssistantTab> {
             ),
           ),
 
-        // Symptom Summary Chips (bound strictly to backend present_symptoms)
-        if (_extractedSymptoms.isNotEmpty)
+        // Compact single-row Triage Dropdown Trigger + Bounded Drawer
+        if (hasTriageMeta)
           Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            decoration: BoxDecoration(
-              border: Border(bottom: BorderSide(color: border)),
-            ),
-            child: Wrap(
-              spacing: 6,
-              runSpacing: 4,
-              children: _extractedSymptoms
-                  .map(
-                    (sym) => Chip(
-                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      visualDensity: VisualDensity.compact,
-                      label: Text('✓ $sym', style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600)),
-                    ),
-                  )
-                  .toList(),
-            ),
-          ),
-
-        // Recommendation / Triage Summary Card (hidden while LOW follow-up is unresolved)
-        if (_recommendedSpecialty != null || _recommendedSpecialist != null)
-          Container(
-            margin: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
             decoration: BoxDecoration(
               color: surface,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: AppColors.primary.withValues(alpha: 0.35)),
+              border: Border(bottom: BorderSide(color: border)),
             ),
-            child: Row(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(Icons.medical_services_outlined, color: AppColors.primary, size: 20),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  child: Row(
                     children: [
-                      Text(
-                        lang == 'bn' ? 'প্রস্তাবিত বিশেষজ্ঞ' : 'Recommended Specialty:',
-                        style: TextStyle(fontSize: 11, color: muted),
-                      ),
-                      Text(
-                        _recommendedSpecialist ?? _recommendedSpecialty!,
-                        style: TextStyle(
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w600,
-                          color: isDark ? AppColors.primaryLight : AppColors.primary,
+                      Expanded(
+                        child: InkWell(
+                          key: const Key('cura_ai_triage_dropdown'),
+                          borderRadius: BorderRadius.circular(8),
+                          onTap: () => setState(() => _triageExpanded = !_triageExpanded),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+                            child: Row(
+                              children: [
+                                Icon(Icons.checklist_rounded, size: 16, color: muted),
+                                const SizedBox(width: 8),
+                                Flexible(
+                                  child: Text(
+                                    _extractedSymptoms.isNotEmpty
+                                        ? (lang == 'bn'
+                                            ? 'উপসর্গ (${_extractedSymptoms.length})'
+                                            : 'Symptoms (${_extractedSymptoms.length})')
+                                        : (lang == 'bn' ? 'সারাংশ' : 'Triage summary'),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w600,
+                                      color: titleColor,
+                                    ),
+                                  ),
+                                ),
+                                if (resolvedTarget != null) ...[
+                                  const SizedBox(width: 6),
+                                  Flexible(
+                                    child: Text(
+                                      '· $resolvedTarget',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w600,
+                                        color: isDark ? AppColors.primaryLight : AppColors.primary,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                                const SizedBox(width: 4),
+                                Icon(
+                                  _triageExpanded
+                                      ? Icons.keyboard_arrow_up_rounded
+                                      : Icons.keyboard_arrow_down_rounded,
+                                  size: 18,
+                                  color: muted,
+                                ),
+                              ],
+                            ),
+                          ),
                         ),
                       ),
+                      if (resolvedTarget != null) ...[
+                        const SizedBox(width: 8),
+                        FilledButton(
+                          style: FilledButton.styleFrom(
+                            minimumSize: const Size(0, 32),
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                          ),
+                          onPressed: () => widget.onTabChange(1, resolvedTarget),
+                          child: Text(
+                            lang == 'bn' ? 'ডাক্তার' : 'Find doctors',
+                            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ),
-                FilledButton(
-                  style: FilledButton.styleFrom(
-                    minimumSize: const Size(0, 36),
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                if (_triageExpanded)
+                  Container(
+                    width: double.infinity,
+                    constraints: const BoxConstraints(maxHeight: 168),
+                    decoration: BoxDecoration(
+                      color: altSurface.withValues(alpha: 0.55),
+                      border: Border(top: BorderSide(color: border)),
+                    ),
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          if (_extractedSymptoms.isNotEmpty) ...[
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 6,
+                              children: _extractedSymptoms
+                                  .map(
+                                    (sym) => Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                      decoration: BoxDecoration(
+                                        color: surface,
+                                        borderRadius: BorderRadius.circular(8),
+                                        border: Border.all(color: border),
+                                      ),
+                                      child: Text(
+                                        '✓ $sym',
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w500,
+                                          color: titleColor,
+                                        ),
+                                      ),
+                                    ),
+                                  )
+                                  .toList(),
+                            ),
+                          ],
+                          if (resolvedTarget != null) ...[
+                            if (_extractedSymptoms.isNotEmpty) const SizedBox(height: 10),
+                            Text(
+                              lang == 'bn' ? 'প্রস্তাবিত বিশেষজ্ঞ' : 'Recommended specialist',
+                              style: TextStyle(fontSize: 11.5, color: muted),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              resolvedTarget,
+                              style: TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w600,
+                                color: isDark ? AppColors.primaryLight : AppColors.primary,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
                   ),
-                  onPressed: () => widget.onTabChange(1, _recommendedSpecialist ?? _recommendedSpecialty),
-                  child: Text(lang == 'bn' ? 'ডাক্তার দেখুন' : 'Find doctors', style: const TextStyle(fontSize: 12)),
-                ),
               ],
             ),
           ),
 
-        // Chat Message List
+        // Chat Message List — always occupies the majority of vertical space
         Expanded(
           child: ListView.builder(
             controller: _scrollController,
@@ -611,63 +709,99 @@ class _AiAssistantTabState extends State<AiAssistantTab> {
 
         if (_isTyping)
           Padding(
-            padding: const EdgeInsets.only(left: 16, bottom: 8),
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
             child: Row(
               children: [
                 const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)),
                 const SizedBox(width: 8),
                 Text(
                   lang == 'bn' ? 'উপসর্গ বিশ্লেষণ করা হচ্ছে...' : 'Checking clinical notes...',
-                  style: TextStyle(fontSize: 11.5, color: muted),
+                  style: TextStyle(fontSize: 12, color: muted),
                 ),
               ],
             ),
           ),
 
-        // Quick Suggestion Chips
-        SizedBox(
-          height: 36,
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            itemCount: _suggestedPrompts.length,
-            separatorBuilder: (_, _) => const SizedBox(width: 8),
-            itemBuilder: (context, idx) {
-              final p = _suggestedPrompts[idx];
-              final chipText = (p['chip'] as String?) ?? (p['label'] as String);
-              return ActionChip(
-                label: Text(chipText, style: const TextStyle(fontSize: 12)),
-                visualDensity: VisualDensity.compact,
-                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                onPressed: _isTyping ? null : () => _handleSelectPrompt(p),
-              );
-            },
+        // Collapsible Quick Example Prompts (auto-collapsed once user sends a message)
+        if (showExamples)
+          Container(
+            height: 40,
+            padding: const EdgeInsets.only(bottom: 8),
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              itemCount: _suggestedPrompts.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 8),
+              itemBuilder: (context, idx) {
+                final p = _suggestedPrompts[idx];
+                final chipText = (p['chip'] as String?) ?? (p['label'] as String);
+                return OutlinedButton(
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(0, 32),
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                    backgroundColor: surface,
+                    side: BorderSide(color: border),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                  ),
+                  onPressed: _isTyping ? null : () => _handleSelectPrompt(p),
+                  child: Text(
+                    chipText,
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: titleColor),
+                  ),
+                );
+              },
+            ),
           ),
-        ),
-        const SizedBox(height: 8),
 
-        // Input Box
+        // Clean Composer Surface
         Container(
-          padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
           decoration: BoxDecoration(
             color: surface,
             border: Border(top: BorderSide(color: border)),
           ),
           child: Row(
             children: [
+              if (hasUserMessages)
+                IconButton(
+                  key: const Key('cura_ai_examples_toggle'),
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+                  tooltip: lang == 'bn' ? 'নমুনা লক্ষণ' : 'Example prompts',
+                  icon: Icon(
+                    _examplesExpanded ? Icons.keyboard_arrow_down_rounded : Icons.list_alt_rounded,
+                    size: 20,
+                    color: _examplesExpanded ? AppColors.primary : muted,
+                  ),
+                  onPressed: _isTyping ? null : () => setState(() => _examplesExpanded = !_examplesExpanded),
+                ),
               Expanded(
                 child: TextField(
                   controller: _inputController,
                   enabled: !_isTyping,
+                  minLines: 1,
+                  maxLines: 3,
+                  style: TextStyle(fontSize: 14, color: titleColor),
                   decoration: InputDecoration(
                     hintText: lang == 'bn'
                         ? 'আপনার উপসর্গ লিখুন'
                         : 'Describe your symptoms',
+                    hintStyle: TextStyle(fontSize: 13.5, color: muted),
+                    isDense: true,
+                    filled: true,
+                    fillColor: altSurface.withValues(alpha: 0.45),
                     contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide(color: border),
+                    ),
                     enabledBorder: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(12),
                       borderSide: BorderSide(color: border),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: const BorderSide(color: AppColors.primary),
                     ),
                   ),
                   onSubmitted: (_) => _handleSend(),
@@ -808,14 +942,14 @@ class _AiAssistantTabState extends State<AiAssistantTab> {
       child: Container(
         margin: const EdgeInsets.only(bottom: 12),
         constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.84),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
         decoration: BoxDecoration(
           color: msg.isAi ? aiBg : AppColors.primary,
           borderRadius: BorderRadius.only(
-            topLeft: const Radius.circular(14),
-            topRight: const Radius.circular(14),
-            bottomLeft: Radius.circular(msg.isAi ? 4 : 14),
-            bottomRight: Radius.circular(msg.isAi ? 14 : 4),
+            topLeft: const Radius.circular(12),
+            topRight: const Radius.circular(12),
+            bottomLeft: Radius.circular(msg.isAi ? 4 : 12),
+            bottomRight: Radius.circular(msg.isAi ? 12 : 4),
           ),
           border: msg.isAi ? Border.all(color: msg.isEmergency ? AppColors.danger : border) : null,
         ),
@@ -872,9 +1006,9 @@ class _AiAssistantTabState extends State<AiAssistantTab> {
                 width: double.infinity,
                 child: FilledButton.icon(
                   style: FilledButton.styleFrom(
-                    minimumSize: const Size(0, 40),
+                    minimumSize: const Size(0, 36),
                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                   ),
                   icon: const Icon(Icons.search_rounded, size: 16),
                   label: Text(
@@ -890,19 +1024,19 @@ class _AiAssistantTabState extends State<AiAssistantTab> {
             if (msg.citation != null && msg.citation!.isNotEmpty) ...[
               const SizedBox(height: 8),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
                 decoration: BoxDecoration(
                   color: (isDark ? Colors.white : Colors.black).withValues(alpha: 0.04),
-                  borderRadius: BorderRadius.circular(6),
+                  borderRadius: BorderRadius.circular(8),
                   border: const Border(
-                    left: BorderSide(color: AppColors.accent, width: 2.5),
+                    left: BorderSide(color: AppColors.accent, width: 2),
                   ),
                 ),
                 child: Text(
                   msg.knowledgeSource != null && msg.knowledgeSource!.isNotEmpty
                       ? '${msg.knowledgeSource}: ${msg.citation}'
                       : 'Source: ${msg.citation}',
-                  style: TextStyle(fontSize: 10.5, color: muted),
+                  style: TextStyle(fontSize: 11, color: muted),
                 ),
               ),
             ],
@@ -939,7 +1073,8 @@ class _AiAssistantTabState extends State<AiAssistantTab> {
                 Text(
                   msg.time,
                   style: TextStyle(
-                    fontSize: 10,
+                    fontSize: 11,
+                    fontFeatures: const [FontFeature.tabularFigures()],
                     color: msg.isAi ? muted : Colors.white70,
                   ),
                 ),

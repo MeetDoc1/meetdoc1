@@ -3111,29 +3111,146 @@
 
 .ai-chat-card {
   padding: 0;
-  overflow: hidden;
+  overflow: visible;
   display: flex;
   flex-direction: column;
-  height: clamp(420px, 64vh, 580px);
+  height: clamp(540px, calc(100vh - 144px), 840px);
+}
+
+.ai-chat-header {
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--color-border);
+  border-radius: 16px 16px 0 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  background-color: var(--color-bg-card-alt);
+  position: relative;
+  z-index: 15;
+}
+
+.ai-brand-mark {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background-color: var(--color-sky-light);
+  border: 1px solid var(--color-border);
+  color: var(--color-primary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.ai-triage-dropdown-wrap {
+  position: relative;
+}
+
+.ai-dropdown-trigger {
+  gap: 6px;
+  max-width: 280px;
+}
+
+.ai-dropdown-spec-tag {
+  color: var(--color-primary);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ai-triage-dropdown-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  width: min(340px, 86vw);
+  z-index: 40;
+  background-color: var(--color-bg-card);
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.14);
+  overflow: hidden;
+}
+
+.ai-triage-dropdown-head {
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--color-border);
+  background-color: var(--color-bg-card-alt);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.8rem;
+  color: var(--color-text-title);
+}
+
+.ai-triage-dropdown-head span {
+  font-size: 0.74rem;
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.ai-triage-dropdown-body {
+  padding: 12px 14px;
+  max-height: 240px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ai-symptom-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ai-symptom-pill {
+  padding: 4px 8px;
+  border-radius: 8px;
+  background-color: var(--color-bg-card-alt);
+  color: var(--color-text-title);
+  font-size: 0.76rem;
+  font-weight: 500;
+  border: 1px solid var(--color-border);
+}
+
+.ai-dropdown-specialist-box {
+  padding: 10px 12px;
+  background-color: var(--color-bg-card-alt);
+  border-radius: 8px;
+  border: 1px solid var(--color-border);
+}
+
+.ai-messages-scroll {
+  flex: 1;
+  min-height: 0;
+  padding: 16px 20px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  background-color: var(--color-bg-card);
 }
 
 .ai-prompts-row {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
-  padding: 8px 14px;
+  gap: 8px;
+  padding: 8px 16px;
   border-top: 1px solid var(--color-border);
   background-color: var(--color-bg-card-alt);
 }
 
 .ai-prompt-chip {
-  font-size: 0.72rem;
+  font-size: 0.76rem;
   font-weight: 500;
-  padding: 4px 10px;
-  border-radius: 9999px;
+  padding: 6px 10px;
+  border-radius: 8px;
   border: 1px solid var(--color-border);
   background-color: var(--color-bg-card);
-  color: var(--color-text-body);
+  color: var(--color-text-title);
   cursor: pointer;
   transition: border-color 0.15s ease, color 0.15s ease;
   max-width: 100%;
@@ -3411,11 +3528,24 @@
   }
 
   .ai-chat-card {
-    height: clamp(400px, 68vh, 520px);
+    height: clamp(500px, calc(100dvh - 156px), 780px);
+  }
+
+  .ai-chat-header {
+    padding: 10px 12px;
+  }
+
+  .ai-messages-scroll {
+    padding: 12px 14px;
+  }
+
+  .ai-triage-dropdown-menu {
+    right: auto;
+    left: 0;
   }
 
   .ai-prompts-row {
-    padding: 8px 10px;
+    padding: 8px 12px;
   }
 
   .modal-header,

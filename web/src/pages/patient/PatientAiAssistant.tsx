@@ -6,9 +6,8 @@ import {
   ShieldCheckIcon,
   AlertCircleIcon,
   SearchIcon,
-  SparklesIcon,
   ArrowRightIcon,
-  UserIcon,
+  ChevronDownIcon,
   MicIcon,
   MicOffIcon,
   VolumeIcon,
@@ -120,7 +119,11 @@ const renderFormattedMessage = (rawText: string) => {
             return <strong key={partIdx}>{part.slice(2, -2)}</strong>
           }
           if (part.startsWith('*') && part.endsWith('*')) {
-            return <em key={partIdx}>{part.slice(1, -1)}</em>
+            return (
+              <span key={partIdx} style={{ fontWeight: 500 }}>
+                {part.slice(1, -1)}
+              </span>
+            )
           }
           return part
         })}
@@ -187,8 +190,11 @@ export const PatientAiAssistant = () => {
   const [emergencyAlert, setEmergencyAlert] = useState<string | null>(null)
   const [isTyping, setIsTyping] = useState(false)
   const [backendError, setBackendError] = useState<string | null>(null)
+  const [showTriageDropdown, setShowTriageDropdown] = useState(false)
+  const [showExamples, setShowExamples] = useState(false)
 
   const messagesEndRef = useRef<HTMLDivElement>(null)
+  const triageDropdownRef = useRef<HTMLDivElement>(null)
 
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
@@ -197,6 +203,17 @@ export const PatientAiAssistant = () => {
   useEffect(() => {
     scrollToBottom()
   }, [messages, isTyping])
+
+  useEffect(() => {
+    if (!showTriageDropdown) return
+    const handleOutsideClick = (event: MouseEvent) => {
+      if (triageDropdownRef.current && !triageDropdownRef.current.contains(event.target as Node)) {
+        setShowTriageDropdown(false)
+      }
+    }
+    document.addEventListener('mousedown', handleOutsideClick)
+    return () => document.removeEventListener('mousedown', handleOutsideClick)
+  }, [showTriageDropdown])
 
   const handleResetSession = async () => {
     await resetTriageSessionWithAi(sessionId)
@@ -208,6 +225,8 @@ export const PatientAiAssistant = () => {
     setRecommendedSpecialist(null)
     setEmergencyAlert(null)
     setBackendError(null)
+    setShowTriageDropdown(false)
+    setShowExamples(false)
     setMessages([
       {
         id: getNextMsgId(),
@@ -431,17 +450,29 @@ export const PatientAiAssistant = () => {
     sendQueryToBackend(userText)
   }
 
+  const resolvedTarget = recommendedSpecialist || recommendedSpecialty
+  const hasUserMessages = messages.some((m) => m.sender === 'user')
+  const examplesVisible = !hasUserMessages || showExamples
+
   return (
-    <div>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
       {/* Header */}
-      <div className="portal-page-header">
-        <h2 className="portal-page-title">
-          {language === 'bn' ? 'কিউরাএআই স্বাস্থ্য সহকারী' : 'CuraAI Assistant'}
-        </h2>
+      <div className="portal-page-header" style={{ marginBottom: 0 }}>
+        <div>
+          <h2 className="portal-page-title">
+            {language === 'bn' ? 'কিউরাএআই স্বাস্থ্য সহকারী' : 'CuraAI Assistant'}
+          </h2>
+          <p style={{ margin: '2px 0 0', fontSize: '0.82rem', color: 'var(--color-text-muted)' }}>
+            {language === 'bn'
+              ? 'উপসর্গ অনুযায়ী উপযুক্ত বিশেষজ্ঞ নির্বাচন'
+              : 'Clinical symptom triage to match the right specialist'}
+          </p>
+        </div>
+
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
           <button
             type="button"
-            className="btn btn-ghost btn-sm"
+            className="btn btn-secondary btn-sm"
             onClick={() => {
               setAutoSpeak((prev) => {
                 if (prev) stopSpeaking()
@@ -453,28 +484,39 @@ export const PatientAiAssistant = () => {
               autoSpeak
                 ? language === 'bn'
                   ? 'স্বয়ংক্রিয় ভয়েস পড়া বন্ধ করুন'
-                  : 'Auto-read AI replies: ON'
+                  : 'Auto-read AI replies: On'
                 : language === 'bn'
                 ? 'স্বয়ংক্রিয় ভয়েস পড়া চালু করুন'
-                : 'Auto-read AI replies: OFF'
+                : 'Auto-read AI replies: Off'
             }
-            style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '0.76rem' }}
           >
-            {autoSpeak ? <VolumeIcon size={15} /> : <VolumeOffIcon size={15} />}
-            <span>{autoSpeak ? (language === 'bn' ? 'ভয়েস চালু' : 'Voice ON') : (language === 'bn' ? 'ভয়েস বন্ধ' : 'Voice OFF')}</span>
+            {autoSpeak ? <VolumeIcon size={14} /> : <VolumeOffIcon size={14} />}
+            <span>
+              {autoSpeak
+                ? language === 'bn'
+                  ? 'ভয়েস চালু'
+                  : 'Voice: On'
+                : language === 'bn'
+                ? 'ভয়েস বন্ধ'
+                : 'Voice: Off'}
+            </span>
           </button>
+
           <span
             style={{
-              fontSize: '0.75rem',
-              fontWeight: 600,
-              color: '#9a3412',
-              backgroundColor: '#fff7ed',
-              border: '1px solid #fed7aa',
-              padding: '4px 10px',
-              borderRadius: '9999px',
+              fontSize: '0.76rem',
+              color: 'var(--color-text-muted)',
+              backgroundColor: 'var(--color-bg-card)',
+              border: '1px solid var(--color-border)',
+              padding: '5px 10px',
+              borderRadius: '8px',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '6px',
             }}
           >
-            {language === 'bn' ? 'জরুরি অবস্থায় ৯৯৯ কল করুন' : 'Emergencies: Call 999'}
+            <ShieldCheckIcon size={14} />
+            <span>{language === 'bn' ? 'জরুরি অবস্থায় ৯৯৯ কল করুন' : 'Emergencies: call 999'}</span>
           </span>
         </div>
       </div>
@@ -483,20 +525,25 @@ export const PatientAiAssistant = () => {
       {backendError && (
         <div
           style={{
-            backgroundColor: '#fef3c7',
+            backgroundColor: 'var(--color-bg-card)',
             border: '1px solid #f59e0b',
-            borderRadius: '8px',
-            padding: '0.75rem 1rem',
-            marginBottom: '1rem',
+            borderRadius: '10px',
+            padding: '10px 14px',
             color: '#92400e',
-            fontSize: '0.85rem',
+            fontSize: '0.84rem',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
+            gap: '8px',
           }}
         >
-          <span>⚠️ {backendError}</span>
-          <span style={{ fontSize: '0.75rem', fontWeight: 600 }}>CORS / Localhost:8000</span>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+            <AlertCircleIcon size={16} />
+            <span>{backendError}</span>
+          </span>
+          <span style={{ fontSize: '0.75rem', fontWeight: 500, color: 'var(--color-text-muted)' }}>
+            Service connection issue
+          </span>
         </div>
       )}
 
@@ -505,326 +552,351 @@ export const PatientAiAssistant = () => {
         <div
           style={{
             backgroundColor: '#fee2e2',
-            border: '2px solid #ef4444',
+            border: '1px solid #fca5a5',
             borderRadius: '10px',
-            padding: '1rem 1.25rem',
-            marginBottom: '1.25rem',
+            padding: '12px 16px',
             color: '#991b1b',
             display: 'flex',
             alignItems: 'flex-start',
             gap: '12px',
-            animation: 'fadeIn 0.3s ease',
           }}
         >
-          <AlertCircleIcon size={24} style={{ flexShrink: 0, marginTop: '2px' }} />
+          <AlertCircleIcon size={20} style={{ flexShrink: 0, marginTop: '2px' }} />
           <div>
-            <strong style={{ fontSize: '0.95rem' }}>
-              {language === 'bn' ? 'জরুরি চিকিৎসা রেড-ফ্ল্যাগ চিহ্নিত হয়েছে!' : 'Emergency Red-Flag Warning!'}
+            <strong style={{ fontSize: '0.9rem' }}>
+              {language === 'bn' ? 'জরুরি চিকিৎসা সতর্কতা' : 'Emergency triage warning'}
             </strong>
-            <p style={{ margin: '4px 0 0', fontSize: '0.85rem', lineHeight: 1.5 }}>
-              {emergencyAlert}
-            </p>
+            <p style={{ margin: '4px 0 0', fontSize: '0.84rem', lineHeight: 1.5 }}>{emergencyAlert}</p>
           </div>
         </div>
       )}
 
-      {/* Main Two-Column Layout */}
-      <div className="dash-split-sidebar-grid">
-        {/* Left Column: Conversational Chat UI */}
-        <div className="dashboard-card ai-chat-card" style={{ marginBottom: 0 }}>
-          {/* Chat Header */}
-          <div
-            style={{
-              padding: '10px 14px',
-              borderBottom: '1px solid var(--color-border)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              flexWrap: 'wrap',
-              gap: '8px',
-              backgroundColor: 'var(--color-bg-card-alt)',
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
-              <div
-                style={{
-                  width: '30px',
-                  height: '30px',
-                  borderRadius: '50%',
-                  background: 'var(--gradient-brand)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  color: '#fff',
-                  flexShrink: 0,
-                }}
-              >
-                <BotIcon size={16} />
-              </div>
-              <div style={{ minWidth: 0 }}>
-                <strong style={{ fontSize: '0.88rem', color: 'var(--color-text-title)', display: 'block', lineHeight: 1.2 }}>
-                  CuraAI
-                </strong>
-                <div style={{ fontSize: '0.7rem', color: 'var(--color-secondary)' }}>● RAG Active</div>
-              </div>
+      {/* Full-Height Chat Workspace */}
+      <div className="dashboard-card ai-chat-card" style={{ marginBottom: 0 }}>
+        {/* Quiet Chat Header with Triage Symptoms Dropdown */}
+        <div className="ai-chat-header">
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+            <div className="ai-brand-mark">
+              <BotIcon size={16} />
             </div>
-
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-              <button
-                type="button"
-                onClick={handleResetSession}
-                className="btn btn-secondary btn-sm"
-                title="Start a new triage session"
-              >
-                {language === 'bn' ? 'নতুন' : 'Reset'}
-              </button>
-
-              <Link to="/patient/find-doctors" className="btn btn-secondary btn-sm">
-                <span>{language === 'bn' ? 'ডাক্তার' : 'Directory'}</span>
-                <ArrowRightIcon size={12} />
-              </Link>
+            <div style={{ minWidth: 0 }}>
+              <strong style={{ fontSize: '0.92rem', color: 'var(--color-text-title)', display: 'block', lineHeight: 1.2 }}>
+                CuraAI
+              </strong>
+              <span style={{ fontSize: '0.74rem', color: 'var(--color-text-muted)' }}>
+                {language === 'bn' ? 'ক্লিনিক্যাল ট্রায়াজ' : 'Clinical triage'}
+              </span>
             </div>
           </div>
 
-          {/* Chat Messages Scrollable Area */}
-          <div
-            style={{
-              flex: 1,
-              padding: '1.25rem',
-              overflowY: 'auto',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '12px',
-              backgroundColor: 'var(--color-bg-card)',
-            }}
-          >
-            {messages.map((m) => {
-              const isAi = m.sender === 'ai'
-              return (
-                <div
-                  key={m.id}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+            {/* Collapsible Triage Summary & Symptoms Dropdown */}
+            <div className="ai-triage-dropdown-wrap" ref={triageDropdownRef}>
+              <button
+                type="button"
+                className={`btn btn-secondary btn-sm ai-dropdown-trigger ${showTriageDropdown ? 'is-open' : ''}`}
+                aria-expanded={showTriageDropdown}
+                onClick={() => setShowTriageDropdown((prev) => !prev)}
+              >
+                <span>
+                  {language === 'bn'
+                    ? `লক্ষণ (${extractedSymptoms.length})`
+                    : `Symptoms (${extractedSymptoms.length})`}
+                </span>
+                {resolvedTarget && (
+                  <span className="ai-dropdown-spec-tag">· {resolvedTarget}</span>
+                )}
+                <ChevronDownIcon
+                  size={14}
                   style={{
-                    display: 'flex',
-                    justifyContent: isAi ? 'flex-start' : 'flex-end',
-                    gap: '8px',
+                    transform: showTriageDropdown ? 'rotate(180deg)' : 'rotate(0deg)',
+                    transition: 'transform 0.16s ease',
+                    flexShrink: 0,
+                  }}
+                />
+              </button>
+
+              {showTriageDropdown && (
+                <div className="ai-triage-dropdown-menu" role="region" aria-label="Symptom Summary">
+                  <div className="ai-triage-dropdown-head">
+                    <strong>{language === 'bn' ? 'লক্ষণ সারাংশ' : 'Symptom Summary'}</strong>
+                    <span>
+                      {extractedSymptoms.length}{' '}
+                      {language === 'bn' ? 'টি উপসর্গ' : 'logged'}
+                    </span>
+                  </div>
+
+                  <div className="ai-triage-dropdown-body">
+                    {extractedSymptoms.length > 0 ? (
+                      <div className="ai-symptom-pills">
+                        {extractedSymptoms.map((s, idx) => (
+                          <span key={idx} className="ai-symptom-pill">
+                            ✓ {s}
+                          </span>
+                        ))}
+                      </div>
+                    ) : (
+                      <p style={{ fontSize: '0.8rem', color: 'var(--color-text-muted)', margin: 0 }}>
+                        {language === 'bn' ? 'এখনো কোনো লক্ষণ নেই।' : 'No symptoms logged yet.'}
+                      </p>
+                    )}
+
+                    {resolvedTarget && (
+                      <div className="ai-dropdown-specialist-box">
+                        <span style={{ fontSize: '0.74rem', color: 'var(--color-text-muted)' }}>
+                          {language === 'bn' ? 'প্রস্তাবিত বিশেষজ্ঞ' : 'Recommended specialist'}
+                        </span>
+                        <div style={{ fontSize: '0.9rem', fontWeight: 600, color: 'var(--color-primary)', marginTop: '2px' }}>
+                          {resolvedTarget}
+                        </div>
+                        <Link
+                          to={`/patient/find-doctors?specialty=${encodeURIComponent(resolvedTarget)}`}
+                          className="btn btn-primary btn-sm w-full"
+                          style={{ marginTop: '8px' }}
+                        >
+                          <SearchIcon size={14} />
+                          <span>
+                            {language === 'bn'
+                              ? `${resolvedTarget} খুঁজুন`
+                              : `Find ${resolvedTarget}`}
+                          </span>
+                        </Link>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {resolvedTarget && (
+              <Link
+                to={`/patient/find-doctors?specialty=${encodeURIComponent(resolvedTarget)}`}
+                className="btn btn-primary btn-sm"
+              >
+                <SearchIcon size={13} />
+                <span>{language === 'bn' ? 'ডাক্তার খুঁজুন' : 'Find doctors'}</span>
+              </Link>
+            )}
+
+            <button
+              type="button"
+              onClick={handleResetSession}
+              className="btn btn-secondary btn-sm"
+              title="Start a new triage session"
+            >
+              {language === 'bn' ? 'নতুন সেশন' : 'Reset'}
+            </button>
+
+            <Link to="/patient/find-doctors" className="btn btn-secondary btn-sm">
+              <span>{language === 'bn' ? 'ডাক্তার তালিকা' : 'Directory'}</span>
+              <ArrowRightIcon size={12} />
+            </Link>
+          </div>
+        </div>
+
+        {/* Chat Messages Scrollable Area — occupies majority of vertical height */}
+        <div className="ai-messages-scroll">
+          {messages.map((m) => {
+            const isAi = m.sender === 'ai'
+            return (
+              <div
+                key={m.id}
+                style={{
+                  display: 'flex',
+                  justifyContent: isAi ? 'flex-start' : 'flex-end',
+                }}
+              >
+                <div
+                  style={{
+                    maxWidth: 'min(760px, 88%)',
+                    padding: '12px 16px',
+                    borderRadius: isAi ? '12px 12px 12px 4px' : '12px 12px 4px 12px',
+                    backgroundColor: isAi
+                      ? m.isEmergency
+                        ? '#fee2e2'
+                        : 'var(--color-bg-card-alt)'
+                      : 'var(--color-primary)',
+                    color: isAi
+                      ? m.isEmergency
+                        ? '#991b1b'
+                        : 'var(--color-text-title)'
+                      : '#ffffff',
+                    border:
+                      isAi && m.isEmergency
+                        ? '1px solid #fca5a5'
+                        : isAi
+                        ? '1px solid var(--color-border)'
+                        : 'none',
+                    fontSize: '0.88rem',
+                    lineHeight: 1.5,
                   }}
                 >
                   {isAi && (
                     <div
                       style={{
-                        width: '28px',
-                        height: '28px',
-                        borderRadius: '50%',
-                        backgroundColor: 'var(--color-primary)',
-                        color: '#fff',
                         display: 'flex',
                         alignItems: 'center',
-                        justifyContent: 'center',
-                        flexShrink: 0,
-                        fontSize: '0.75rem',
+                        justifyContent: 'space-between',
+                        gap: '8px',
+                        marginBottom: '6px',
                       }}
                     >
-                      AI
+                      <span
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '6px',
+                          fontSize: '0.75rem',
+                          fontWeight: 600,
+                          color: m.isEmergency ? '#b91c1c' : 'var(--color-primary)',
+                        }}
+                      >
+                        <BotIcon size={13} />
+                        <span>CuraAI</span>
+                      </span>
+
+                      {m.confidence && (
+                        <span
+                          style={{
+                            fontSize: '0.72rem',
+                            color: 'var(--color-text-muted)',
+                            fontWeight: 500,
+                          }}
+                        >
+                          Confidence: {m.confidence}
+                          {m.status === 'FOLLOWUP_REQUIRED' ? ' · Follow-up' : ''}
+                        </span>
+                      )}
+                    </div>
+                  )}
+
+                  <div style={{ lineHeight: 1.55 }}>{renderFormattedMessage(m.text)}</div>
+
+                  {isAi && m.specialistReason && !m.isEmergency && (
+                    <div style={{ marginTop: '8px', fontSize: '0.8rem', color: 'var(--color-text-muted)' }}>
+                      <strong style={{ color: 'var(--color-text-body)', fontWeight: 600 }}>
+                        {language === 'bn' ? 'ডাক্তার নির্বাচনের কারণ:' : 'Why this specialist:'}
+                      </strong>{' '}
+                      {m.specialistReason}
+                    </div>
+                  )}
+
+                  {/* Button navigating to Find Doctors page with recommended specialist filter */}
+                  {isAi && (m.recommendedSpecialist || m.recommendedSpecialty) && !m.isEmergency && (
+                    <div style={{ marginTop: '12px' }}>
+                      <Link
+                        to={`/patient/find-doctors?specialty=${encodeURIComponent(
+                          m.recommendedSpecialist || m.recommendedSpecialty || ''
+                        )}`}
+                        className="btn btn-primary btn-sm"
+                      >
+                        <SearchIcon size={14} />
+                        <span>
+                          {language === 'bn'
+                            ? `${m.recommendedSpecialist || m.recommendedSpecialty} খুঁজুন`
+                            : `Find ${m.recommendedSpecialist || m.recommendedSpecialty} on MeetDoc`}
+                        </span>
+                        <ArrowRightIcon size={12} />
+                      </Link>
+                    </div>
+                  )}
+
+                  {/* Source Citation if available */}
+                  {isAi && m.citation && (
+                    <div
+                      style={{
+                        marginTop: '10px',
+                        padding: '6px 10px',
+                        backgroundColor: 'var(--color-bg-card)',
+                        borderRadius: '6px',
+                        borderLeft: '2px solid var(--color-primary)',
+                        fontSize: '0.74rem',
+                        color: 'var(--color-text-muted)',
+                      }}
+                    >
+                      <strong style={{ fontWeight: 600 }}>
+                        {m.knowledgeSource ? `Source (${m.knowledgeSource}):` : 'Source:'}
+                      </strong>{' '}
+                      {(() => {
+                        const urlMatch = m.citation.match(/https?:\/\/[^\s)]+/i)
+                        if (!urlMatch) return m.citation
+                        const url = urlMatch[0]
+                        const label = m.citation.replace(`(${url})`, '').trim() || url
+                        return (
+                          <>
+                            {label}{' '}
+                            <a
+                              href={url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              style={{
+                                color: 'var(--color-primary)',
+                                textDecoration: 'underline',
+                                overflowWrap: 'anywhere',
+                                wordBreak: 'break-word',
+                              }}
+                            >
+                              {url}
+                            </a>
+                          </>
+                        )
+                      })()}
                     </div>
                   )}
 
                   <div
                     style={{
-                      maxWidth: '78%',
-                      padding: '10px 14px',
-                      borderRadius: isAi ? '4px 16px 16px 16px' : '16px 4px 16px 16px',
-                      backgroundColor: isAi
-                        ? m.isEmergency
-                          ? '#fee2e2'
-                          : 'var(--color-bg-card-alt)'
-                        : 'var(--color-primary)',
-                      color: isAi
-                        ? m.isEmergency
-                          ? '#991b1b'
-                          : 'var(--color-text-title)'
-                        : '#ffffff',
-                      border: isAi && m.isEmergency ? '1px solid #fca5a5' : '1px solid var(--color-border)',
-                      fontSize: '0.88rem',
-                      lineHeight: 1.5,
-                      boxShadow: 'var(--shadow-sm)',
+                      fontSize: '0.7rem',
+                      marginTop: '6px',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: isAi ? 'space-between' : 'flex-end',
+                      gap: '8px',
+                      opacity: 0.78,
+                      fontVariantNumeric: 'tabular-nums',
                     }}
                   >
-                    {/* Status/Confidence Pill if available */}
-                    {isAi && m.confidence && (
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '6px' }}>
-                        <span
-                          style={{
-                            fontSize: '0.68rem',
-                            padding: '2px 6px',
-                            borderRadius: '4px',
-                            backgroundColor:
-                              m.confidence === 'HIGH' ? '#dcfce7' : m.confidence === 'MEDIUM' ? '#fef3c7' : '#f1f5f9',
-                            color:
-                              m.confidence === 'HIGH' ? '#166534' : m.confidence === 'MEDIUM' ? '#92400e' : '#475569',
-                            fontWeight: 600,
-                          }}
-                        >
-                          Confidence: {m.confidence}
-                        </span>
-                        {m.status === 'FOLLOWUP_REQUIRED' && (
-                          <span
-                            style={{
-                              fontSize: '0.68rem',
-                              padding: '2px 6px',
-                              borderRadius: '4px',
-                              backgroundColor: '#e0e7ff',
-                              color: '#3730a3',
-                              fontWeight: 600,
-                            }}
-                          >
-                            Follow-up required
-                          </span>
-                        )}
-                      </div>
-                    )}
-
-                    <div style={{ lineHeight: 1.55 }}>{renderFormattedMessage(m.text)}</div>
-
-                    {isAi && m.specialistReason && !m.isEmergency && (
-                      <div style={{ marginTop: '8px', fontSize: '0.78rem', color: 'var(--color-text-muted)' }}>
-                        <strong>{language === 'bn' ? 'ডাক্তার নির্বাচনের কারণ:' : 'Why this specialist:'}</strong>{' '}
-                        {m.specialistReason}
-                      </div>
-                    )}
-
-                    {/* Button navigating to Find Doctors page with recommended specialist filter */}
-                    {isAi && (m.recommendedSpecialist || m.recommendedSpecialty) && !m.isEmergency && (
-                      <div style={{ marginTop: '12px' }}>
-                        <Link
-                          to={`/patient/find-doctors?specialty=${encodeURIComponent(
-                            m.recommendedSpecialist || m.recommendedSpecialty || ''
-                          )}`}
-                          className="btn btn-primary"
-                          style={{
-                            fontSize: '0.82rem',
-                            padding: '7px 14px',
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '6px',
-                            textDecoration: 'none',
-                            borderRadius: '6px',
-                          }}
-                        >
-                          <SearchIcon size={14} />
-                          <span>
-                            {language === 'bn'
-                              ? `${m.recommendedSpecialist || m.recommendedSpecialty} খুঁজুন`
-                              : `Find ${m.recommendedSpecialist || m.recommendedSpecialty} on MeetDoc`}
-                          </span>
-                          <ArrowRightIcon size={12} />
-                        </Link>
-                      </div>
-                    )}
-
-                    {/* Source Citation if available */}
-                    {isAi && m.citation && (
-                      <div
+                    {isAi && (
+                      <button
+                        type="button"
+                        onClick={() => speakText(m.text.replace(/\*/g, ''), language)}
+                        aria-label={language === 'bn' ? 'উত্তর শুনুন' : 'Read reply aloud'}
+                        title={language === 'bn' ? 'উত্তর শুনুন' : 'Read reply aloud'}
                         style={{
-                          marginTop: '8px',
-                          padding: '6px 8px',
-                          backgroundColor: 'rgba(0,0,0,0.03)',
-                          borderRadius: '4px',
-                          borderLeft: '3px solid var(--color-secondary)',
+                          border: 'none',
+                          background: 'transparent',
+                          color: 'inherit',
+                          cursor: 'pointer',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '4px',
+                          padding: '2px 0',
                           fontSize: '0.72rem',
-                          color: 'var(--color-text-muted)',
+                          fontWeight: 500,
                         }}
                       >
-                        <strong>{m.knowledgeSource ? `Source (${m.knowledgeSource}):` : 'Source:'}</strong>{' '}
-                        {(() => {
-                          const urlMatch = m.citation.match(/https?:\/\/[^\s)]+/i)
-                          if (!urlMatch) return m.citation
-                          const url = urlMatch[0]
-                          const label = m.citation.replace(`(${url})`, '').trim() || url
-                          return (
-                            <>
-                              {label}{' '}
-                              <a
-                                href={url}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                style={{ color: 'var(--color-primary)', textDecoration: 'underline', overflowWrap: 'anywhere', wordBreak: 'break-word' }}
-                              >
-                                {url}
-                              </a>
-                            </>
-                          )
-                        })()}
-                      </div>
+                        <VolumeIcon size={12} />
+                        <span>{language === 'bn' ? 'শুনুন' : 'Listen'}</span>
+                      </button>
                     )}
-
-                    <div
-                      style={{
-                        fontSize: '0.68rem',
-                        marginTop: '4px',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: isAi ? 'space-between' : 'flex-end',
-                        gap: '8px',
-                        opacity: 0.78,
-                      }}
-                    >
-                      {isAi && (
-                        <button
-                          type="button"
-                          onClick={() => speakText(m.text.replace(/\*/g, ''), language)}
-                          aria-label={language === 'bn' ? 'উত্তর শুনুন' : 'Read reply aloud'}
-                          title={language === 'bn' ? 'উত্তর শুনুন' : 'Read reply aloud'}
-                          style={{
-                            border: 'none',
-                            background: 'transparent',
-                            color: 'inherit',
-                            cursor: 'pointer',
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '4px',
-                            padding: '2px 4px',
-                            fontSize: '0.7rem',
-                          }}
-                        >
-                          <VolumeIcon size={12} />
-                          <span>{language === 'bn' ? 'শুনুন' : 'Listen'}</span>
-                        </button>
-                      )}
-                      <span>{m.time}</span>
-                    </div>
+                    <span>{m.time}</span>
                   </div>
-
-                  {!isAi && (
-                    <div
-                      style={{
-                        width: '28px',
-                        height: '28px',
-                        borderRadius: '50%',
-                        backgroundColor: 'var(--color-secondary)',
-                        color: '#fff',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        flexShrink: 0,
-                      }}
-                    >
-                      <UserIcon size={14} />
-                    </div>
-                  )}
                 </div>
-              )
-            })}
-
-            {isTyping && (
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--color-text-muted)', fontSize: '0.8rem', padding: '4px 8px' }}>
-                <span className="inline-dot" />
-                <span>CuraAI is analyzing clinical evidence and knowledge base...</span>
               </div>
-            )}
-            <div ref={messagesEndRef} />
-          </div>
+            )
+          })}
 
-          {/* Quick Suggested Symptom Prompts */}
+          {isTyping && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--color-text-muted)', fontSize: '0.82rem', padding: '4px 0' }}>
+              <span className="inline-dot" />
+              <span>{language === 'bn' ? 'উপসর্গ বিশ্লেষণ করা হচ্ছে' : 'Checking clinical notes'}</span>
+            </div>
+          )}
+          <div ref={messagesEndRef} />
+        </div>
+
+        {/* Collapsible Example Symptom Prompts (auto-collapsed once conversation begins) */}
+        {examplesVisible && (
           <div className="ai-prompts-row">
             {SUGGESTED_PROMPTS.map((p) => (
               <button
@@ -833,171 +905,98 @@ export const PatientAiAssistant = () => {
                 className="ai-prompt-chip"
                 disabled={isTyping}
                 onClick={() => handleSelectPrompt(p)}
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '4px',
-                  opacity: isTyping ? 0.6 : 1,
-                }}
+                style={{ opacity: isTyping ? 0.6 : 1 }}
               >
-                <SparklesIcon size={11} className="text-teal" />
-                <span>{p.label.length > 32 ? p.label.slice(0, 32) + '...' : p.label}</span>
+                {p.label.length > 36 ? `${p.label.slice(0, 36)}...` : p.label}
               </button>
             ))}
           </div>
+        )}
 
-          {/* Text Input Row */}
-          <form
-            onSubmit={handleSendMessage}
-            style={{
-              padding: '10px 14px',
-              borderTop: '1px solid var(--color-border)',
-              display: 'flex',
-              gap: '8px',
-              backgroundColor: 'var(--color-bg-card)',
-            }}
-          >
-            <input
-              type="text"
-              className="form-input"
-              placeholder={
+        {/* Composer Form */}
+        <form
+          onSubmit={handleSendMessage}
+          style={{
+            padding: '12px 16px',
+            borderTop: '1px solid var(--color-border)',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '8px',
+            backgroundColor: 'var(--color-bg-card)',
+          }}
+        >
+          {hasUserMessages && (
+            <button
+              type="button"
+              className={`btn btn-secondary btn-sm ${showExamples ? 'is-open' : ''}`}
+              onClick={() => setShowExamples((prev) => !prev)}
+              aria-expanded={showExamples}
+              title={language === 'bn' ? 'নমুনা লক্ষণ দেখুন' : 'Toggle example prompts'}
+              style={{ flexShrink: 0 }}
+            >
+              <span>{language === 'bn' ? 'নমুনা' : 'Examples'}</span>
+              <ChevronDownIcon
+                size={13}
+                style={{
+                  transform: showExamples ? 'rotate(180deg)' : 'rotate(0deg)',
+                  transition: 'transform 0.16s ease',
+                }}
+              />
+            </button>
+          )}
+
+          <input
+            type="text"
+            className="form-input"
+            placeholder={
+              dictation.isListening
+                ? language === 'bn'
+                  ? 'শুনছি... কথা বলুন'
+                  : 'Listening... speak your symptoms'
+                : dictation.isTranscribing
+                ? language === 'bn'
+                  ? 'ভয়েস লেখা হচ্ছে...'
+                  : 'Transcribing speech'
+                : language === 'bn'
+                ? 'আপনার উপসর্গ লিখুন'
+                : 'Describe how you feel'
+            }
+            value={dictation.interimTranscript ? `${inputMessage}${inputMessage ? ' ' : ''}${dictation.interimTranscript}` : inputMessage}
+            disabled={isTyping || dictation.isTranscribing}
+            onChange={(e) => setInputMessage(e.target.value)}
+            style={{ flex: 1, fontSize: '0.88rem', minWidth: 0 }}
+          />
+          {dictation.isSupported && (
+            <button
+              type="button"
+              className={`btn btn-sm ${dictation.isListening ? 'btn-danger' : 'btn-secondary'}`}
+              disabled={isTyping || dictation.isTranscribing}
+              onClick={dictation.toggleListening}
+              aria-label={dictation.isListening ? 'Stop symptom dictation' : 'Dictate symptoms with microphone'}
+              title={
                 dictation.isListening
                   ? language === 'bn'
-                    ? 'শুনছি... কথা বলুন'
-                    : 'Listening... speak your symptoms'
-                  : dictation.isTranscribing
-                  ? language === 'bn'
-                    ? 'ভয়েস লেখা হচ্ছে...'
-                    : 'Transcribing with Whisper...'
+                    ? 'রেকর্ডিং বন্ধ করুন'
+                    : 'Stop recording'
                   : language === 'bn'
-                  ? 'আপনার লক্ষণ লিখুন বা মাইকে বলুন...'
-                  : 'Describe how you feel or tap Mic to speak...'
+                  ? 'ভয়েসে উপসর্গ বলুন'
+                  : 'Speak symptoms'
               }
-              value={dictation.interimTranscript ? `${inputMessage}${inputMessage ? ' ' : ''}${dictation.interimTranscript}` : inputMessage}
-              disabled={isTyping || dictation.isTranscribing}
-              onChange={(e) => setInputMessage(e.target.value)}
-              style={{ flex: 1, fontSize: '0.86rem', minWidth: 0 }}
-            />
-            {dictation.isSupported && (
-              <button
-                type="button"
-                className={`btn btn-sm ${dictation.isListening ? 'btn-danger' : 'btn-secondary'}`}
-                disabled={isTyping || dictation.isTranscribing}
-                onClick={dictation.toggleListening}
-                aria-label={dictation.isListening ? 'Stop symptom dictation' : 'Dictate symptoms with microphone'}
-                title={
-                  dictation.isListening
-                    ? language === 'bn'
-                      ? 'রেকর্ডিং বন্ধ করুন'
-                      : 'Stop recording'
-                    : language === 'bn'
-                    ? 'ভয়েসে উপসর্গ বলুন'
-                    : 'Speak symptoms (Whisper / Voice)'
-                }
-                style={{ padding: '6px 10px', flexShrink: 0 }}
-              >
-                {dictation.isListening ? <MicOffIcon size={15} /> : <MicIcon size={15} />}
-              </button>
-            )}
-            <button
-              type="submit"
-              className="btn btn-primary btn-sm"
-              disabled={!inputMessage.trim() || isTyping}
+              style={{ padding: '6px 10px', flexShrink: 0 }}
             >
-              <SendIcon size={15} />
-              <span>{isTyping ? '...' : 'Send'}</span>
+              {dictation.isListening ? <MicOffIcon size={15} /> : <MicIcon size={15} />}
             </button>
-          </form>
-        </div>
-
-        {/* Right Column: Symptom Summary & Recommended Specialist Panel */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-          {/* Triage Summary Card */}
-          <div className="dashboard-card" style={{ marginBottom: 0 }}>
-            <h3 className="dashboard-card-title" style={{ fontSize: '0.96rem', marginBottom: '0.65rem' }}>
-              {language === 'bn' ? 'লক্ষণ সারাংশ' : 'Symptom Summary'}
-            </h3>
-
-            {extractedSymptoms.length > 0 ? (
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginBottom: '0.85rem' }}>
-                {extractedSymptoms.map((s, idx) => (
-                  <span
-                    key={idx}
-                    style={{
-                      padding: '3px 8px',
-                      borderRadius: '8px',
-                      backgroundColor: 'var(--color-sky-light)',
-                      color: 'var(--color-primary)',
-                      fontSize: '0.76rem',
-                      fontWeight: 600,
-                      border: '1px solid var(--color-primary-border)',
-                    }}
-                  >
-                    ✓ {s}
-                  </span>
-                ))}
-              </div>
-            ) : (
-              <p style={{ fontSize: '0.8rem', color: 'var(--color-text-muted)', marginBottom: '0.5rem' }}>
-                {language === 'bn' ? 'এখনো কোনো লক্ষণ নেই।' : 'No symptoms logged yet.'}
-              </p>
-            )}
-
-            {/* Recommended Specialist Box (shown only once triage clears LOW follow-up uncertainty) */}
-            {(recommendedSpecialist || recommendedSpecialty) && (
-              <div
-                style={{
-                  marginTop: '0.75rem',
-                  padding: '10px 12px',
-                  backgroundColor: 'var(--color-bg-card-alt)',
-                  borderRadius: '10px',
-                  border: '1px solid var(--color-border)',
-                }}
-              >
-                <span style={{ fontSize: '0.7rem', color: 'var(--color-text-muted)', textTransform: 'uppercase', fontWeight: 600 }}>
-                  {language === 'bn' ? 'প্রস্তাবিত বিশেষজ্ঞ' : 'Recommended Specialist'}
-                </span>
-                <div style={{ fontSize: '0.92rem', fontWeight: 700, color: 'var(--color-primary)', marginTop: '2px' }}>
-                  {recommendedSpecialist || recommendedSpecialty}
-                </div>
-
-                <Link
-                  to={`/patient/find-doctors?specialty=${encodeURIComponent(
-                    recommendedSpecialist || recommendedSpecialty || 'General Medicine'
-                  )}`}
-                  className="btn btn-primary btn-sm w-full"
-                  style={{ marginTop: '8px' }}
-                >
-                  <SearchIcon size={14} />
-                  <span>
-                    {language === 'bn'
-                      ? `${recommendedSpecialist || 'ডাক্তার'} খুঁজুন`
-                      : `Find ${recommendedSpecialist || 'Doctors'}`}
-                  </span>
-                </Link>
-              </div>
-            )}
-          </div>
-
-          {/* Emergency Safety Guidance Card */}
-          <div
-            className="dashboard-card"
-            style={{
-              backgroundColor: '#fff7ed',
-              borderColor: '#fed7aa',
-              padding: '0.9rem 1rem',
-              marginBottom: 0,
-            }}
+          )}
+          <button
+            type="submit"
+            className="btn btn-primary btn-sm"
+            disabled={!inputMessage.trim() || isTyping}
+            style={{ flexShrink: 0 }}
           >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: '#c2410c', fontWeight: 700, fontSize: '0.82rem', marginBottom: '3px' }}>
-              <ShieldCheckIcon size={16} />
-              <span>{language === 'bn' ? 'জরুরি সতর্কতা' : 'Emergency Care'}</span>
-            </div>
-            <p style={{ fontSize: '0.76rem', color: '#9a3412', lineHeight: 1.45, margin: 0 }}>
-              Crushing chest pain, stroke signs, or severe bleeding? Call <strong>999</strong> immediately.
-            </p>
-          </div>
-        </div>
+            <SendIcon size={15} />
+            <span>{language === 'bn' ? 'পাঠান' : 'Send'}</span>
+          </button>
+        </form>
       </div>
     </div>
   )

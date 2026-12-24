@@ -231,10 +231,15 @@ describe('Claude AI Copilot & Medical Record Analyzer UI', () => {
     fireEvent.change(input, { target: { value: "no fever and not typhoid, I have severe abdominal pain" } })
     fireEvent.submit(input.closest('form')!)
 
-    expect(await screen.findByText(/Severe abdominal pain/i)).toBeInTheDocument()
+    const symptomsDropdownBtn = await screen.findByRole('button', { name: /Symptoms \(1\)/i })
+    expect(symptomsDropdownBtn).toBeInTheDocument()
+    expect(screen.queryByText(/✓ Severe abdominal pain/i)).not.toBeInTheDocument()
+
+    fireEvent.click(symptomsDropdownBtn)
+    expect(await screen.findByText(/✓ Severe abdominal pain/i)).toBeInTheDocument()
     expect(screen.queryByText(/✓ no fever/i)).not.toBeInTheDocument()
     expect(screen.queryByText(/✓ Pneumonia/i)).not.toBeInTheDocument()
-    expect(screen.queryByText(/Recommended Specialist/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Recommended specialist/i)).not.toBeInTheDocument()
     fetchSpy.mockRestore()
   })
 

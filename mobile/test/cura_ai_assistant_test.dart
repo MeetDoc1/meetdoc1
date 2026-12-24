@@ -86,10 +86,19 @@ void main() {
     await tester.tap(find.byIcon(Icons.send_rounded));
     await tester.pumpAndSettle();
 
-    expect(find.text('✓ Severe abdominal pain'), findsOneWidget);
+    // Symptom summary starts collapsed in the compact header dropdown bar
+    expect(find.text('Symptoms (1)'), findsOneWidget);
+    expect(find.text('✓ Severe abdominal pain'), findsNothing);
     expect(find.textContaining('no fever and not typhoid'), findsOneWidget); // chat bubble only
+    expect(find.textContaining('Recommended specialist'), findsNothing);
+
+    // Expanding the dropdown reveals reported backend present_symptoms
+    await tester.tap(find.byKey(const Key('cura_ai_triage_dropdown')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('✓ Severe abdominal pain'), findsOneWidget);
     expect(find.textContaining('✓ no fever'), findsNothing);
     expect(find.textContaining('✓ Pneumonia'), findsNothing);
-    expect(find.text('Recommended Specialty:'), findsNothing);
+    expect(find.text('Recommended specialist'), findsNothing);
   });
 }
