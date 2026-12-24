@@ -15,7 +15,6 @@ class _DelayAndAdminTestState extends AppState {
   String? updatedGraceEnd;
 
   _DelayAndAdminTestState({
-    super.nowProvider,
     this.testAppointments = const [],
     this.testAudits = const [],
   });
