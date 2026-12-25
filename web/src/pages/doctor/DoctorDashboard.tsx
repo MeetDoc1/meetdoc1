@@ -17,9 +17,71 @@ import type { Appointment } from '../../types/models'
 import { formatDisplayId } from '../../utils/displayId'
 import {
   canDoctorConsultNow,
+  getAppointmentStartMs,
   startDoctorConsultationSession,
   withEffectiveAppointmentStatus,
 } from '../../utils/callEligibility'
+
+const TEN_MINUTES_MS = 10 * 60 * 1000
+const FIVE_MINUTES_MS = 5 * 60 * 1000
+
+function getNextVisitCountdown(msUntilStart: number, isBn: boolean): {
+  label: string
+  isSoon: boolean
+  isWithinFiveMin: boolean
+} {
+  if (msUntilStart <= 0) {
+    return {
+      label: isBn ? 'এখনই শুরু হচ্ছে' : 'Starting Soon',
+      isSoon: true,
+      isWithinFiveMin: true,
+    }
+  }
+
+  const totalSeconds = Math.ceil(msUntilStart / 1000)
+  const days = Math.floor(totalSeconds / 86_400)
+  const hours = Math.floor((totalSeconds % 86_400) / 3_600)
+  const minutes = Math.floor((totalSeconds % 3_600) / 60)
+  const seconds = totalSeconds % 60
+  const secStr = String(seconds).padStart(2, '0')
+  const isSoon = msUntilStart < TEN_MINUTES_MS
+  const isWithinFiveMin = msUntilStart <= FIVE_MINUTES_MS
+
+  if (isSoon) {
+    const timePart = minutes > 0 ? `${minutes}m ${secStr}s` : `${seconds}s`
+    return {
+      label: isBn ? `শীঘ্রই শুরু · ${timePart}` : `Starting Soon · ${timePart}`,
+      isSoon: true,
+      isWithinFiveMin,
+    }
+  }
+
+  if (days > 0) {
+    return {
+      label: isBn ? `${days} দিন ${hours} ঘণ্টা বাকি` : `Starts in ${days}d ${hours}h`,
+      isSoon: false,
+      isWithinFiveMin: false,
+    }
+  }
+
+  if (hours > 0) {
+    return {
+      label: isBn
+        ? `${hours} ঘণ্টা ${minutes} মি. বাকি`
+        : `Starts in ${hours}h ${minutes}m ${secStr}s`,
+      isSoon: false,
+      isWithinFiveMin: false,
+    }
+  }
+
+  return {
+    label: isBn
+      ? `${minutes} মি. ${secStr} সে. বাকি`
+      : `Starts in ${minutes}m ${secStr}s`,
+    isSoon: false,
+    isWithinFiveMin: false,
+  }
+}
 
 export const DoctorDashboard = () => {
   const { language } = useLanguage()
@@ -78,6 +140,16 @@ export const DoctorDashboard = () => {
     (a) => a.status === 'UPCOMING' || a.status === 'RESCHEDULED' || a.status === 'IN_PROGRESS'
   )
   const nextApt = upcomingApts[0]
+  const nextAptStartMs = nextApt ? getAppointmentStartMs(nextApt) : null
+  const msUntilNextApt = nextAptStartMs !== null ? nextAptStartMs - nowMs : null
+  const nextAptCountdown =
+    nextApt &&
+    !nextApt.callClosed &&
+    nextApt.status !== 'IN_PROGRESS' &&
+    msUntilNextApt !== null
+      ? getNextVisitCountdown(msUntilNextApt, language === 'bn')
+      : null
+  const highlightConsultNow = Boolean(nextAptCountdown?.isWithinFiveMin)
   const completedApts = docApts.filter((a) => a.status === 'COMPLETED')
   const cancelledApts = docApts.filter((a) => a.status === 'CANCELLED')
   const noShowApts = docApts.filter((a) => a.status === 'NO_SHOW')
@@ -173,7 +245,7 @@ export const DoctorDashboard = () => {
             return (
               <button
                 type="button"
-                className={`btn ${canConsult ? 'btn-primary' : 'btn-secondary'} btn-sm`}
+                className={`btn ${canConsult ? 'btn-primary' : 'btn-secondary'} btn-sm${highlightConsultNow && canConsult ? ' consult-now-pulse' : ''}`}
                 disabled={!canConsult || startingAptId === nextApt.id}
                 onClick={() => void handleConsultNow(nextApt, true)}
                 title={
@@ -267,7 +339,20 @@ export const DoctorDashboard = () => {
               <ClockIcon size={20} className="text-teal" />
               <span>{language === 'bn' ? 'পরবর্তী রোগী' : 'Next Scheduled Patient'}</span>
             </h3>
-            {nextApt && <StatusBadge status={nextApt.status} />}
+            {nextApt && (
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                <StatusBadge status={nextApt.status} />
+                {nextAptCountdown && (
+                  <span
+                    data-testid="next-visit-countdown"
+                    className={`doctor-countdown-pill${nextAptCountdown.isSoon ? ' is-soon' : ''}`}
+                  >
+                    <ClockIcon size={12} />
+                    <span>{nextAptCountdown.label}</span>
+                  </span>
+                )}
+              </div>
+            )}
           </div>
 
           {nextApt ? (
@@ -324,7 +409,7 @@ export const DoctorDashboard = () => {
               <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                 <button
                   type="button"
-                  className="btn btn-primary btn-sm"
+                  className={`btn btn-primary btn-sm${highlightConsultNow ? ' consult-now-pulse' : ''}`}
                   disabled={Boolean(nextApt.callClosed) || startingAptId === nextApt.id}
                   onClick={() => void handleConsultNow(nextApt, true)}
                   style={{ flex: 1, justifyContent: 'center' }}
