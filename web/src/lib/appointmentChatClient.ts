@@ -71,7 +71,7 @@ export function formatRemainingChatWindow(remainingMs: number, isBn: boolean): s
 export async function fetchInitialPaymentTimestamps(
   appointmentIds: string[]
 ): Promise<Record<string, string>> {
-  if (!isSupabaseConfigured || !supabase || appointmentIds.length === 0) {
+  if (!isSupabaseConfigured || typeof supabase?.from !== 'function' || appointmentIds.length === 0) {
     return {}
   }
   try {
@@ -143,7 +143,7 @@ function mapRow(row: Record<string, unknown>): AppointmentChatMessage {
 export async function fetchAppointmentChatMessages(
   appointmentId: string
 ): Promise<AppointmentChatMessage[]> {
-  if (!isSupabaseConfigured || !supabase || !appointmentId) return []
+  if (!isSupabaseConfigured || typeof supabase?.from !== 'function' || !appointmentId) return []
   try {
     const { data, error } = await supabase
       .from('appointment_chat_messages')
@@ -170,7 +170,7 @@ export async function sendAppointmentChatMessage(params: {
   if (!trimmed) {
     return { data: null, error: 'Message cannot be empty.' }
   }
-  if (!isSupabaseConfigured || !supabase) {
+  if (!isSupabaseConfigured || typeof supabase?.from !== 'function') {
     return { data: null, error: 'Chat service is unavailable right now.' }
   }
   try {
