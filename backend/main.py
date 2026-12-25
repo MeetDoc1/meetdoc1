@@ -660,9 +660,15 @@ def record_client_heartbeat(request: HeartbeatRequest, http_request: Request):
             request.route or "/heartbeat",
             platform=request.platform,
         )
-        raise HTTPException(
+        return JSONResponse(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail=f"Access blocked by MeetDoc Security Admin: {block.reason}",
+            content={
+                "detail": f"Access blocked by MeetDoc Security Admin: {block.reason}",
+                "blocked": True,
+                "ip": block.ip,
+                "reason": block.reason,
+                "expires_at": block.expires_at,
+            },
         )
 
     security_monitor.record_request(

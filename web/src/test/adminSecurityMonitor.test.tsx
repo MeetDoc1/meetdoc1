@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { AdminSecurityMonitor } from '../pages/admin/AdminSecurityMonitor'
+import { SecurityBlockGate } from '../components/SecurityBlockGate'
 import { ThemeProvider } from '../context/ThemeContext'
 import { LanguageProvider } from '../context/LanguageContext'
 import * as AppContextModule from '../context/AppContext'
@@ -146,5 +147,58 @@ describe('AdminSecurityMonitor Top-Down IP & Threat Page', () => {
         })
       )
     })
+  })
+
+  it('locks the entire platform behind "You are blocked by admin" on HTTP 403 heartbeat and unlocks when unblocked', async () => {
+    securityClient.resetClientHeartbeatState()
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            blocked: true,
+            ip: '103.238.115.144',
+            reason: 'Repeated unauthorized probes',
+            expires_at: null,
+          }),
+          { status: 403, headers: { 'Content-Type': 'application/json' } }
+        )
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ status: 'ok', blocked: false }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      )
+
+    try {
+      render(
+        <ThemeProvider>
+          <LanguageProvider>
+            <MemoryRouter>
+              <SecurityBlockGate>
+                <div>MeetDoc Protected Platform Content</div>
+              </SecurityBlockGate>
+            </MemoryRouter>
+          </LanguageProvider>
+        </ThemeProvider>
+      )
+
+      await waitFor(() => {
+        expect(screen.getByText(/You are blocked by admin/i)).toBeInTheDocument()
+        expect(screen.getByText(/Repeated unauthorized probes/i)).toBeInTheDocument()
+        expect(screen.queryByText(/MeetDoc Protected Platform Content/i)).not.toBeInTheDocument()
+      })
+
+      fireEvent.click(screen.getByRole('button', { name: /Check Access Status/i }))
+
+      await waitFor(() => {
+        expect(screen.getByText(/MeetDoc Protected Platform Content/i)).toBeInTheDocument()
+        expect(screen.queryByText(/You are blocked by admin/i)).not.toBeInTheDocument()
+      })
+    } finally {
+      fetchSpy.mockRestore()
+      securityClient.resetClientHeartbeatState()
+    }
   })
 })

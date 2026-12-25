@@ -450,7 +450,8 @@ class AiService {
   }
 
   /// Best-effort client heartbeat so mobile sessions register in Admin Live IP Monitor
-  Future<void> sendSecurityHeartbeat({
+  /// and detect when the admin has blocked this client's IP.
+  Future<SecurityHeartbeatResult?> sendSecurityHeartbeat({
     required String role,
     String? userLabel,
     String route = '/mobile',
@@ -469,11 +470,48 @@ class AiService {
         'route': route,
       }));
       final response = await request.close().timeout(const Duration(seconds: 5));
-      await response.drain<void>();
+      final bodyText = await response.transform(utf8.decoder).join();
+      if (response.statusCode == 403) {
+        Map<String, dynamic> decoded = {};
+        try {
+          final parsed = jsonDecode(bodyText);
+          if (parsed is Map<String, dynamic>) decoded = parsed;
+        } catch (_) {}
+        return SecurityHeartbeatResult(
+          blocked: true,
+          ip: decoded['ip']?.toString(),
+          reason: decoded['reason']?.toString() ??
+              decoded['detail']?.toString() ??
+              'Blocked by MeetDoc Security Admin',
+          expiresAt: decoded['expires_at']?.toString(),
+          detail: decoded['detail']?.toString(),
+        );
+      }
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        return const SecurityHeartbeatResult(blocked: false);
+      }
+      return null;
     } catch (_) {
-      // Heartbeat telemetry must never interrupt app navigation
+      // Heartbeat telemetry must never falsely block when offline
+      return null;
     } finally {
       client.close();
     }
   }
+}
+
+class SecurityHeartbeatResult {
+  final bool blocked;
+  final String? ip;
+  final String? reason;
+  final String? expiresAt;
+  final String? detail;
+
+  const SecurityHeartbeatResult({
+    required this.blocked,
+    this.ip,
+    this.reason,
+    this.expiresAt,
+    this.detail,
+  });
 }

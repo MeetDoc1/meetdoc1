@@ -139,33 +139,68 @@ export async function simulateSuspiciousIp(
   return handleResponse<{ status: string; record: TrackedIpRecord }>(res)
 }
 
+export interface IpBlockStatus {
+  blocked: boolean
+  ip?: string
+  reason?: string
+  expiresAt?: string | null
+  detail?: string
+}
+
 const HEARTBEAT_COOLDOWN_MS = 60_000
 const HEARTBEAT_MIN_GAP_MS = 5_000
 
 let heartbeatCooldownUntil = 0
 let lastHeartbeatKey = ''
 let lastHeartbeatAt = 0
+let currentIpBlockStatus: IpBlockStatus | null = null
+const blockStatusListeners = new Set<(status: IpBlockStatus | null) => void>()
+
+function emitIpBlockStatus(next: IpBlockStatus | null): void {
+  const prevKey = currentIpBlockStatus ? JSON.stringify(currentIpBlockStatus) : ''
+  const nextKey = next ? JSON.stringify(next) : ''
+  if (prevKey === nextKey) return
+  currentIpBlockStatus = next
+  blockStatusListeners.forEach((listener) => listener(currentIpBlockStatus))
+}
+
+export function getCurrentIpBlockStatus(): IpBlockStatus | null {
+  return currentIpBlockStatus
+}
+
+export function subscribeIpBlockStatus(
+  listener: (status: IpBlockStatus | null) => void
+): () => void {
+  blockStatusListeners.add(listener)
+  listener(currentIpBlockStatus)
+  return () => {
+    blockStatusListeners.delete(listener)
+  }
+}
 
 export function resetClientHeartbeatState(): void {
   heartbeatCooldownUntil = 0
   lastHeartbeatKey = ''
   lastHeartbeatAt = 0
+  currentIpBlockStatus = null
+  blockStatusListeners.forEach((listener) => listener(null))
 }
 
 export async function sendClientHeartbeat(payload: {
   role: 'public' | 'patient' | 'doctor' | 'admin'
   userLabel?: string
   route?: string
-}): Promise<void> {
+  force?: boolean
+}): Promise<IpBlockStatus | null> {
   const now = Date.now()
-  if (now < heartbeatCooldownUntil) {
-    return
+  if (!payload.force && now < heartbeatCooldownUntil) {
+    return currentIpBlockStatus
   }
 
   const route = payload.route || '/'
   const dedupeKey = `${payload.role}:${route}`
-  if (dedupeKey === lastHeartbeatKey && now - lastHeartbeatAt < HEARTBEAT_MIN_GAP_MS) {
-    return
+  if (!payload.force && dedupeKey === lastHeartbeatKey && now - lastHeartbeatAt < HEARTBEAT_MIN_GAP_MS) {
+    return currentIpBlockStatus
   }
   lastHeartbeatKey = dedupeKey
   lastHeartbeatAt = now
@@ -186,12 +221,41 @@ export async function sendClientHeartbeat(payload: {
         route,
       }),
     })
+    if (res.status === 403) {
+      let body: {
+        blocked?: boolean
+        ip?: string
+        reason?: string
+        expires_at?: string | null
+        detail?: string
+      } = {}
+      try {
+        body = (await res.json()) as typeof body
+      } catch {
+        // Fallback when 403 body is empty
+      }
+      const nextStatus: IpBlockStatus = {
+        blocked: true,
+        ip: body.ip,
+        reason: body.reason || body.detail || 'Blocked by MeetDoc Security Admin',
+        expiresAt: body.expires_at ?? null,
+        detail: body.detail,
+      }
+      heartbeatCooldownUntil = 0
+      emitIpBlockStatus(nextStatus)
+      return nextStatus
+    }
     if (!res.ok) {
       heartbeatCooldownUntil = Date.now() + HEARTBEAT_COOLDOWN_MS
-    } else {
-      heartbeatCooldownUntil = 0
+      return currentIpBlockStatus
     }
+    heartbeatCooldownUntil = 0
+    if (currentIpBlockStatus?.blocked) {
+      emitIpBlockStatus(null)
+    }
+    return null
   } catch {
     heartbeatCooldownUntil = Date.now() + HEARTBEAT_COOLDOWN_MS
+    return currentIpBlockStatus
   }
 }

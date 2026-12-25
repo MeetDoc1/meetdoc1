@@ -94,6 +94,16 @@ class AppState extends ChangeNotifier {
   List<MedicationReminder> _medicationReminders = [];
   List<CallScreenshotRecord> _callScreenshots = [];
 
+  bool _isIpBlocked = false;
+  String? _ipBlockReason;
+  String? _ipBlockedAddress;
+  String? _ipBlockExpiresAt;
+
+  bool get isIpBlocked => _isIpBlocked;
+  String? get ipBlockReason => _ipBlockReason;
+  String? get ipBlockedAddress => _ipBlockedAddress;
+  String? get ipBlockExpiresAt => _ipBlockExpiresAt;
+
   AppState({DateTime Function()? nowProvider})
     : _nowProvider = nowProvider ?? SupabaseConfig.clinicNow {
     final tomorrow = _nowProvider().add(const Duration(days: 1));
@@ -111,10 +121,12 @@ class AppState extends ChangeNotifier {
         (_) {
           _eligibilityTickCount += 1;
           notifyListeners();
+          if (isAuthenticated || _isIpBlocked) {
+            unawaited(_sendMobileSecurityHeartbeat());
+          }
           if (_eligibilityTickCount % 4 == 0 && isAuthenticated) {
             unawaited(processUpcoming1hMeetingReminders());
             unawaited(_reconcileScheduleDelaysInBackground());
-            unawaited(_sendMobileSecurityHeartbeat());
           } else if (_eligibilityTickCount % 2 == 0 && isAuthenticated) {
             unawaited(processDueMedicineReminders());
           }
@@ -1420,17 +1432,32 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  Future<void> checkSecurityBlockStatus() async {
+    await _sendMobileSecurityHeartbeat();
+  }
+
   Future<void> _sendMobileSecurityHeartbeat() async {
-    if (!SupabaseConfig.isConfigured ||
-        !SupabaseConfig.isInitialized ||
-        !isAuthenticated) {
+    if (!SupabaseConfig.isConfigured || !SupabaseConfig.isInitialized) {
       return;
     }
-    await AiService().sendSecurityHeartbeat(
-      role: _currentRole,
-      userLabel: _authFullName ?? _authEmail,
-      route: '/mobile/$_currentRole',
+    final result = await AiService().sendSecurityHeartbeat(
+      role: isAuthenticated ? _currentRole : 'public',
+      userLabel: isAuthenticated ? (_authFullName ?? _authEmail) : 'Guest Visitor',
+      route: isAuthenticated ? '/mobile/$_currentRole' : '/mobile',
     );
+    if (result == null) return;
+    final changed =
+        _isIpBlocked != result.blocked ||
+        _ipBlockReason != result.reason ||
+        _ipBlockedAddress != result.ip ||
+        _ipBlockExpiresAt != result.expiresAt;
+    if (changed) {
+      _isIpBlocked = result.blocked;
+      _ipBlockReason = result.blocked ? result.reason : null;
+      _ipBlockedAddress = result.blocked ? result.ip : null;
+      _ipBlockExpiresAt = result.blocked ? result.expiresAt : null;
+      notifyListeners();
+    }
   }
 
   List<String> getAvailableSlots(
