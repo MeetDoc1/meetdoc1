@@ -4,7 +4,6 @@ import {
   UsersIcon,
   StethoscopeIcon,
   CalendarIcon,
-  DollarSignIcon,
   CheckCircleIcon,
   AlertCircleIcon,
 } from '../../components/Icons'
@@ -28,8 +27,16 @@ export const AdminDashboard = () => {
   const completedConsultations = effectiveAppointments.filter((a) => a.status === 'COMPLETED').length
   const cancelledAppointments = effectiveAppointments.filter((a) => a.status === 'CANCELLED').length
   const noShows = effectiveAppointments.filter((a) => a.status === 'NO_SHOW').length
+  const pendingOrUpcoming = Math.max(
+    0,
+    totalAppointments - completedConsultations - cancelledAppointments - noShows
+  )
 
-  // Financial totals
+  const cancellationPct =
+    totalAppointments > 0 ? Math.round((cancelledAppointments / totalAppointments) * 100) : 0
+  const noShowPct = totalAppointments > 0 ? Math.round((noShows / totalAppointments) * 100) : 0
+
+  // Financial totals (PAID transactions represent gross settled volume before separate REFUNDED rows)
   const totalGrossVolume = transactions
     .filter((t) => t.status === 'PAID')
     .reduce((sum, t) => sum + t.totalAmount, 0)
@@ -50,7 +57,7 @@ export const AdminDashboard = () => {
     return Object.entries(counts)
   }, [doctors])
 
-  // Monthly trend mock data
+  // Monthly trend demo data
   const monthlyTrends = [
     { month: 'Jun', visits: 18, revenue: 14400 },
     { month: 'Jul', visits: 24, revenue: 19200 },
@@ -83,24 +90,27 @@ export const AdminDashboard = () => {
         </div>
 
         {/* Date Filter selector */}
-        <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+        <div className="admin-timeframe-group" role="group" aria-label="Analytics timeframe">
           <button
             type="button"
-            className={`filter-btn-pill ${dateRange === '30days' ? 'active' : ''}`}
+            className={`admin-timeframe-btn ${dateRange === '30days' ? 'is-active' : ''}`}
+            aria-pressed={dateRange === '30days'}
             onClick={() => setDateRange('30days')}
           >
             Last 30 Days
           </button>
           <button
             type="button"
-            className={`filter-btn-pill ${dateRange === '90days' ? 'active' : ''}`}
+            className={`admin-timeframe-btn ${dateRange === '90days' ? 'is-active' : ''}`}
+            aria-pressed={dateRange === '90days'}
             onClick={() => setDateRange('90days')}
           >
             Last Quarter
           </button>
           <button
             type="button"
-            className={`filter-btn-pill ${dateRange === 'year' ? 'active' : ''}`}
+            className={`admin-timeframe-btn ${dateRange === 'year' ? 'is-active' : ''}`}
+            aria-pressed={dateRange === 'year'}
             onClick={() => setDateRange('year')}
           >
             YTD 2026
@@ -108,97 +118,127 @@ export const AdminDashboard = () => {
         </div>
       </div>
 
-      {/* 8 Primary Summary Cards */}
-      <div className="stat-cards-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))' }}>
-        <div className="stat-card">
-          <div>
+      {/* Balanced 4x2 KPI Card Grid — Row 1: Operations | Row 2: Issues & Revenue */}
+      <div className="admin-kpi-grid">
+        {/* Row 1: Operations */}
+        <div className="stat-card admin-kpi-card">
+          <div className="admin-kpi-header">
             <div className="stat-card-label">Registered Patients</div>
-            <div className="stat-card-value">{totalPatients}</div>
-            <div className="stat-card-sub">Active platform users</div>
+            <div className="stat-card-icon-wrap icon-blue">
+              <UsersIcon size={20} />
+            </div>
           </div>
-          <div className="stat-card-icon-wrap icon-blue">
-            <UsersIcon size={22} />
+          <div className="admin-kpi-body">
+            <div className="stat-card-value">{totalPatients.toLocaleString()}</div>
+            <div className="admin-kpi-sub">Active platform users</div>
           </div>
         </div>
 
-        <div className="stat-card">
-          <div>
+        <div className="stat-card admin-kpi-card">
+          <div className="admin-kpi-header">
             <div className="stat-card-label">Verified Doctors</div>
-            <div className="stat-card-value">{verifiedDoctors}</div>
-            <div className="stat-card-sub">BMDC council validated</div>
+            <div className="stat-card-icon-wrap icon-teal">
+              <StethoscopeIcon size={20} />
+            </div>
           </div>
-          <div className="stat-card-icon-wrap icon-teal">
-            <StethoscopeIcon size={22} />
+          <div className="admin-kpi-body">
+            <div className="stat-card-value">{verifiedDoctors.toLocaleString()}</div>
+            <div className="admin-kpi-sub">BMDC council validated</div>
           </div>
         </div>
 
-        <div className="stat-card">
-          <div>
+        <div className="stat-card admin-kpi-card">
+          <div className="admin-kpi-header">
             <div className="stat-card-label">Total Appointments</div>
-            <div className="stat-card-value">{totalAppointments}</div>
-            <div className="stat-card-sub">Recorded across all doctors</div>
+            <div className="stat-card-icon-wrap icon-green">
+              <CalendarIcon size={20} />
+            </div>
           </div>
-          <div className="stat-card-icon-wrap icon-green">
-            <CalendarIcon size={22} />
+          <div className="admin-kpi-body">
+            <div className="stat-card-value">{totalAppointments.toLocaleString()}</div>
+            <div className="admin-kpi-sub">
+              {pendingOrUpcoming > 0
+                ? `${pendingOrUpcoming.toLocaleString()} upcoming / pending`
+                : 'Recorded across all doctors'}
+            </div>
           </div>
         </div>
 
-        <div className="stat-card">
-          <div>
+        <div className="stat-card admin-kpi-card">
+          <div className="admin-kpi-header">
             <div className="stat-card-label">Completed Consults</div>
-            <div className="stat-card-value">{completedConsultations}</div>
-            <div className="stat-card-sub">Rx & Notes issued</div>
+            <div className="stat-card-icon-wrap icon-teal">
+              <CheckCircleIcon size={20} />
+            </div>
           </div>
-          <div className="stat-card-icon-wrap icon-teal">
-            <CheckCircleIcon size={22} />
+          <div className="admin-kpi-body">
+            <div className="stat-card-value">{completedConsultations.toLocaleString()}</div>
+            <div className="admin-kpi-sub">Rx &amp; Notes issued</div>
           </div>
         </div>
 
-        <div className="stat-card">
-          <div>
+        {/* Row 2: Issues & Revenue */}
+        <div className="stat-card admin-kpi-card">
+          <div className="admin-kpi-header">
             <div className="stat-card-label">Cancellations</div>
-            <div className="stat-card-value">{cancelledAppointments}</div>
-            <div className="stat-card-sub">Advance refunds processed</div>
+            <div className="stat-card-icon-wrap icon-amber">
+              <AlertCircleIcon size={20} />
+            </div>
           </div>
-          <div className="stat-card-icon-wrap icon-amber">
-            <AlertCircleIcon size={22} />
+          <div className="admin-kpi-body">
+            <div className="admin-kpi-value-row">
+              <div className="stat-card-value">{cancelledAppointments.toLocaleString()}</div>
+              <span className="admin-kpi-pct-pill is-amber">{cancellationPct}%</span>
+            </div>
+            <div className="admin-kpi-sub">Advance refunds processed</div>
           </div>
         </div>
 
-        <div className="stat-card">
-          <div>
+        <div className="stat-card admin-kpi-card">
+          <div className="admin-kpi-header">
             <div className="stat-card-label">Patient No-Shows</div>
-            <div className="stat-card-value">{noShows}</div>
-            <div className="stat-card-sub">Forfeited consultation fees</div>
+            <div className="stat-card-icon-wrap icon-rose">
+              <AlertCircleIcon size={20} />
+            </div>
           </div>
-          <div className="stat-card-icon-wrap icon-rose">
-            <AlertCircleIcon size={22} />
+          <div className="admin-kpi-body">
+            <div className="admin-kpi-value-row">
+              <div className="stat-card-value">{noShows.toLocaleString()}</div>
+              <span className="admin-kpi-pct-pill is-rose">{noShowPct}%</span>
+            </div>
+            <div className="admin-kpi-sub">Forfeited consultation fees</div>
           </div>
         </div>
 
-        <div className="stat-card">
-          <div>
+        <div className="stat-card admin-kpi-card">
+          <div className="admin-kpi-header">
             <div className="stat-card-label">Gross Transacted</div>
+            <div className="stat-card-icon-wrap icon-blue" aria-hidden="true">
+              <span className="admin-bdt-icon">৳</span>
+            </div>
+          </div>
+          <div className="admin-kpi-body">
             <div className="stat-card-value" style={{ color: 'var(--color-primary)' }}>
               ৳{totalGrossVolume.toLocaleString()}
             </div>
-            <div className="stat-card-sub">bKash, Nagad, Cards</div>
-          </div>
-          <div className="stat-card-icon-wrap icon-blue">
-            <DollarSignIcon size={22} />
+            <div className="admin-kpi-sub">bKash, Nagad, Cards</div>
           </div>
         </div>
 
-        <div className="stat-card">
-          <div>
+        <div className="stat-card admin-kpi-card">
+          <div className="admin-kpi-header">
             <div className="stat-card-label">Platform 25% Revenue</div>
+            <div className="stat-card-icon-wrap icon-green" aria-hidden="true">
+              <span className="admin-bdt-icon">৳</span>
+            </div>
+          </div>
+          <div className="admin-kpi-body">
             <div className="stat-card-value" style={{ color: 'var(--color-secondary)' }}>
               ৳{platformRevenue.toLocaleString()}
             </div>
-            <div className="stat-card-sub">৳{totalRefunded} refunded</div>
-          </div>
-          <div className="stat-card-icon-wrap icon-green">
-            <DollarSignIcon size={22} />
+            <div className="admin-kpi-sub">
+              Gross (before ৳{totalRefunded.toLocaleString()} refunded)
+            </div>
           </div>
         </div>
       </div>
@@ -209,9 +249,14 @@ export const AdminDashboard = () => {
         <div className="dashboard-card">
           <div className="dashboard-card-header">
             <div>
-              <h3 className="dashboard-card-title">Consultation Volume & Revenue Growth</h3>
-              <span style={{ fontSize: '0.8rem', color: 'var(--color-text-muted)' }}>
-                Monthly simulated growth trajectory (BDT ৳)
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                <h3 className="dashboard-card-title" style={{ margin: 0 }}>
+                  Consultation Volume &amp; Revenue Growth
+                </h3>
+                <span className="admin-demo-badge">Demo Data</span>
+              </div>
+              <span className="admin-chart-sub">
+                Monthly growth trajectory (BDT ৳)
               </span>
             </div>
           </div>
@@ -233,7 +278,7 @@ export const AdminDashboard = () => {
                       borderRadius: '6px 6px 0 0',
                       transition: 'height 0.3s ease',
                     }}
-                    title={`${trend.visits} visits, ৳${trend.revenue}`}
+                    title={`${trend.visits} visits, ৳${trend.revenue.toLocaleString()}`}
                   />
                   <span style={{ fontSize: '0.78rem', color: 'var(--color-text-muted)', marginTop: '8px', fontWeight: 600 }}>
                     {trend.month}
@@ -249,7 +294,7 @@ export const AdminDashboard = () => {
           <div className="dashboard-card-header">
             <div>
               <h3 className="dashboard-card-title">Specialist Breakdown</h3>
-              <span style={{ fontSize: '0.8rem', color: 'var(--color-text-muted)' }}>
+              <span className="admin-chart-sub">
                 Provider distribution across medical departments
               </span>
             </div>
@@ -257,12 +302,15 @@ export const AdminDashboard = () => {
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', padding: '0.5rem 0' }}>
             {specialtyCounts.map(([spec, count]) => {
-              const percent = Math.round((count / doctors.length) * 100)
+              const percent = doctors.length > 0 ? Math.round((count / doctors.length) * 100) : 0
+              const doctorLabel = count === 1 ? 'doctor' : 'doctors'
               return (
                 <div key={spec}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.82rem', marginBottom: '4px' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.84rem', marginBottom: '4px' }}>
                     <strong>{spec}</strong>
-                    <span style={{ color: 'var(--color-text-muted)' }}>{count} doctors ({percent}%)</span>
+                    <span className="admin-chart-sub" style={{ margin: 0 }}>
+                      {count} {doctorLabel} ({percent}%)
+                    </span>
                   </div>
                   <div style={{ height: '8px', backgroundColor: 'var(--color-bg-card-alt)', borderRadius: '9999px', overflow: 'hidden' }}>
                     <div
