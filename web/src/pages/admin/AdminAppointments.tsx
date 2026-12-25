@@ -9,7 +9,7 @@ import { ConsultationVideoRoom } from '../../components/common/ConsultationVideo
 import { useApp } from '../../context/AppContext'
 import { useLanguage } from '../../context/useLanguage'
 import { formatDisplayId } from '../../utils/displayId'
-import { withEffectiveAppointmentStatus } from '../../utils/callEligibility'
+import { isLiveCallRunning, withEffectiveAppointmentStatus } from '../../utils/callEligibility'
 import { matchDoctorSpecialty, resolveSpecialtyOptions } from '../../constants/specialties'
 import type { Appointment } from '../../types/models'
 
@@ -210,10 +210,7 @@ export const AdminAppointments = () => {
                   <td><StatusBadge status={apt.status} /></td>
                   <td style={{ textAlign: 'right' }}>
                     <div style={{ display: 'inline-flex', gap: '6px', justifyContent: 'flex-end' }}>
-                      {(apt.status === 'IN_PROGRESS' ||
-                        apt.status === 'UPCOMING' ||
-                        apt.status === 'RESCHEDULED') &&
-                        !apt.callClosed && (
+                      {isLiveCallRunning(apt) && (
                           <button
                             type="button"
                             className="btn btn-primary"
@@ -225,12 +222,10 @@ export const AdminAppointments = () => {
                             <span>
                               {enteringCallId === apt.id
                                 ? 'Entering...'
-                                : apt.status === 'IN_PROGRESS'
-                                ? 'Enter Call'
-                                : 'Inspect Room'}
+                                : 'Enter Call'}
                             </span>
                           </button>
-                        )}
+                      )}
                       <button
                         type="button"
                         className="btn btn-secondary"

@@ -8,6 +8,7 @@ import {
 import { ConsultationVideoRoom } from '../../components/common/ConsultationVideoRoom'
 import { useApp } from '../../context/AppContext'
 import { formatDisplayId } from '../../utils/displayId'
+import { isLiveCallRunning } from '../../utils/callEligibility'
 import type { Appointment, AuditSession } from '../../types/models'
 
 export const AdminAudit = () => {
@@ -123,9 +124,10 @@ export const AdminAudit = () => {
             </thead>
             <tbody>
               {auditSessions.map((session) => {
-                const aptCustomId =
-                  session.appointmentCustomId ||
-                  appointments.find((a) => a.id === session.appointmentId)?.customId
+                const matchedApt = appointments.find((a) => a.id === session.appointmentId)
+                const aptCustomId = session.appointmentCustomId || matchedApt?.customId
+                const canEnterCall =
+                  session.status !== 'ENDED' && (!matchedApt || isLiveCallRunning(matchedApt))
                 return (
                 <tr key={session.id}>
                   <td><strong>{formatDisplayId(session.customId, session.id, 'Audit')}</strong></td>
@@ -165,7 +167,7 @@ export const AdminAudit = () => {
                   </td>
                   <td style={{ textAlign: 'right' }}>
                     <div style={{ display: 'inline-flex', gap: '6px', justifyContent: 'flex-end' }}>
-                      {session.status !== 'ENDED' && (
+                      {canEnterCall && (
                         <button
                           type="button"
                           className="btn btn-primary"
@@ -309,20 +311,28 @@ export const AdminAudit = () => {
             </div>
 
             <div className="modal-footer">
-              {activeSimulationSession.status !== 'ENDED' && (
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  onClick={() => {
-                    const target = activeSimulationSession
-                    setActiveSimulationSession(null)
-                    void handleEnterCallFromAudit(target)
-                  }}
-                >
-                  <VideoIcon size={14} />
-                  <span>Enter Live Call</span>
-                </button>
-              )}
+              {(() => {
+                const matchedApt = appointments.find(
+                  (a) => a.id === activeSimulationSession.appointmentId
+                )
+                const canEnterModalCall =
+                  activeSimulationSession.status !== 'ENDED' &&
+                  (!matchedApt || isLiveCallRunning(matchedApt))
+                return canEnterModalCall ? (
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={() => {
+                      const target = activeSimulationSession
+                      setActiveSimulationSession(null)
+                      void handleEnterCallFromAudit(target)
+                    }}
+                  >
+                    <VideoIcon size={14} />
+                    <span>Enter Live Call</span>
+                  </button>
+                ) : null
+              })()}
               <button
                 type="button"
                 className="btn btn-secondary"

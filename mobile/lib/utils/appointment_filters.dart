@@ -39,23 +39,34 @@ String effectiveAppointmentStatus(
       ? appointment.durationMinutes
       : 20;
   final endUtc = startUtc.add(Duration(minutes: duration));
+
+  // Stale IN_PROGRESS calls (even before slot end) must not appear live when heartbeat stopped
+  if (appointment.status == 'IN_PROGRESS') {
+    if (appointment.callClosed) return 'COMPLETED';
+    final heartbeatUtc = appointment.callLastHeartbeatAt?.toUtc();
+    if (heartbeatUtc != null) {
+      final heartbeatClinicClock = heartbeatUtc.add(const Duration(hours: 6));
+      if (clinicNowUtc.difference(heartbeatClinicClock) >
+          staleCallHeartbeatTimeout) {
+        if (clinicNowUtc.isAfter(endUtc)) {
+          return (!appointment.doctorEverJoined &&
+                  !appointment.patientEverJoined)
+              ? 'NO_SHOW'
+              : 'COMPLETED';
+        }
+        return appointment.rescheduledFromId != null
+            ? 'RESCHEDULED'
+            : 'UPCOMING';
+      }
+    }
+  }
+
   if (!clinicNowUtc.isAfter(endUtc)) return appointment.status;
 
   if (appointment.status == 'IN_PROGRESS') {
     if (appointment.callClosed ||
         (!appointment.doctorInCall && !appointment.patientInCall)) {
       return 'COMPLETED';
-    }
-    final heartbeatUtc = appointment.callLastHeartbeatAt?.toUtc();
-    if (heartbeatUtc != null) {
-      final heartbeatClinicClock = heartbeatUtc.add(const Duration(hours: 6));
-      if (clinicNowUtc.difference(heartbeatClinicClock) >
-          staleCallHeartbeatTimeout) {
-        return (!appointment.doctorEverJoined &&
-                !appointment.patientEverJoined)
-            ? 'NO_SHOW'
-            : 'COMPLETED';
-      }
     }
     return 'IN_PROGRESS';
   }

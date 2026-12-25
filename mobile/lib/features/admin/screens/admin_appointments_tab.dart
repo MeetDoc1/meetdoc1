@@ -244,20 +244,16 @@ class _AdminAppointmentsTabState extends State<AdminAppointmentsTab> {
                         ),
                       ],
                     ),
-                    if ((effectiveAppointmentStatus(apt, clinicNow) == 'IN_PROGRESS' ||
-                            effectiveAppointmentStatus(apt, clinicNow) == 'UPCOMING' ||
-                            effectiveAppointmentStatus(apt, clinicNow) == 'RESCHEDULED') &&
+                    if (effectiveAppointmentStatus(apt, clinicNow) == 'IN_PROGRESS' &&
                         !apt.callClosed) ...[
                       const SizedBox(height: 10),
                       SizedBox(
                         width: double.infinity,
                         child: FilledButton.tonalIcon(
                           icon: const Icon(Icons.video_call_rounded, size: 18),
-                          label: Text(
-                            effectiveAppointmentStatus(apt, clinicNow) == 'IN_PROGRESS'
-                                ? 'Enter Ongoing Call (Audit)'
-                                : 'Inspect Video Room',
-                            style: const TextStyle(
+                          label: const Text(
+                            'Enter Ongoing Call (Audit)',
+                            style: TextStyle(
                               fontWeight: FontWeight.bold,
                               fontSize: 12,
                             ),

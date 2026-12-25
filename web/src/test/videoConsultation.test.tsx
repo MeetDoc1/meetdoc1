@@ -1025,4 +1025,67 @@ describe('Video Consultation Room (WebRTC + Jitsi Fallback & Portal Integration)
     expect(screen.getByRole('button', { name: /Reschedule Free/i })).toBeEnabled()
     expect(screen.getByRole('button', { name: /100% Refund/i })).toBeEnabled()
   })
+
+  it('hides Enter Call / Inspect Room when no call is actively running and resets stale future IN_PROGRESS heartbeats', () => {
+    const now = Date.now()
+    const staleHeartbeatIso = new Date(now - 10 * 60 * 1000).toISOString()
+    const freshHeartbeatIso = new Date(now - 30 * 1000).toISOString()
+
+    const staleApt = makeApt({
+      id: 'apt-stale-future',
+      customId: 'APT-9301',
+      date: '2099-12-27',
+      time: '10:20',
+      status: 'IN_PROGRESS',
+      doctorInCall: true,
+      callClosed: false,
+      callLastHeartbeatAt: staleHeartbeatIso,
+    })
+
+    const upcomingApt = makeApt({
+      id: 'apt-upcoming-only',
+      customId: 'APT-9302',
+      date: '2099-12-27',
+      time: '19:40',
+      status: 'UPCOMING',
+      callClosed: false,
+    })
+
+    const liveApt = makeApt({
+      id: 'apt-live-now',
+      customId: 'APT-9303',
+      date: '2099-12-27',
+      time: '20:00',
+      status: 'IN_PROGRESS',
+      doctorInCall: true,
+      callClosed: false,
+      callLastHeartbeatAt: freshHeartbeatIso,
+    })
+
+    expect(resolveEffectiveAppointmentStatus(staleApt, now)).toBe('UPCOMING')
+
+    mockedUseApp.mockReturnValue({
+      appointments: [staleApt, upcomingApt, liveApt],
+      doctors: [{ id: 'doc-1', name: 'Dr. Nadia Islam' }],
+      specialties: [],
+      transactions: [],
+      authUser: { id: 'adm-1', fullName: 'Admin User', role: 'admin' },
+      enterConsultationCall: vi.fn(),
+      heartbeatConsultationCall: vi.fn(),
+      leaveConsultationCall: vi.fn(),
+      uploadCallScreenshot: vi.fn(),
+    } as unknown as ReturnType<typeof useApp>)
+
+    render(
+      <MemoryRouter>
+        <LanguageProvider>
+          <AdminAppointments />
+        </LanguageProvider>
+      </MemoryRouter>
+    )
+
+    expect(screen.queryByRole('button', { name: /Inspect Room/i })).not.toBeInTheDocument()
+    const enterCallButtons = screen.getAllByRole('button', { name: /Enter Call/i })
+    expect(enterCallButtons).toHaveLength(1)
+  })
 })
