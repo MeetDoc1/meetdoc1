@@ -18,6 +18,7 @@ import android.os.HandlerThread
 import android.os.Looper
 import android.provider.Settings
 import android.view.PixelCopy
+import android.view.WindowManager
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import io.flutter.embedding.android.FlutterActivity
@@ -53,6 +54,22 @@ class MainActivity : FlutterActivity() {
 
     MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "meetdoc/call_snapshot")
       .setMethodCallHandler { call, result ->
+        if (call.method == "setDoctorScreenProtection") {
+          val enabled = call.argument<Boolean>("enabled") ?: false
+          runOnUiThread {
+            try {
+              if (enabled) {
+                window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+              } else {
+                window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+              }
+              result.success(true)
+            } catch (e: Exception) {
+              result.error("SECURE_FLAG_FAILED", e.message, null)
+            }
+          }
+          return@setMethodCallHandler
+        }
         if (call.method == "renderJpgSnapshot") {
           try {
             val elapsedLabel = call.argument<String>("elapsedLabel") ?: "00:00"

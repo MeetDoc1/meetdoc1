@@ -122,6 +122,9 @@ class _ConsultationRoomViewState extends State<ConsultationRoomView>
   void initState() {
     super.initState();
     VoiceNavigationBus.instance.setLiveCallActive(true);
+    if (widget.role == 'doctor') {
+      unawaited(_setDoctorScreenProtection(true));
+    }
     _rtc = WebRtcCallController(
       meetingRoomId: widget.appointment.meetingRoomId.isNotEmpty
           ? widget.appointment.meetingRoomId
@@ -166,8 +169,21 @@ class _ConsultationRoomViewState extends State<ConsultationRoomView>
     if (mounted) setState(() {});
   }
 
+  Future<void> _setDoctorScreenProtection(bool enabled) async {
+    try {
+      await _snapshotChannel.invokeMethod<bool>('setDoctorScreenProtection', {
+        'enabled': enabled,
+      });
+    } catch (_) {
+      // Safe no-op in widget tests or non-Android platforms
+    }
+  }
+
   @override
   void dispose() {
+    if (widget.role == 'doctor') {
+      unawaited(_setDoctorScreenProtection(false));
+    }
     VoiceNavigationBus.instance.setLiveCallActive(false);
     _heartbeatTimer?.cancel();
     _screenshotScheduler?.dispose();
@@ -883,7 +899,7 @@ class _ConsultationRoomViewState extends State<ConsultationRoomView>
                               ),
                             ),
                             Text(
-                              'E2EE WebRTC${_rtc.hasTurnRelay ? (_rtc.forceRelay ? ' · Relay Forced' : ' · Relay') : ''} • $_roomSlug${_rtc.adminObserverActive ? ' • Admin Audit' : ''}${_uploadedSnapshotCount > 0 ? ' • $_uploadedSnapshotCount snaps' : ''}',
+                              'E2EE WebRTC${_rtc.hasTurnRelay ? (_rtc.forceRelay ? ' · Relay Forced' : ' · Relay') : ''} • $_roomSlug${widget.role == 'doctor' ? ' • Anti-Screenshot Active' : ''}${_rtc.adminObserverActive ? ' • Admin Audit' : ''}${_uploadedSnapshotCount > 0 ? ' • $_uploadedSnapshotCount snaps' : ''}',
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
                                 color: Colors.white60,
