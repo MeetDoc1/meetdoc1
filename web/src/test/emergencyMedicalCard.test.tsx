@@ -178,4 +178,55 @@ describe('Digital Emergency Medical Card (/patient/profile)', () => {
     expect(updateSpy).not.toHaveBeenCalled()
     expect(screen.getByRole('button', { name: /Downloaded!/i })).toBeInTheDocument()
   })
+
+  it('copies formatted English and Bangla emergency summaries to clipboard with 2-second Copied state', async () => {
+    const writeTextMock = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: writeTextMock },
+    })
+
+    const updateSpy = vi.fn().mockResolvedValue({ success: true })
+    vi.spyOn(AppContextModule, 'useApp').mockReturnValue({
+      currentPatient: samplePatient,
+      dataLoading: false,
+      appointments: [],
+      notifications: [],
+      doctors: [],
+      medicalRecords: [],
+      unreadNotificationCount: 0,
+      updatePatientProfile: updateSpy,
+      uploadUserAvatar: vi.fn(),
+    } as unknown as ReturnType<typeof AppContextModule.useApp>)
+
+    render(
+      <LanguageProvider>
+        <MemoryRouter>
+          <PatientProfile />
+        </MemoryRouter>
+      </LanguageProvider>
+    )
+
+    // English copy
+    fireEvent.click(screen.getByRole('button', { name: /Copy Emergency Summary/i }))
+    expect(await screen.findByRole('button', { name: /Copied!/i })).toBeInTheDocument()
+    expect(writeTextMock).toHaveBeenCalledTimes(1)
+    const enCopied = writeTextMock.mock.calls[0][0] as string
+    expect(enCopied).toContain('Name: Anisur Rahman')
+    expect(enCopied).toContain('Blood Group: B+')
+    expect(enCopied).toContain('Address: House 12, Dhanmondi, Dhaka')
+    expect(enCopied).toContain('Emergency Contact: Karim Rahman (Brother) — 01899990000')
+    expect(updateSpy).not.toHaveBeenCalled()
+
+    // Switch to Bangla and copy again
+    fireEvent.click(screen.getByRole('button', { name: /বাংলা \(Bengali\)/i }))
+    fireEvent.click(screen.getByRole('button', { name: /কপি হয়েছে!|জরুরি তথ্য কপি করুন/i }))
+    expect(await screen.findByRole('button', { name: /কপি হয়েছে!/i })).toBeInTheDocument()
+    expect(writeTextMock).toHaveBeenCalledTimes(2)
+    const bnCopied = writeTextMock.mock.calls[1][0] as string
+    expect(bnCopied).toContain('নাম: আনিসুর রহমান (Anisur Rahman)')
+    expect(bnCopied).toContain('রক্তের গ্রুপ: B+')
+    expect(bnCopied).toContain('ঠিকানা: House 12, Dhanmondi, Dhaka')
+    expect(bnCopied).toContain('জরুরি যোগাযোগ: Karim Rahman (Brother) — 01899990000')
+  })
 })

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   UserIcon,
   CheckCircleIcon,
@@ -10,6 +10,7 @@ import { useLanguage } from '../../context/useLanguage'
 import { useApp } from '../../context/AppContext'
 import { MedicationReminderSettingsCard } from '../../components/common/MedicationReminderSettingsCard'
 import { DigitalEmergencyMedicalCard } from '../../components/patient/DigitalEmergencyMedicalCard'
+import { formatEmergencySummaryText } from '../../utils/qrCodeGenerator'
 
 import type { PatientProfile as PatientProfileModel } from '../../types/models'
 
@@ -55,6 +56,68 @@ const PatientProfileForm = ({ currentPatient }: { currentPatient: PatientProfile
   const [savedSuccess, setSavedSuccess] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
   const [isSaving, setIsSaving] = useState(false)
+  const [copiedEmergency, setCopiedEmergency] = useState(false)
+  const copyTimerRef = useRef<number | null>(null)
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current)
+      }
+    }
+  }, [])
+
+  const handleCopyEmergencySummary = async () => {
+    const summaryText = formatEmergencySummaryText(
+      {
+        name,
+        nameBn,
+        bloodGroup,
+        address,
+        emergencyName,
+        emergencyRel,
+        emergencyPhone,
+      },
+      language
+    )
+
+    let copied = false
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(summaryText)
+        copied = true
+      }
+    } catch {
+      copied = false
+    }
+
+    if (!copied) {
+      try {
+        const textarea = document.createElement('textarea')
+        textarea.value = summaryText
+        textarea.setAttribute('readonly', '')
+        textarea.style.position = 'fixed'
+        textarea.style.opacity = '0'
+        document.body.appendChild(textarea)
+        textarea.select()
+        copied = document.execCommand('copy')
+        document.body.removeChild(textarea)
+      } catch {
+        copied = false
+      }
+    }
+
+    if (copied) {
+      setCopiedEmergency(true)
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current)
+      }
+      copyTimerRef.current = window.setTimeout(() => {
+        setCopiedEmergency(false)
+        copyTimerRef.current = null
+      }, 2000)
+    }
+  }
 
   const handleAvatarChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
@@ -300,10 +363,69 @@ const PatientProfileForm = ({ currentPatient }: { currentPatient: PatientProfile
 
         {/* Emergency Contact */}
         <div className="dashboard-card">
-          <h3 className="dashboard-card-title" style={{ fontSize: '1.1rem', marginBottom: '1rem', display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <PhoneIcon size={18} className="text-teal" />
-            <span>{language === 'bn' ? 'জরুরি যোগাযোগের ব্যক্তি' : 'Emergency Contact'}</span>
-          </h3>
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: '8px',
+              marginBottom: '1rem',
+            }}
+          >
+            <h3 className="dashboard-card-title" style={{ fontSize: '1.1rem', margin: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <PhoneIcon size={18} className="text-teal" />
+              <span>{language === 'bn' ? 'জরুরি যোগাযোগের ব্যক্তি' : 'Emergency Contact'}</span>
+            </h3>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={() => void handleCopyEmergencySummary()}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                padding: '5px 11px',
+                fontSize: '0.78rem',
+                fontWeight: 600,
+                ...(copiedEmergency
+                  ? {
+                      backgroundColor: '#ecfdf5',
+                      borderColor: '#86efac',
+                      color: '#166534',
+                    }
+                  : {}),
+              }}
+            >
+              {copiedEmergency ? (
+                <CheckCircleIcon size={14} />
+              ) : (
+                <svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
+                  <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                </svg>
+              )}
+              <span>
+                {copiedEmergency
+                  ? language === 'bn'
+                    ? 'কপি হয়েছে!'
+                    : 'Copied!'
+                  : language === 'bn'
+                    ? 'জরুরি তথ্য কপি করুন'
+                    : 'Copy Emergency Summary'}
+              </span>
+            </button>
+          </div>
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))', gap: '1rem' }}>
             <div>

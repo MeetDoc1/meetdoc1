@@ -470,6 +470,51 @@ export function buildEmergencyQrText(data: EmergencyCardData): string {
   ].join('\n')
 }
 
+export function formatEmergencySummaryText(
+  data: Pick<
+    EmergencyCardData,
+    'name' | 'nameBn' | 'bloodGroup' | 'address' | 'emergencyName' | 'emergencyRel' | 'emergencyPhone'
+  >,
+  language: 'en' | 'bn' = 'en'
+): string {
+  const enName = data.name.trim()
+  const bnName = data.nameBn.trim()
+  const blood = data.bloodGroup.trim()
+  const addr = data.address.trim()
+  const iceName = data.emergencyName.trim()
+  const iceRel = data.emergencyRel.trim()
+  const icePhone = data.emergencyPhone.trim()
+
+  if (language === 'bn') {
+    const displayName =
+      bnName && enName && bnName !== enName
+        ? `${bnName} (${enName})`
+        : bnName || enName || 'দেওয়া হয়নি'
+    const contactBase = iceName || 'দেওয়া হয়নি'
+    const contactWithRel = iceRel ? `${contactBase} (${iceRel})` : contactBase
+    const contactLine = `${contactWithRel} — ${icePhone || 'দেওয়া হয়নি'}`
+    return [
+      'মিটডক জরুরি তথ্য',
+      `নাম: ${displayName}`,
+      `রক্তের গ্রুপ: ${blood || 'দেওয়া হয়নি'}`,
+      `ঠিকানা: ${addr || 'দেওয়া হয়নি'}`,
+      `জরুরি যোগাযোগ: ${contactLine}`,
+    ].join('\n')
+  }
+
+  const displayName = enName || bnName || 'Not provided'
+  const contactBase = iceName || 'Not provided'
+  const contactWithRel = iceRel ? `${contactBase} (${iceRel})` : contactBase
+  const contactLine = `${contactWithRel} — ${icePhone || 'Not provided'}`
+  return [
+    'MeetDoc Emergency Summary',
+    `Name: ${displayName}`,
+    `Blood Group: ${blood || 'Not provided'}`,
+    `Address: ${addr || 'Not provided'}`,
+    `Emergency Contact: ${contactLine}`,
+  ].join('\n')
+}
+
 function drawRoundedRect(
   ctx: CanvasRenderingContext2D,
   x: number,
