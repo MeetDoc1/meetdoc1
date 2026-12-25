@@ -10,6 +10,7 @@ import {
   FileTextIcon,
 } from '../../components/Icons'
 import { PatientPastRecordsModal } from '../../components/doctor/PatientPastRecordsModal'
+import { DoctorAvailabilityToggle } from '../../components/doctor/DoctorAvailabilityToggle'
 import { StatusBadge } from '../../components/common/StatusBadge'
 import { useLanguage } from '../../context/useLanguage'
 import { useApp } from '../../context/AppContext'
@@ -235,7 +236,12 @@ export const DoctorDashboard = () => {
         </div>
 
         {/* Quick Schedule Status */}
-        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+          <DoctorAvailabilityToggle
+            doctorId={currentDoctor.id}
+            initialAvailable={currentDoctor.isOnline !== false}
+            language={language}
+          />
           <Link to="/doctor/schedule" className="btn btn-secondary btn-sm">
             <CalendarIcon size={15} />
             <span>{language === 'bn' ? 'শিডিউল' : 'Availability'}</span>
