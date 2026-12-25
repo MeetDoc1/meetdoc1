@@ -65,10 +65,7 @@ export function resolveEffectiveAppointmentStatus(
   const endMs = getAppointmentEndMs(apt)
 
   // Stale IN_PROGRESS calls (even before slot end) must not appear live when heartbeat stopped
-  if (apt.status === 'IN_PROGRESS') {
-    if (apt.callClosed) {
-      return 'COMPLETED'
-    }
+  if (apt.status === 'IN_PROGRESS' && !apt.callClosed) {
     if (apt.callLastHeartbeatAt) {
       const heartbeatMs = Date.parse(apt.callLastHeartbeatAt)
       if (!Number.isNaN(heartbeatMs) && nowMs - heartbeatMs > STALE_CALL_HEARTBEAT_MS) {

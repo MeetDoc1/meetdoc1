@@ -41,8 +41,7 @@ String effectiveAppointmentStatus(
   final endUtc = startUtc.add(Duration(minutes: duration));
 
   // Stale IN_PROGRESS calls (even before slot end) must not appear live when heartbeat stopped
-  if (appointment.status == 'IN_PROGRESS') {
-    if (appointment.callClosed) return 'COMPLETED';
+  if (appointment.status == 'IN_PROGRESS' && !appointment.callClosed) {
     final heartbeatUtc = appointment.callLastHeartbeatAt?.toUtc();
     if (heartbeatUtc != null) {
       final heartbeatClinicClock = heartbeatUtc.add(const Duration(hours: 6));
