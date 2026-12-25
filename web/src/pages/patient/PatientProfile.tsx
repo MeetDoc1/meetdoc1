@@ -9,6 +9,7 @@ import {
 import { useLanguage } from '../../context/useLanguage'
 import { useApp } from '../../context/AppContext'
 import { MedicationReminderSettingsCard } from '../../components/common/MedicationReminderSettingsCard'
+import { DigitalEmergencyMedicalCard } from '../../components/patient/DigitalEmergencyMedicalCard'
 
 import type { PatientProfile as PatientProfileModel } from '../../types/models'
 
@@ -502,6 +503,24 @@ const PatientProfileForm = ({ currentPatient }: { currentPatient: PatientProfile
 
       <div style={{ marginTop: '1.5rem' }}>
         <MedicationReminderSettingsCard />
+      </div>
+
+      <div style={{ marginTop: '1.5rem' }}>
+        <DigitalEmergencyMedicalCard
+          language={language}
+          data={{
+            name,
+            nameBn,
+            age: Number(age) || 0,
+            bloodGroup,
+            phone,
+            address,
+            emergencyName,
+            emergencyRel,
+            emergencyPhone,
+            patientCode: currentPatient.customId,
+          }}
+        />
       </div>
     </div>
   )
