@@ -48,6 +48,8 @@ import { AdminCallRecords } from './pages/admin/AdminCallRecords'
 import { AdminReports } from './pages/admin/AdminReports'
 
 import { ScrollToTop } from './components/ScrollToTop'
+import { SecurityBlockGate } from './components/SecurityBlockGate'
+import { AppointmentChatWidget } from './components/AppointmentChatWidget'
 import { VoiceCommandWidget } from './components/VoiceCommandWidget'
 import './App.css'
 import './dashboard.css'
@@ -59,7 +61,8 @@ function App() {
         <AppProvider>
           <BrowserRouter>
             <ScrollToTop />
-            <Routes>
+            <SecurityBlockGate>
+              <Routes>
               {/* Public Website Routes */}
               <Route path="/" element={<PublicLayout />}>
                 <Route index element={<HomePage />} />
@@ -141,7 +144,9 @@ function App() {
               {/* Fallback route */}
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
+            <AppointmentChatWidget />
             <VoiceCommandWidget />
+            </SecurityBlockGate>
           </BrowserRouter>
         </AppProvider>
       </LanguageProvider>
