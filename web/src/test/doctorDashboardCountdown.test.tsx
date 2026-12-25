@@ -4,8 +4,28 @@ import { MemoryRouter } from 'react-router-dom'
 import { DoctorDashboard } from '../pages/doctor/DoctorDashboard'
 import { LanguageProvider } from '../context/LanguageContext'
 import * as AppContextModule from '../context/AppContext'
-import * as supabaseModule from '../lib/supabase'
 import type { Appointment } from '../types/models'
+
+const mockSupabaseUpdatePayloads: Array<Record<string, unknown>> = []
+
+vi.mock('../lib/supabase', () => ({
+  isSupabaseConfigured: true,
+  supabase: {
+    from: () => ({
+      select: () => ({
+        eq: () => ({
+          maybeSingle: () => Promise.resolve({ data: { is_available: true }, error: null }),
+        }),
+      }),
+      update: (payload: Record<string, unknown>) => {
+        mockSupabaseUpdatePayloads.push(payload)
+        return {
+          eq: () => Promise.resolve({ error: null }),
+        }
+      },
+    }),
+  },
+}))
 
 const baseDoctor = {
   id: 'doc-1',
@@ -143,29 +163,9 @@ describe('DoctorDashboard Next Scheduled Patient Live Countdown', () => {
   })
 
   it('renders Accepting Visits / On Break toggle pill next to Availability and persists is_available to Supabase', async () => {
+    mockSupabaseUpdatePayloads.length = 0
     vi.setSystemTime(new Date('2026-12-26T09:45:00+06:00'))
     mockDoctorApp(makeUpcomingApt('2026-12-26', '10:00'))
-
-    const updatePayloads: Array<Record<string, unknown>> = []
-    if (supabaseModule.supabase) {
-      vi.spyOn(supabaseModule.supabase, 'from').mockImplementation(
-        () =>
-          ({
-            select: () => ({
-              eq: () => ({
-                maybeSingle: () =>
-                  Promise.resolve({ data: { is_available: true }, error: null }),
-              }),
-            }),
-            update: (payload: Record<string, unknown>) => {
-              updatePayloads.push(payload)
-              return {
-                eq: () => Promise.resolve({ error: null }),
-              }
-            },
-          }) as unknown as ReturnType<NonNullable<typeof supabaseModule.supabase>['from']>
-      )
-    }
 
     render(
       <LanguageProvider>
@@ -197,8 +197,9 @@ describe('DoctorDashboard Next Scheduled Patient Live Countdown', () => {
     expect(toggle).toHaveTextContent('Accepting Visits')
     expect(toggle).toHaveClass('is-available')
     expect(toggle).toHaveAttribute('aria-checked', 'true')
-    if (supabaseModule.supabase) {
-      expect(updatePayloads).toEqual([{ is_available: false }, { is_available: true }])
-    }
+    expect(mockSupabaseUpdatePayloads).toEqual([
+      { is_available: false },
+      { is_available: true },
+    ])
   })
 })
