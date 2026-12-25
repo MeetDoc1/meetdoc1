@@ -224,23 +224,23 @@ export const DashboardLayout = () => {
           </div>
 
           <div style={{ display: 'flex', gap: '8px' }}>
-            <Link
-              to="/"
-              className="btn btn-ghost"
-              style={{ flex: 1, fontSize: '0.8rem', padding: '6px 8px', justifyContent: 'center' }}
-              title="Return to Public Home"
-            >
-              {t.dashboard.backToHome}
-            </Link>
             <button
               type="button"
               className="btn btn-ghost"
               disabled={signingOut}
               onClick={() => void handleSignOut()}
-              style={{ fontSize: '0.8rem', padding: '6px 10px', color: 'var(--color-rose)' }}
+              style={{
+                flex: 1,
+                fontSize: '0.82rem',
+                padding: '7px 10px',
+                color: 'var(--color-rose)',
+                justifyContent: 'center',
+                gap: '6px',
+              }}
               title={t.dashboard.signOut}
             >
               <LogOutIcon size={16} />
+              <span>{t.dashboard.signOut}</span>
             </button>
           </div>
         </div>
