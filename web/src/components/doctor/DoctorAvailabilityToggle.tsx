@@ -18,7 +18,7 @@ export function DoctorAvailabilityToggle({
   const hasUserToggledRef = useRef(false)
 
   useEffect(() => {
-    if (!doctorId || !isSupabaseConfigured || !supabase) return
+    if (!doctorId || !isSupabaseConfigured || typeof supabase?.from !== 'function') return
     let cancelled = false
 
     void Promise.resolve(
@@ -49,7 +49,7 @@ export function DoctorAvailabilityToggle({
     const nextValue = !isAvailable
     setIsAvailable(nextValue)
 
-    if (!isSupabaseConfigured || !supabase) return
+    if (!isSupabaseConfigured || typeof supabase?.from !== 'function') return
 
     setSaving(true)
     try {
