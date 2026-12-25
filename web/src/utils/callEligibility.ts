@@ -51,6 +51,7 @@ export function resolveEffectiveAppointmentStatus(
     | 'doctorEverJoined'
     | 'patientEverJoined'
     | 'callLastHeartbeatAt'
+    | 'rescheduledFromId'
   >,
   nowMs: number = Date.now()
 ): AppointmentStatus {
@@ -62,20 +63,31 @@ export function resolveEffectiveAppointmentStatus(
     return apt.status
   }
   const endMs = getAppointmentEndMs(apt)
+
+  // Stale IN_PROGRESS calls (even before slot end) must not appear live when heartbeat stopped
+  if (apt.status === 'IN_PROGRESS') {
+    if (apt.callClosed) {
+      return 'COMPLETED'
+    }
+    if (apt.callLastHeartbeatAt) {
+      const heartbeatMs = Date.parse(apt.callLastHeartbeatAt)
+      if (!Number.isNaN(heartbeatMs) && nowMs - heartbeatMs > STALE_CALL_HEARTBEAT_MS) {
+        if (endMs !== null && nowMs > endMs) {
+          return apt.doctorEverJoined === false && apt.patientEverJoined === false
+            ? 'NO_SHOW'
+            : 'COMPLETED'
+        }
+        return apt.rescheduledFromId ? 'RESCHEDULED' : 'UPCOMING'
+      }
+    }
+  }
+
   if (endMs === null || nowMs <= endMs) {
     return apt.status
   }
   if (apt.status === 'IN_PROGRESS') {
     if (apt.callClosed || (!apt.doctorInCall && !apt.patientInCall)) {
       return 'COMPLETED'
-    }
-    if (apt.callLastHeartbeatAt) {
-      const heartbeatMs = Date.parse(apt.callLastHeartbeatAt)
-      if (!Number.isNaN(heartbeatMs) && nowMs - heartbeatMs > STALE_CALL_HEARTBEAT_MS) {
-        return apt.doctorEverJoined === false && apt.patientEverJoined === false
-          ? 'NO_SHOW'
-          : 'COMPLETED'
-      }
     }
     return 'IN_PROGRESS'
   }
@@ -87,6 +99,13 @@ export function resolveEffectiveAppointmentStatus(
     return apt.status
   }
   return 'NO_SHOW'
+}
+
+export function isLiveCallRunning(
+  apt: Parameters<typeof resolveEffectiveAppointmentStatus>[0],
+  nowMs: number = Date.now()
+): boolean {
+  return resolveEffectiveAppointmentStatus(apt, nowMs) === 'IN_PROGRESS' && !apt.callClosed
 }
 
 export function withEffectiveAppointmentStatus(

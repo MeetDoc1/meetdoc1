@@ -26,6 +26,7 @@ import {
   CALL_SCREENSHOT_INTERVAL_MAX_MS,
 } from '../../utils/callScreenshot'
 import { CallScreenshotScheduler } from '../../utils/callScreenshotScheduler'
+import { DoctorCallPrivacyShield } from './DoctorCallPrivacyShield'
 import {
   CompactAudioRecorder,
   isCompactAudioRecordingSupported,
@@ -596,6 +597,20 @@ export const ConsultationVideoRoom = ({
               </span>
             </button>
           )}
+          {localRole === 'doctor' && (
+            <span
+              className="rtc-e2ee-pill"
+              title={
+                isBn
+                  ? 'ডাক্তার প্রান্তে স্ক্রিনশট সুরক্ষা ও ওয়াটারমার্ক সক্রিয়'
+                  : 'Doctor-side screenshot protection & forensic watermark active'
+              }
+              style={{ backgroundColor: 'rgba(22, 163, 74, 0.22)', color: '#bbf7d0' }}
+            >
+              <ShieldCheckIcon size={12} />
+              <span>{isBn ? 'অ্যান্টি-স্ক্রিনশট সক্রিয়' : 'Anti-Screenshot Active'}</span>
+            </span>
+          )}
           <button
             type="button"
             className={`rtc-pill-btn ${engine === 'jitsi' ? 'is-active' : ''}`}
@@ -688,7 +703,13 @@ export const ConsultationVideoRoom = ({
       {/* Main Video + Optional Live Chat Split */}
       <div className={`rtc-room-body ${chatOpen && variant === 'modal' ? 'has-chat' : ''}`}>
         <div className="rtc-stage-wrap">
-          {engine === 'jitsi' ? (
+          <DoctorCallPrivacyShield
+            enabled={localRole === 'doctor'}
+            doctorName={localName}
+            roomLabel={roomSlug}
+            isBn={isBn}
+          >
+            {engine === 'jitsi' ? (
             jitsiIframeBlocked ? (
               <div className="rtc-remote-stage">
                 <div className="rtc-remote-placeholder" style={{ maxWidth: '460px', textAlign: 'center', padding: '1.5rem' }}>
@@ -805,6 +826,7 @@ export const ConsultationVideoRoom = ({
                   ref={remoteVideoRef}
                   autoPlay
                   playsInline
+                  disablePictureInPicture={localRole === 'doctor'}
                   className="rtc-remote-video"
                   style={{
                     opacity: remoteLiveHasVideo ? 1 : 0,
@@ -883,6 +905,7 @@ export const ConsultationVideoRoom = ({
               </div>
             </>
           )}
+          </DoctorCallPrivacyShield>
         </div>
 
         {/* Slide-Over Live Chat inside Modal */}
